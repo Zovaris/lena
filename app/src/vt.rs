@@ -9,9 +9,11 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use ghostty_vt::key::{self, Encoder};
+use ghostty_vt::mouse;
 use ghostty_vt::render::{CellIterator, RowIterator};
 use ghostty_vt::screen::CellWide;
 use ghostty_vt::style::{Palette, RgbColor};
+use ghostty_vt::terminal::Mode;
 use ghostty_vt::{RenderState, Terminal, TerminalOptions};
 use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
 use rune::Waker;
@@ -25,7 +27,7 @@ const SCALE: f32 = 2.0;
 const PARSE_BUDGET: Duration = Duration::from_millis(4);
 
 /// One screen row as the UI draws it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PlainRow {
     pub y: u16,
     pub text: String,
@@ -55,10 +57,21 @@ pub struct KeyInput {
     pub mods: key::Mods,
 }
 
+/// A mouse event for an app that asked for mouse reports, at a position in points.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MouseInput {
+    pub action: mouse::Action,
+    pub x: f32,
+    pub y: f32,
+    pub mods: key::Mods,
+}
+
 enum ToVt {
     Resize(u16, u16),
     Key(KeyInput),
     Text(String),
+    Paste(String),
+    Mouse(MouseInput),
 }
 
 /// The UI side of a running terminal.
@@ -72,6 +85,8 @@ pub struct Handle {
     pub exited: Arc<AtomicBool>,
     /// When the PTY last produced output.
     last_output: Arc<Mutex<Option<Instant>>>,
+    /// Whether the app on the screen asked for mouse reports.
+    mouse_tracking: Arc<AtomicBool>,
 }
 
 impl Handle {
@@ -96,6 +111,23 @@ impl Handle {
     pub fn text(&self, text: String) {
         *self.last_output.lock().unwrap() = Some(Instant::now());
         let _ = self.control.send(ToVt::Text(text));
+    }
+
+    /// Sends `text` as a paste, bracketed when the app asked for it.
+    pub fn paste(&self, text: String) {
+        *self.last_output.lock().unwrap() = Some(Instant::now());
+        let _ = self.control.send(ToVt::Paste(text));
+    }
+
+    /// Reports a mouse event to the app on the screen.
+    pub fn mouse(&self, input: MouseInput) {
+        let _ = self.control.send(ToVt::Mouse(input));
+    }
+
+    /// Whether the app on the screen asked for mouse reports, so a drag goes to it rather than
+    /// selecting.
+    pub fn mouse_tracking(&self) -> bool {
+        self.mouse_tracking.load(Ordering::Acquire)
     }
 
     /// Whether the PTY has produced output and then been quiet for `quiet`, counting a key as
@@ -132,12 +164,14 @@ pub fn spawn(argv: &[String], cols: u16, rows: u16, wake: Waker) -> std::io::Res
     let ready = Arc::new(AtomicBool::new(true));
     let exited = Arc::new(AtomicBool::new(false));
     let last_output = Arc::new(Mutex::new(None));
+    let mouse_tracking = Arc::new(AtomicBool::new(false));
     let handle = Handle {
         batches,
         control,
         ready: ready.clone(),
         exited: exited.clone(),
         last_output: last_output.clone(),
+        mouse_tracking: mouse_tracking.clone(),
     };
 
     let master = pty.master;
@@ -157,6 +191,7 @@ pub fn spawn(argv: &[String], cols: u16, rows: u16, wake: Waker) -> std::io::Res
             ready,
             wake: wake.clone(),
             last_output,
+            mouse_tracking,
         };
         if let Err(e) = run(master, cols, rows, &bytes_rx, &control_rx, &shared) {
             eprintln!("terminal: {e}");
@@ -182,6 +217,7 @@ struct Shared {
     ready: Arc<AtomicBool>,
     wake: Waker,
     last_output: Arc<Mutex<Option<Instant>>>,
+    mouse_tracking: Arc<AtomicBool>,
 }
 
 fn run(
@@ -195,6 +231,7 @@ fn run(
     let mut writer = master.take_writer()?;
     let mut screen = Screen::new(cols, rows)?;
     let mut encoder = Encoder::new()?;
+    let mut mice = mouse::Encoder::new()?;
     let mut dirty = true;
     let mut eof = false;
     while !eof {
@@ -209,6 +246,8 @@ fn run(
                     }
                 }
                 *shared.last_output.lock().unwrap() = Some(Instant::now());
+                let tracking = screen.term.is_mouse_tracking().unwrap_or(false);
+                shared.mouse_tracking.store(tracking, Ordering::Release);
                 dirty = true;
             }
             Err(RecvTimeoutError::Disconnected) => eof = true,
@@ -233,6 +272,8 @@ fn run(
                     writer.write_all(&out)?;
                 }
                 ToVt::Text(text) => writer.write_all(text.as_bytes())?,
+                ToVt::Paste(text) => writer.write_all(&paste(&screen.term, text)?)?,
+                ToVt::Mouse(input) => writer.write_all(&report(&mut mice, &screen.term, &input)?)?,
             }
         }
         writer.flush()?;
@@ -266,6 +307,50 @@ fn encode(encoder: &mut Encoder, term: &Terminal, input: &KeyInput) -> ghostty_v
     {
         out.extend_from_slice(text.as_bytes());
     }
+    Ok(out)
+}
+
+/// `text` as the app expects a paste: control bytes blanked, and wrapped in bracketed-paste
+/// markers when the app turned them on, otherwise with newlines sent as returns.
+fn paste(term: &Terminal, text: String) -> ghostty_vt::error::Result<Vec<u8>> {
+    let bracketed = term.mode(Mode::BRACKETED_PASTE)?;
+    let mut data = text.into_bytes();
+    let mut out = vec![0; data.len() + 16];
+    let n = ghostty_vt::paste::encode(&mut data, bracketed, &mut out)?;
+    out.truncate(n);
+    Ok(out)
+}
+
+/// The bytes that report `input` in the mouse mode and format the app asked for; empty when
+/// it asked for none.
+fn report(encoder: &mut mouse::Encoder, term: &Terminal, input: &MouseInput) -> ghostty_vt::error::Result<Vec<u8>> {
+    let (cols, rows) = (u32::from(term.cols()?), u32::from(term.rows()?));
+    let (cell_w, cell_h) = ((CELL_W * SCALE) as u32, (CELL_H * SCALE) as u32);
+    let mut event = mouse::Event::new()?;
+    let button = (input.action != mouse::Action::Motion).then_some(mouse::Button::Left);
+    event
+        .set_action(input.action)
+        .set_button(button)
+        .set_mods(input.mods)
+        .set_position(mouse::Position {
+            x: input.x * SCALE,
+            y: input.y * SCALE,
+        });
+    let mut out = Vec::new();
+    encoder
+        .set_options_from_terminal(term)
+        .set_size(mouse::EncoderSize {
+            screen_width: cols * cell_w,
+            screen_height: rows * cell_h,
+            cell_width: cell_w,
+            cell_height: cell_h,
+            padding_top: 0,
+            padding_bottom: 0,
+            padding_right: 0,
+            padding_left: 0,
+        })
+        .set_any_button_pressed(input.action == mouse::Action::Motion)
+        .encode_to_vec(&event, &mut out)?;
     Ok(out)
 }
 
@@ -557,5 +642,38 @@ mod tests {
             .flatten()
             .collect();
         assert_eq!(replies, b"\x1b[?5u");
+    }
+
+    #[test]
+    fn a_paste_is_bracketed_only_when_the_app_asks() {
+        let mut screen = Screen::new(10, 2).unwrap();
+        assert_eq!(paste(&screen.term, "a\nb".into()).unwrap(), b"a\rb");
+        screen.term.vt_write(b"\x1b[?2004h");
+        assert_eq!(
+            paste(&screen.term, "a\nb\x1b[201~".into()).unwrap(),
+            b"\x1b[200~a\nb [201~\x1b[201~"
+        );
+    }
+
+    #[test]
+    fn mouse_reports_follow_the_mode_the_app_asks_for() {
+        let mut screen = Screen::new(10, 4).unwrap();
+        let mut encoder = mouse::Encoder::new().unwrap();
+        let press = MouseInput {
+            action: mouse::Action::Press,
+            x: CELL_W * 2.5,
+            y: CELL_H * 1.5,
+            mods: key::Mods::empty(),
+        };
+        assert!(!screen.term.is_mouse_tracking().unwrap());
+        assert_eq!(report(&mut encoder, &screen.term, &press).unwrap(), b"");
+        screen.term.vt_write(b"\x1b[?1002h\x1b[?1006h");
+        assert!(screen.term.is_mouse_tracking().unwrap());
+        assert_eq!(report(&mut encoder, &screen.term, &press).unwrap(), b"\x1b[<0;3;2M");
+        let release = MouseInput {
+            action: mouse::Action::Release,
+            ..press
+        };
+        assert_eq!(report(&mut encoder, &screen.term, &release).unwrap(), b"\x1b[<0;3;2m");
     }
 }
