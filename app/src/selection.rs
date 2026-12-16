@@ -1,0 +1,190 @@
+//! Text selection over the visible grid: which cells a drag covers and the text they hold.
+
+use crate::theme::Rgb;
+
+/// Background drawn under selected cells.
+pub const HIGHLIGHT: Rgb = [0x3e, 0x51, 0x62];
+
+/// A cell position: column, row.
+pub type Point = (u16, u16);
+
+/// What one press selects as the drag extends: cells, whole words or whole lines.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unit {
+    Cell,
+    Word,
+    Line,
+}
+
+impl Unit {
+    /// The unit for the `clicks`-th click of a run: one click for cells, two for words, three
+    /// or more for lines.
+    pub fn from_clicks(clicks: u32) -> Self {
+        match clicks {
+            0 | 1 => Self::Cell,
+            2 => Self::Word,
+            _ => Self::Line,
+        }
+    }
+}
+
+/// A selection from where the press landed to where the pointer is now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Selection {
+    pub anchor: Point,
+    pub head: Point,
+    pub unit: Unit,
+}
+
+impl Selection {
+    pub fn new(at: Point, unit: Unit) -> Self {
+        Self {
+            anchor: at,
+            head: at,
+            unit,
+        }
+    }
+
+    /// The first and last selected cells, inclusive and in reading order, with words and lines
+    /// widened to their edges in `lines`.
+    pub fn bounds(&self, lines: &[Vec<char>]) -> (Point, Point) {
+        let (a, b) = if (self.anchor.1, self.anchor.0) <= (self.head.1, self.head.0) {
+            (self.anchor, self.head)
+        } else {
+            (self.head, self.anchor)
+        };
+        match self.unit {
+            Unit::Cell => (a, b),
+            Unit::Line => {
+                let last = lines.get(usize::from(b.1)).map_or(0, |l| l.len().saturating_sub(1));
+                ((0, a.1), (last as u16, b.1))
+            }
+            Unit::Word => {
+                let line = |y: u16| lines.get(usize::from(y)).map_or(&[][..], Vec::as_slice);
+                ((word(line(a.1), a.0).0, a.1), (word(line(b.1), b.0).1, b.1))
+            }
+        }
+    }
+
+    /// Whether the press has not covered more than the cell it started on.
+    pub fn is_empty(&self) -> bool {
+        self.unit == Unit::Cell && self.anchor == self.head
+    }
+
+    /// The selected columns of row `y`, half-open, or `None` when the row is outside it.
+    pub fn columns(&self, lines: &[Vec<char>], y: u16, cols: u16) -> Option<(u16, u16)> {
+        let ((x0, y0), (x1, y1)) = self.bounds(lines);
+        if y < y0 || y > y1 {
+            return None;
+        }
+        let start = if y == y0 { x0 } else { 0 };
+        let end = if y == y1 { x1.saturating_add(1) } else { cols };
+        Some((start.min(cols), end.min(cols)))
+    }
+
+    /// The selected text: each row's trailing blanks dropped and rows joined with newlines.
+    pub fn text(&self, lines: &[Vec<char>]) -> String {
+        let ((_, y0), (_, y1)) = self.bounds(lines);
+        let mut out = String::new();
+        for y in y0..=y1 {
+            let line = lines.get(usize::from(y)).map_or(&[][..], Vec::as_slice);
+            let Some((start, end)) = self.columns(lines, y, line.len() as u16) else {
+                continue;
+            };
+            let row: String = line[usize::from(start)..usize::from(end)].iter().collect();
+            if y > y0 {
+                out.push('\n');
+            }
+            out.push_str(row.trim_end());
+        }
+        out
+    }
+}
+
+/// The inclusive columns of the word around `x`: a run of word characters, a run of blanks, or
+/// a single other character.
+fn word(line: &[char], x: u16) -> (u16, u16) {
+    let x = usize::from(x);
+    let Some(&c) = line.get(x) else {
+        return (x as u16, x as u16);
+    };
+    let class = |c: char| {
+        if c.is_whitespace() {
+            0
+        } else if c.is_alphanumeric() || "_-./~:@+%#=".contains(c) {
+            1
+        } else {
+            2
+        }
+    };
+    let kind = class(c);
+    if kind == 2 {
+        return (x as u16, x as u16);
+    }
+    let mut start = x;
+    while start > 0 && class(line[start - 1]) == kind {
+        start -= 1;
+    }
+    let mut end = x;
+    while end + 1 < line.len() && class(line[end + 1]) == kind {
+        end += 1;
+    }
+    (start as u16, end as u16)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lines(rows: &[&str]) -> Vec<Vec<char>> {
+        rows.iter().map(|r| r.chars().collect()).collect()
+    }
+
+    #[test]
+    fn a_drag_selects_cells_in_reading_order_either_way() {
+        let l = lines(&["hello world ", "second line "]);
+        let forward = Selection {
+            anchor: (6, 0),
+            head: (5, 1),
+            unit: Unit::Cell,
+        };
+        let backward = Selection {
+            anchor: (5, 1),
+            head: (6, 0),
+            unit: Unit::Cell,
+        };
+        assert_eq!(forward.text(&l), "world\nsecond");
+        assert_eq!(backward.text(&l), "world\nsecond");
+        assert_eq!(forward.columns(&l, 0, 12), Some((6, 12)));
+        assert_eq!(forward.columns(&l, 1, 12), Some((0, 6)));
+    }
+
+    #[test]
+    fn a_double_click_selects_a_word_and_a_triple_click_a_line() {
+        let l = lines(&["$ cat ~/notes.txt | wc ", "next"]);
+        assert_eq!(Selection::new((9, 0), Unit::from_clicks(2)).text(&l), "~/notes.txt");
+        assert_eq!(Selection::new((18, 0), Unit::from_clicks(2)).text(&l), "|");
+        assert_eq!(
+            Selection::new((3, 0), Unit::from_clicks(3)).text(&l),
+            "$ cat ~/notes.txt | wc"
+        );
+    }
+
+    #[test]
+    fn dragging_by_words_extends_to_whole_words() {
+        let l = lines(&["one two three"]);
+        let s = Selection {
+            anchor: (5, 0),
+            head: (9, 0),
+            unit: Unit::Word,
+        };
+        assert_eq!(s.text(&l), "two three");
+    }
+
+    #[test]
+    fn a_click_without_a_drag_selects_nothing() {
+        assert!(Selection::new((3, 2), Unit::Cell).is_empty());
+        assert!(!Selection::new((3, 2), Unit::Word).is_empty());
+        assert_eq!(Selection::new((3, 0), Unit::Cell).columns(&[], 1, 10), None);
+    }
+}

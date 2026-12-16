@@ -5,6 +5,7 @@
 //! snapshot`.
 
 mod keys;
+mod selection;
 mod theme;
 mod vt;
 
@@ -12,14 +13,17 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use ghostty_vt::key::Mods as VMods;
+use ghostty_vt::mouse::Action;
 use rune::text::Span;
 use rune::{
-    Align, App, AppSpec, Color, Cx, El, GridRow, Ime, ImePurpose, KeyEvent, OptionAsAlt, Side, TextStyle, Tx, Waker,
-    grid,
+    Align, App, AppSpec, Color, Cx, Drag, El, GridRow, Ime, ImePurpose, Key, KeyEvent, OptionAsAlt, Phase, Side,
+    TextStyle, Tx, Waker, grid,
 };
 
+use selection::{HIGHLIGHT, Point, Selection, Unit};
 use theme::{BG, CELL_H, CELL_W, FAMILY, FG, FONT_SIZE, Rgb};
-use vt::{Handle, PlainRow};
+use vt::{Handle, MouseInput, PlainRow};
 
 /// Window size in points.
 const SIZE: (f32, f32) = (960.0, 600.0);
@@ -40,6 +44,14 @@ const SCENES: &[Scene] = &[
     ("basics", |s| s.argv = sh(BASICS)),
     ("vim", |s| {
         s.argv = sh("exec vim -u NONE -n -c 'syntax on' scripts/reference/fixture.txt")
+    }),
+    ("selection", |s| {
+        s.argv = sh(BASICS);
+        s.selection = Some(Selection {
+            anchor: (5, 0),
+            head: (40, 2),
+            unit: Unit::Cell,
+        });
     }),
     ("btop", |s| s.argv = sh("exec btop")),
     ("lazygit", |s| s.argv = sh(LAZYGIT)),
@@ -82,6 +94,13 @@ struct State {
     term: Option<Handle>,
     cols: u16,
     rows: Vec<Rc<GridRow>>,
+    /// The rows as the terminal sent them, redrawn with the highlight while selected.
+    plain: Vec<PlainRow>,
+    /// Each row's characters, one per column, for selecting words and copying.
+    lines: Vec<Vec<char>>,
+    selection: Option<Selection>,
+    /// Whether the press being dragged is reported to the app instead of selecting.
+    reporting: bool,
     /// Grid size last asked of the terminal thread.
     requested: Cell<(u16, u16)>,
     /// Cursor column and row, where the input method composes.
@@ -101,6 +120,10 @@ fn init() -> State {
         term: None,
         cols,
         rows: (0..rows).map(|_| Rc::new(empty_row())).collect(),
+        plain: Vec::new(),
+        lines: Vec::new(),
+        selection: None,
+        reporting: false,
         requested: Cell::new((cols, rows)),
         cursor: (0, 0),
         preedit: String::new(),
@@ -123,11 +146,26 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
         if let Some(cursor) = batch.cursor {
             s.cursor = cursor;
         }
-        s.rows.resize_with(usize::from(batch.rows), || Rc::new(empty_row()));
+        let rows = usize::from(batch.rows);
+        s.rows.resize_with(rows, || Rc::new(empty_row()));
+        s.plain.resize_with(rows, PlainRow::default);
+        s.lines.resize_with(rows, Vec::new);
         for row in batch.changed {
-            if let Some(slot) = s.rows.get_mut(usize::from(row.y)) {
-                *slot = Rc::new(grid_row(row));
+            let y = usize::from(row.y);
+            if y >= rows {
+                continue;
             }
+            let line = chars(&row);
+            if s.lines[y].iter().any(|c| !c.is_whitespace())
+                && line != s.lines[y]
+                && let Some(sel) = s.selection
+                && sel.columns(&s.lines, row.y, s.cols).is_some()
+            {
+                s.selection = None;
+            }
+            s.rows[y] = Rc::new(grid_row(&row, None));
+            s.lines[y] = line;
+            s.plain[y] = row;
         }
         changed = true;
     }
@@ -138,6 +176,29 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
 }
 
 fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if let Key::Command(c) = &ev.key
+        && !ev.mods.ctrl
+    {
+        match c {
+            'c' => {
+                let Some(sel) = s.selection else { return false };
+                tx.copy(sel.text(&s.lines));
+                return true;
+            }
+            'v' => {
+                tx.read_clipboard(|s: &mut State, content, _| {
+                    if let Some(term) = &s.term
+                        && !content.text().is_empty()
+                    {
+                        s.selection = None;
+                        term.paste(content.text().to_owned());
+                    }
+                });
+                return true;
+            }
+            _ => {}
+        }
+    }
     match (&s.term, keys::input(ev, tx.key_base())) {
         (Some(term), Some(input)) => {
             term.key(input);
@@ -185,6 +246,49 @@ fn caret(s: &State) -> El {
     caret
 }
 
+/// The cell under a point in the grid's own points, clamped to the screen.
+fn cell_at(s: &State, x: f32, y: f32) -> Point {
+    let col = (x / CELL_W).max(0.0) as u16;
+    let row = (y / CELL_H).max(0.0) as u16;
+    let last_row = (s.rows.len() as u16).saturating_sub(1);
+    (col.min(s.cols.saturating_sub(1)), row.min(last_row))
+}
+
+/// A press and drag on the grid: reported to the app when it asked for mouse reports and Shift
+/// is up, otherwise a selection by cells, words (double click) or lines (triple click).
+fn on_drag(s: &mut State, d: &Drag) {
+    let at = cell_at(s, d.x, d.y);
+    let mods = d.press_mods();
+    if d.phase == Phase::Down {
+        s.reporting = !mods.shift && s.term.as_ref().is_some_and(Handle::mouse_tracking);
+        s.selection = (!s.reporting).then(|| Selection::new(at, Unit::from_clicks(d.clicks)));
+    }
+    if s.reporting {
+        let action = match d.phase {
+            Phase::Down => Action::Press,
+            Phase::Move => Action::Motion,
+            _ => Action::Release,
+        };
+        let mut vmods = VMods::empty();
+        vmods.set(VMods::CTRL, mods.ctrl);
+        vmods.set(VMods::ALT, mods.alt);
+        if let Some(term) = &s.term {
+            term.mouse(MouseInput {
+                action,
+                x: d.x,
+                y: d.y,
+                mods: vmods,
+            });
+        }
+        return;
+    }
+    let Some(sel) = &mut s.selection else { return };
+    sel.head = at;
+    if d.phase != Phase::Down && d.phase != Phase::Move && sel.is_empty() {
+        s.selection = None;
+    }
+}
+
 fn view(s: &State, cx: &mut Cx<State>) -> El {
     let size = grid_size(cx.window_size());
     if size != s.requested.get()
@@ -194,13 +298,30 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         s.requested.set(size);
     }
     let (w, h) = (f32::from(s.cols) * CELL_W, s.rows.len() as f32 * CELL_H);
-    let screen = grid(s.cols, CELL_W, CELL_H, s.rows.clone()).key("grid").size(w, h);
+    let rows = match s.selection {
+        None => s.rows.clone(),
+        Some(sel) => (0..s.rows.len())
+            .map(|y| {
+                let cols = sel.columns(&s.lines, y as u16, s.cols);
+                match (cols, s.plain.get(y)) {
+                    (Some(cols), Some(plain)) => Rc::new(grid_row(plain, Some(cols))),
+                    (Some(cols), None) => Rc::new(empty_row().fill(cols.0, cols.1, color(HIGHLIGHT))),
+                    (None, _) => s.rows[y].clone(),
+                }
+            })
+            .collect(),
+    };
+    let screen = grid(s.cols, CELL_W, CELL_H, rows)
+        .key("grid")
+        .size(w, h)
+        .on_drag(|s: &mut State, d: &mut Drag, _: &mut Tx| on_drag(s, d));
     rune::el()
         .key("root")
         .w_full()
         .h_full()
         .fill(color(BG))
         .child(screen)
+        .child(caret(s))
         .child(caret(s))
 }
 
@@ -216,22 +337,37 @@ fn empty_row() -> GridRow {
     GridRow::new(String::new(), Vec::new(), style())
 }
 
-fn grid_row(p: PlainRow) -> GridRow {
+/// Each column's character, the first of a pinned cell's text in its column.
+fn chars(p: &PlainRow) -> Vec<char> {
+    let mut line: Vec<char> = p.text.chars().collect();
+    for (x, text, _) in &p.pinned {
+        if let (Some(slot), Some(c)) = (line.get_mut(usize::from(*x)), text.chars().next()) {
+            *slot = c;
+        }
+    }
+    line
+}
+
+/// The row to draw for `p`, with the columns in `selected` highlighted.
+fn grid_row(p: &PlainRow, selected: Option<(u16, u16)>) -> GridRow {
     let spans = p
         .spans
-        .into_iter()
-        .map(|(a, b, c, bold)| {
+        .iter()
+        .map(|&(a, b, c, bold)| {
             let mut s = Span::new(a, b);
             s.color = Some(color(c));
             if bold { s.bold() } else { s }
         })
         .collect();
-    let mut row = GridRow::new(p.text, spans, style()).byte_order(true);
-    for (a, b, c) in p.fills {
+    let mut row = GridRow::new(p.text.clone(), spans, style()).byte_order(true);
+    for &(a, b, c) in &p.fills {
         row = row.fill(a, b, color(c));
     }
-    for (x, text, c) in p.pinned {
-        row = row.cell(x, 2, text, style(), color(c));
+    if let Some((a, b)) = selected {
+        row = row.fill(a, b, color(HIGHLIGHT));
+    }
+    for (x, text, c) in &p.pinned {
+        row = row.cell(*x, 2, text.clone(), style(), color(*c));
     }
     row
 }
@@ -272,5 +408,39 @@ mod tests {
         assert!((rect[2] - f32::from(cols) * CELL_W).abs() < 0.01);
         assert_eq!(rect[3], f32::from(rows) * CELL_H);
         assert!(rect[2] <= SIZE.0 && rect[3] <= SIZE.1);
+    }
+
+    fn at(col: f32, row: f32) -> (f32, f32) {
+        ((col + 0.5) * CELL_W, (row + 0.5) * CELL_H)
+    }
+
+    #[test]
+    fn dragging_over_the_grid_selects_and_a_click_clears() {
+        let env = Env {
+            system_dark: true,
+            scale: 2.0,
+        };
+        let mut rt = Runtime::new(init(), view, SIZE, env);
+        rt.frame(0.0);
+        let (x, y) = at(2.0, 1.0);
+        rt.pointer_down(x, y);
+        rt.frame(0.016);
+        for (i, col) in [3.0, 5.0, 6.0].into_iter().enumerate() {
+            let (x, y) = at(col, 3.0);
+            rt.pointer_move(x, y);
+            rt.frame(0.032 + 0.016 * i as f64);
+        }
+        let (x, y) = at(6.0, 3.0);
+        rt.pointer_up(x, y);
+        rt.frame(0.1);
+        let sel = rt.state.selection.expect("the drag selected");
+        assert_eq!((sel.anchor, sel.head, sel.unit), ((2, 1), (6, 3), Unit::Cell));
+
+        let (x, y) = at(9.0, 9.0);
+        rt.pointer_down(x, y);
+        rt.frame(2.0);
+        rt.pointer_up(x, y);
+        rt.frame(2.016);
+        assert_eq!(rt.state.selection, None, "a click without a drag clears the selection");
     }
 }
