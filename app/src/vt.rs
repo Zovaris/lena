@@ -85,10 +85,12 @@ impl Handle {
     }
 
     pub fn key(&self, input: KeyInput) {
+        *self.last_output.lock().unwrap() = Some(Instant::now());
         let _ = self.control.send(ToVt::Key(input));
     }
 
-    /// Whether the PTY has produced output and then been quiet for `quiet`.
+    /// Whether the PTY has produced output and then been quiet for `quiet`, counting a key as
+    /// output since its echo is on the way.
     pub fn is_quiet(&self, quiet: Duration) -> bool {
         self.last_output.lock().unwrap().is_some_and(|t| t.elapsed() >= quiet)
     }
