@@ -2,7 +2,7 @@
 
 One line per script: name — what — when.
 
-- `cargo xtask snapshot` — renders every checked scene headless (on the wall clock, replaying `snapshots/<scene>.json` and waiting for the PTY to go quiet) and compares it with the reference PNG in `snapshots/` (tolerance: 8 per channel, 0.1% of pixels) — before a UI change lands, and in CI.
+- `cargo xtask snapshot` — renders every checked scene headless (settled frames in virtual time, replaying `snapshots/<scene>.json` and waiting for the PTY to go quiet before each frame) and compares it with the reference PNG in `snapshots/` (tolerance: 8 per channel, 0.1% of pixels) — before a UI change lands, and in CI.
 - `cargo xtask snapshot --update` — rewrites the reference PNGs from the current render — when a UI change is intended.
 - `cargo xtask snapshot --apps` — records vim, btop, lazygit and Zellij at 100×30 into `snapshots/apps/`, replaying `snapshots/apps/<scene>.json`; needs those tools installed and is not compared — after a change to the terminal or its input.
 - `scripts/reference/capture.sh [app...]` — opens vim, btop, lazygit and Zellij in WezTerm (your `~/.wezterm.lua`, 100×30, no title or tab bar, opaque, steady cursor) and saves each window as `references/<app>.png`; `COLS`, `ROWS` and `SETTLE` (seconds) override the defaults; needs WezTerm and the four apps installed and Screen Recording permission for the calling terminal — when the reference terminal, its config or an app version changes.
