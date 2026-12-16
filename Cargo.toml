@@ -1,0 +1,18 @@
+[workspace]
+resolver = "3"
+members = ["app", "xtask"]
+default-members = ["app"]
+
+[workspace.package]
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "defec10c6909f3b217abce10e8055ba8404adeb4" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
