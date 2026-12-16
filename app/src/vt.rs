@@ -249,6 +249,7 @@ fn encode(encoder: &mut Encoder, term: &Terminal, input: &KeyInput) -> ghostty_v
     let mut out = Vec::new();
     encoder
         .set_options_from_terminal(term)
+        .set_macos_option_as_alt(key::OptionAsAlt::True)
         .encode_to_vec(&event, &mut out)?;
     if out.is_empty()
         && let Some(text) = &input.text

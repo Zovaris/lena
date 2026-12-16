@@ -1,4 +1,10 @@
 //! Rune key events to the plain key input the terminal thread encodes.
+//!
+//! The left Option key is Meta: Rune hands it over as the key it is on with `mods.alt` and that
+//! key's character as the base, and the encoder prefixes ESC (or reports Alt under the kitty
+//! protocol). The right Option key keeps the layout's characters (`@`, `€`, `~` on a Spanish
+//! layout) and its dead keys, which arrive composed through the input method, so a character
+//! typed with it is sent as plain text without Alt.
 
 use ghostty_vt::key::{Key as Vk, Mods as VMods};
 use rune::{Key, KeyEvent};
@@ -6,11 +12,14 @@ use rune::{Key, KeyEvent};
 use crate::vt::KeyInput;
 
 /// The key to send for `ev`, or `None` for keys the terminal leaves to the app (⌘ shortcuts).
-pub fn input(ev: &KeyEvent) -> Option<KeyInput> {
+/// `base` is the character the pressed key types without modifiers (`Tx::key_base`), when the
+/// platform knows it.
+pub fn input(ev: &KeyEvent, base: Option<char>) -> Option<KeyInput> {
+    let composed = ev.mods.alt && base.is_none() && matches!(ev.key, Key::Text(_));
     let mut mods = VMods::empty();
     mods.set(VMods::SHIFT, ev.mods.shift);
     mods.set(VMods::CTRL, ev.mods.ctrl);
-    mods.set(VMods::ALT, ev.mods.alt);
+    mods.set(VMods::ALT, ev.mods.alt && !composed);
     let named = |key| {
         Some(KeyInput {
             key,
@@ -30,7 +39,7 @@ pub fn input(ev: &KeyEvent) -> Option<KeyInput> {
                     mods,
                 });
             };
-            let (key, unshifted) = physical(c);
+            let (key, unshifted) = physical(base.unwrap_or(c));
             Some(KeyInput {
                 key,
                 text: Some(t.clone()),
@@ -108,6 +117,43 @@ fn physical(c: char) -> (Vk, char) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rune::Mods;
+
+    fn text(t: &str, mods: Mods) -> KeyEvent {
+        KeyEvent {
+            key: Key::Text(t.into()),
+            mods,
+        }
+    }
+
+    const ALT: Mods = Mods {
+        shift: false,
+        cmd: false,
+        alt: true,
+        ctrl: false,
+        logo: false,
+    };
+
+    #[test]
+    fn left_option_is_meta_on_the_key_it_is_on() {
+        let input = input(&text("b", ALT), Some('b')).unwrap();
+        assert_eq!((input.key, input.unshifted), (Vk::B, 'b'));
+        assert_eq!(input.mods, VMods::ALT);
+    }
+
+    #[test]
+    fn right_option_types_the_layout_character_without_alt() {
+        let input = input(&text("@", ALT), None).unwrap();
+        assert_eq!(input.text.as_deref(), Some("@"));
+        assert_eq!(input.mods, VMods::empty());
+    }
+
+    #[test]
+    fn a_layout_letter_keeps_its_own_character() {
+        let input = input(&text("ñ", Mods::default()), Some('ñ')).unwrap();
+        assert_eq!((input.key, input.unshifted), (Vk::Unidentified, 'ñ'));
+        assert_eq!(input.text.as_deref(), Some("ñ"));
+    }
 
     #[test]
     fn shifted_characters_map_to_their_us_key() {
