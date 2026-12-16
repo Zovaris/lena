@@ -15,10 +15,16 @@ struct Scene {
 }
 
 /// Scenes compared with a reference PNG in `snapshots/`.
-const SCENES: &[Scene] = &[Scene {
-    name: "basics",
-    at: 2.5,
-}];
+const SCENES: &[Scene] = &[
+    Scene {
+        name: "basics",
+        at: 2.5,
+    },
+    Scene {
+        name: "keyboard",
+        at: 3.0,
+    },
+];
 
 /// Full-screen apps, recorded into `snapshots/apps/` and compared with `references/`.
 const APPS: &[Scene] = &[

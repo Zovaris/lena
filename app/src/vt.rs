@@ -501,4 +501,61 @@ mod tests {
         screen.term.vt_write(b"\x1b[?1h");
         assert_eq!(encode(&mut encoder, &screen.term, &up).unwrap(), b"\x1bOA");
     }
+
+    fn press(key: key::Key, text: Option<&str>, unshifted: char, mods: key::Mods) -> KeyInput {
+        KeyInput {
+            key,
+            text: text.map(Into::into),
+            unshifted,
+            mods,
+        }
+    }
+
+    #[test]
+    fn option_as_meta_prefixes_escape() {
+        let screen = Screen::new(10, 2).unwrap();
+        let mut encoder = Encoder::new().unwrap();
+        let meta_b = press(key::Key::B, Some("b"), 'b', key::Mods::ALT);
+        assert_eq!(encode(&mut encoder, &screen.term, &meta_b).unwrap(), b"\x1bb");
+    }
+
+    #[test]
+    fn layout_characters_pass_through_as_utf8() {
+        let screen = Screen::new(10, 2).unwrap();
+        let mut encoder = Encoder::new().unwrap();
+        let enye = press(key::Key::Unidentified, Some("ñ"), 'ñ', key::Mods::empty());
+        assert_eq!(encode(&mut encoder, &screen.term, &enye).unwrap(), "ñ".as_bytes());
+    }
+
+    #[test]
+    fn the_kitty_protocol_follows_the_flags_the_app_pushes() {
+        let mut screen = Screen::new(10, 2).unwrap();
+        let mut encoder = Encoder::new().unwrap();
+        let esc = press(key::Key::Escape, None, '\0', key::Mods::empty());
+        let ctrl_a = press(key::Key::A, Some("a"), 'a', key::Mods::CTRL);
+        let meta_b = press(key::Key::B, Some("b"), 'b', key::Mods::ALT);
+        assert_eq!(encode(&mut encoder, &screen.term, &esc).unwrap(), b"\x1b");
+        screen.term.vt_write(b"\x1b[>1u");
+        assert_eq!(encode(&mut encoder, &screen.term, &esc).unwrap(), b"\x1b[27u");
+        assert_eq!(encode(&mut encoder, &screen.term, &ctrl_a).unwrap(), b"\x1b[97;5u");
+        assert_eq!(encode(&mut encoder, &screen.term, &meta_b).unwrap(), b"\x1b[98;3u");
+        screen.term.vt_write(b"\x1b[<u");
+        assert_eq!(encode(&mut encoder, &screen.term, &esc).unwrap(), b"\x1b");
+    }
+
+    #[test]
+    fn the_terminal_answers_a_kitty_flags_query() {
+        let mut screen = Screen::new(10, 2).unwrap();
+        screen.term.vt_write(b"\x1b[>5u\x1b[?u");
+        let replies: Vec<u8> = screen
+            .term
+            .events()
+            .filter_map(|e| match e {
+                ghostty_vt::terminal::Event::PtyWrite(r) => Some(r),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        assert_eq!(replies, b"\x1b[?5u");
+    }
 }
