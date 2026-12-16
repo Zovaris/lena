@@ -44,7 +44,12 @@ const SCENES: &[Scene] = &[
     ("btop", |s| s.argv = sh("exec btop")),
     ("lazygit", |s| s.argv = sh(LAZYGIT)),
     ("zellij", |s| s.argv = sh(ZELLIJ)),
+    ("keyboard", |s| s.argv = sh(KEYBOARD)),
 ];
+
+/// Echoes typed input; its script types Spanish accents through the input method and leaves a
+/// composition open.
+const KEYBOARD: &str = "printf 'teclado: '; exec cat";
 
 /// lazygit on a small repository with fixed history and a fresh config, as the reference.
 const LAZYGIT: &str = r#"work=$(mktemp -d); repo="$work/repo"; git init -q -b main "$repo"
