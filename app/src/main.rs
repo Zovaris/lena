@@ -1,29 +1,33 @@
-//! The terminal's macOS app: one Rune window showing a shell on a PTY.
+//! The terminal's macOS app: one Rune window with a tab per shell, each on its own PTY.
 //!
 //! `cargo run` opens the window. With `--features tooling`, `cargo run --features tooling --
 //! --snap out.png --scene basics --realtime --settle` renders a scene headless; see `cargo xtask
 //! snapshot`.
 
+mod chrome;
 mod keys;
+mod probe;
 mod selection;
+mod settings;
+mod tab;
 mod theme;
 mod vt;
 
-use std::cell::Cell;
-use std::rc::Rc;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use ghostty_vt::key::Mods as VMods;
 use ghostty_vt::mouse::Action;
-use rune::text::Span;
 use rune::{
-    Align, App, AppSpec, Color, Cx, Drag, El, GridRow, Ime, ImePurpose, Key, KeyEvent, OptionAsAlt, Phase, Side,
-    TextStyle, Tx, Waker, grid,
+    Align, App, AppSpec, Cx, Drag, El, Ime, ImePurpose, Key, KeyEvent, OptionAsAlt, Phase, Side, Tx, Waker, col, grid,
 };
 
-use selection::{HIGHLIGHT, Point, Selection, Unit};
-use theme::{BG, CELL_H, CELL_W, FAMILY, FG, FONT_SIZE, Rgb};
-use vt::{Handle, MouseInput, PlainRow};
+use probe::{Battery, Git, Place, Probe, System};
+use selection::{Point, Selection, Unit};
+use settings::Settings;
+use tab::{Tab, style};
+use theme::{BG, CELL_H, CELL_W, FAMILY, FG, Rgb, color};
+use vt::{Handle, MouseInput};
 
 /// Window size in points.
 const SIZE: (f32, f32) = (960.0, 600.0);
@@ -41,23 +45,100 @@ type Scene = (&'static str, fn(&mut State));
 
 /// Commands the snapshot scenes run instead of the login shell.
 const SCENES: &[Scene] = &[
-    ("basics", |s| s.argv = sh(BASICS)),
+    ("basics", |s| scene(s, BASICS)),
     ("vim", |s| {
-        s.argv = sh("exec vim -u NONE -n -c 'syntax on' scripts/reference/fixture.txt")
+        scene(s, "exec vim -u NONE -n -c 'syntax on' scripts/reference/fixture.txt")
     }),
     ("selection", |s| {
-        s.argv = sh(BASICS);
-        s.selection = Some(Selection {
+        scene(s, BASICS);
+        s.tabs[0].selection = Some(Selection {
             anchor: (5, 0),
             head: (40, 2),
             unit: Unit::Cell,
         });
     }),
-    ("btop", |s| s.argv = sh("exec btop")),
-    ("lazygit", |s| s.argv = sh(LAZYGIT)),
-    ("zellij", |s| s.argv = sh(ZELLIJ)),
-    ("keyboard", |s| s.argv = sh(KEYBOARD)),
+    ("btop", |s| scene(s, "exec btop")),
+    ("lazygit", |s| scene(s, LAZYGIT)),
+    ("zellij", |s| scene(s, ZELLIJ)),
+    ("keyboard", |s| scene(s, KEYBOARD)),
+    ("chrome", chrome_scene),
+    ("ssh", ssh_scene),
 ];
+
+/// One tab running `script`, with no probe so the bars show the same on every machine.
+fn scene(s: &mut State, script: &str) {
+    s.tabs[0].argv = sh(script);
+    s.probing = false;
+}
+
+/// Three local tabs with fixed probe readings, the first one active in a git repository.
+fn chrome_scene(s: &mut State) {
+    let place = |cwd: &str, program: Option<&str>, git: Option<(&str, bool)>| Place {
+        cwd: Some(PathBuf::from(cwd)),
+        program: program.map(Into::into),
+        ssh: None,
+        git: git.map(|(branch, dirty)| Git {
+            branch: branch.into(),
+            dirty,
+        }),
+    };
+    s.tabs = vec![
+        fixed(
+            sh(PROMPT),
+            place("/Users/me/Codes/terminal", None, Some(("feat/window-chrome", true))),
+        ),
+        fixed(
+            sh(IDLE),
+            place("/Users/me/Codes/terminal/app", Some("nvim"), Some(("main", false))),
+        ),
+        fixed(sh(IDLE), place("/Users/me", None, None)),
+    ];
+    s.system = System {
+        cpu: Some(12),
+        ram: Some(61),
+        battery: Some(Battery {
+            percent: 84,
+            charging: false,
+        }),
+        clock: "14:32".into(),
+    };
+    s.probing = false;
+}
+
+/// The chrome scene with the active tab on SSH and a low battery.
+fn ssh_scene(s: &mut State) {
+    chrome_scene(s);
+    s.tabs[1].argv = sh(REMOTE);
+    s.tabs[1].place = Place {
+        cwd: Some(PathBuf::from("/Users/me")),
+        program: Some("ssh".into()),
+        ssh: Some("10.0.4.12".into()),
+        git: None,
+    };
+    s.active = 1;
+    s.system.battery = Some(Battery {
+        percent: 15,
+        charging: false,
+    });
+}
+
+fn fixed(argv: Vec<String>, place: Place) -> Tab {
+    let mut tab = Tab::new(argv, None, grid_size(SIZE));
+    tab.place = place;
+    tab
+}
+
+/// A prompt and a listing, then `cat` to stay open.
+const PROMPT: &str = r#"printf '\033[32m~/Codes/terminal\033[0m on \033[35mfeat/window-chrome\033[0m\r\n\033[1m$\033[0m ls\r\n'
+printf 'AGENTS.md  Cargo.lock  Cargo.toml  \033[34mapp\033[0m  \033[34mdocs\033[0m  \033[34mscripts\033[0m  \033[34msnapshots\033[0m  \033[34mxtask\033[0m\r\n\033[1m$\033[0m '
+exec cat"#;
+
+/// A remote prompt, then `cat` to stay open.
+const REMOTE: &str = r#"printf 'Last login: Tue Dec 15 09:12:44 2026 from 10.0.4.1\r\n\033[31mdeploy@web-1\033[0m:\033[34m~\033[0m$ uptime\r\n 14:32:07 up 41 days,  3:02,  1 user,  load average: 0.08, 0.11, 0.09\r\n\033[31mdeploy@web-1\033[0m:\033[34m~\033[0m$ '
+exec cat"#;
+
+/// An inactive tab that prints one line and waits.
+const IDLE: &str = "printf '$ '; exec cat";
 
 /// Echoes typed input; its script types Spanish accents through the input method and leaves a
 /// composition open.
@@ -88,109 +169,150 @@ fn sh(script: &str) -> Vec<String> {
     vec!["/bin/sh".into(), "-c".into(), script.into()]
 }
 
-struct State {
-    /// Command to run; the login shell when empty.
-    argv: Vec<String>,
-    term: Option<Handle>,
-    cols: u16,
-    rows: Vec<Rc<GridRow>>,
-    /// The rows as the terminal sent them, redrawn with the highlight while selected.
-    plain: Vec<PlainRow>,
-    /// Each row's characters, one per column, for selecting words and copying.
-    lines: Vec<Vec<char>>,
-    selection: Option<Selection>,
-    /// Whether the press being dragged is reported to the app instead of selecting.
-    reporting: bool,
-    /// Grid size last asked of the terminal thread.
-    requested: Cell<(u16, u16)>,
-    /// Cursor column and row, where the input method composes.
-    cursor: (u16, u16),
-    /// What the input method is composing, drawn at the cursor until it commits.
-    preedit: String,
+pub struct State {
+    settings: Settings,
+    tabs: Vec<Tab>,
+    active: usize,
+    system: System,
+    /// Whether the probe samples the shells; scenes turn it off and set fixed readings.
+    probing: bool,
+    probe: Option<Probe>,
+    wake: Option<Waker>,
+    /// The window title last set.
+    title: String,
 }
 
+impl State {
+    /// The window background: the SSH tint while the active tab is on SSH, if set.
+    fn surface(&self) -> Rgb {
+        match (&self.tabs[self.active].place.ssh, self.settings.ssh_tint) {
+            (Some(_), Some(tint)) => tint,
+            _ => BG,
+        }
+    }
+
+    /// Opens a tab after the active one, in the active tab's folder, and switches to it.
+    fn open_tab(&mut self) {
+        let here = self.tabs.get(self.active).and_then(|t| t.place.cwd.clone());
+        let mut tab = Tab::new(Vec::new(), here, self.tabs[self.active].requested.get());
+        if let Some(wake) = &self.wake {
+            tab.start(wake.clone());
+        }
+        self.active += 1;
+        self.tabs.insert(self.active, tab);
+        self.watch();
+    }
+
+    /// Closes tab `i`, ending its shell; false when it is the last one, which leaves the window
+    /// with nothing to show.
+    fn close(&mut self, i: usize) -> bool {
+        if self.tabs.len() == 1 {
+            return false;
+        }
+        if i < self.tabs.len() {
+            self.tabs.remove(i);
+            if self.active > i || self.active == self.tabs.len() {
+                self.active -= 1;
+            }
+            self.watch();
+        }
+        true
+    }
+
+    /// [`Self::close`], quitting after the last tab.
+    pub fn close_or_quit(&mut self, i: usize, tx: &mut Tx) {
+        if !self.close(i) {
+            tx.quit();
+        }
+    }
+
+    /// Tells the probe which shells to sample.
+    fn watch(&self) {
+        if let Some(probe) = &self.probe {
+            probe.watch(self.tabs.iter().filter_map(Tab::pid).collect());
+        }
+    }
+}
+
+/// The grid that fits a window of `w` × `h` points between the bars.
 fn grid_size((w, h): (f32, f32)) -> (u16, u16) {
+    let w = w - 2.0 * chrome::PAD;
+    let h = h - chrome::TOP - chrome::BOTTOM - 2.0 * chrome::PAD;
     (((w / CELL_W) as u16).max(2), ((h / CELL_H) as u16).max(1))
 }
 
 fn init() -> State {
-    let (cols, rows) = grid_size(SIZE);
     State {
-        argv: Vec::new(),
-        term: None,
-        cols,
-        rows: (0..rows).map(|_| Rc::new(empty_row())).collect(),
-        plain: Vec::new(),
-        lines: Vec::new(),
-        selection: None,
-        reporting: false,
-        requested: Cell::new((cols, rows)),
-        cursor: (0, 0),
-        preedit: String::new(),
+        settings: Settings::default(),
+        tabs: vec![Tab::new(Vec::new(), None, grid_size(SIZE))],
+        active: 0,
+        system: System::default(),
+        probing: true,
+        probe: None,
+        wake: None,
+        title: String::new(),
     }
 }
 
 fn setup(s: &mut State, wake: Waker) {
-    let (cols, rows) = s.requested.get();
-    match vt::spawn(&s.argv, cols, rows, wake) {
-        Ok(term) => s.term = Some(term),
-        Err(e) => eprintln!("terminal: cannot start the shell: {e}"),
+    for tab in &mut s.tabs {
+        tab.start(wake.clone());
     }
+    if s.probing {
+        s.settings = Settings::load();
+        match Probe::start(wake.clone()) {
+            Ok(probe) => s.probe = Some(probe),
+            Err(e) => eprintln!("terminal: cannot start the status probe: {e}"),
+        }
+    }
+    s.wake = Some(wake);
+    s.watch();
 }
 
 fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
-    let Some(term) = &s.term else { return false };
     let mut changed = false;
-    while let Some(batch) = term.try_recv() {
-        s.cols = batch.cols;
-        if let Some(cursor) = batch.cursor {
-            s.cursor = cursor;
-        }
-        let rows = usize::from(batch.rows);
-        s.rows.resize_with(rows, || Rc::new(empty_row()));
-        s.plain.resize_with(rows, PlainRow::default);
-        s.lines.resize_with(rows, Vec::new);
-        for row in batch.changed {
-            let y = usize::from(row.y);
-            if y >= rows {
-                continue;
-            }
-            let line = chars(&row);
-            if s.lines[y].iter().any(|c| !c.is_whitespace())
-                && line != s.lines[y]
-                && let Some(sel) = s.selection
-                && sel.columns(&s.lines, row.y, s.cols).is_some()
-            {
-                s.selection = None;
-            }
-            s.rows[y] = Rc::new(grid_row(&row, None));
-            s.lines[y] = line;
-            s.plain[y] = row;
-        }
+    for tab in &mut s.tabs {
+        changed |= tab.pump();
+    }
+    if let Some(i) = s.tabs.iter().position(Tab::exited) {
+        s.close_or_quit(i, tx);
         changed = true;
     }
-    if term.exited.load(std::sync::atomic::Ordering::Acquire) {
-        tx.quit();
+    if let Some(report) = s.probe.as_ref().and_then(Probe::latest) {
+        for tab in &mut s.tabs {
+            if let Some(place) = tab.pid().and_then(|pid| report.places.get(&pid)) {
+                tab.place = place.clone();
+            }
+        }
+        s.system = report.system;
+        changed = true;
+    }
+    let title = s.tabs[s.active].title();
+    if title != s.title {
+        tx.set_title(title.clone());
+        s.title = title;
     }
     changed
 }
 
 fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if let Key::Command(c) = &ev.key
+    if let Key::Command(c) = ev.key
         && !ev.mods.ctrl
     {
+        let tab = &mut s.tabs[s.active];
         match c {
             'c' => {
-                let Some(sel) = s.selection else { return false };
-                tx.copy(sel.text(&s.lines));
+                let Some(sel) = tab.selection else { return false };
+                tx.copy(sel.text(&tab.lines));
                 return true;
             }
             'v' => {
                 tx.read_clipboard(|s: &mut State, content, _| {
-                    if let Some(term) = &s.term
+                    let tab = &mut s.tabs[s.active];
+                    if let Some(term) = &tab.term
                         && !content.text().is_empty()
                     {
-                        s.selection = None;
+                        tab.selection = None;
                         term.paste(content.text().to_owned());
                     }
                 });
@@ -198,8 +320,16 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             }
             _ => {}
         }
+        return match shortcut(s, c) {
+            Some(true) => true,
+            Some(false) => {
+                tx.quit();
+                true
+            }
+            None => false,
+        };
     }
-    match (&s.term, keys::input(ev, tx.key_base())) {
+    match (&s.tabs[s.active].term, keys::input(ev, tx.key_base())) {
         (Some(term), Some(input)) => {
             term.key(input);
             true
@@ -208,27 +338,48 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
 }
 
+/// Tab shortcuts: ⌘T new, ⌘W close, ⌘1–⌘8 that tab, ⌘9 the last, ⌘⇧[ and ⌘⇧] previous and
+/// next. `None` for other keys, `Some(false)` when the last tab closed.
+fn shortcut(s: &mut State, c: char) -> Option<bool> {
+    let n = s.tabs.len();
+    match c.to_ascii_lowercase() {
+        't' => s.open_tab(),
+        'w' => return Some(s.close(s.active)),
+        '9' => s.active = n - 1,
+        d @ '1'..='8' => s.active = (usize::from(d as u8 - b'1')).min(n - 1),
+        '{' | '[' => s.active = (s.active + n - 1) % n,
+        '}' | ']' => s.active = (s.active + 1) % n,
+        _ => return None,
+    }
+    Some(true)
+}
+
 /// Dead keys and other compositions: the preedit is drawn at the cursor, the commit is typed.
 fn on_ime(s: &mut State, ev: &Ime, _: &mut Tx) -> bool {
+    let tab = &mut s.tabs[s.active];
     match ev {
-        Ime::Preedit(text, ..) => s.preedit.clone_from(text),
+        Ime::Preedit(text, ..) => tab.preedit.clone_from(text),
         Ime::Commit(text) => {
-            s.preedit.clear();
-            if let Some(term) = &s.term {
+            tab.preedit.clear();
+            if let Some(term) = &tab.term {
                 term.text(text.clone());
             }
         }
-        Ime::Disabled => s.preedit.clear(),
+        Ime::Disabled => tab.preedit.clear(),
         _ => return false,
     }
     true
 }
 
+/// Where the grid's top-left sits in the window: under the tab bar, inside the padding.
+const GRID_ORIGIN: (f32, f32) = (chrome::PAD, chrome::TOP + chrome::PAD);
+
 /// The input method's caret on the cursor cell, with the composition so far. Left Option is Meta
 /// there; right Option keeps the layout's characters and dead keys.
-fn caret(s: &State) -> El {
-    let (x, y) = (f32::from(s.cursor.0) * CELL_W, f32::from(s.cursor.1) * CELL_H);
-    let cols = s.preedit.chars().count() as f32;
+fn caret(tab: &Tab, surface: Rgb) -> El {
+    let x = GRID_ORIGIN.0 + f32::from(tab.cursor.0) * CELL_W;
+    let y = GRID_ORIGIN.1 + f32::from(tab.cursor.1) * CELL_H;
+    let cols = tab.preedit.chars().count() as f32;
     let mut caret = rune::col()
         .key("ime-caret")
         .anchored_rect([x, y, 0.0, CELL_H], Side::Right, Align::Start, 0.0)
@@ -236,34 +387,35 @@ fn caret(s: &State) -> El {
         .ime_cursor()
         .ime_option_as_alt_mode(OptionAsAlt::Left)
         .ime_purpose(ImePurpose::Terminal);
-    if !s.preedit.is_empty() {
+    if !tab.preedit.is_empty() {
         let underline = rune::el().size(cols * CELL_W, 1.0).fill(color(FG));
         caret = caret
-            .fill(color(BG))
-            .child(rune::text(s.preedit.as_str()).font(style()).color(color(FG)))
+            .fill(color(surface))
+            .child(rune::text(tab.preedit.as_str()).font(style()).color(color(FG)))
             .child(underline);
     }
     caret
 }
 
 /// The cell under a point in the grid's own points, clamped to the screen.
-fn cell_at(s: &State, x: f32, y: f32) -> Point {
+fn cell_at(tab: &Tab, x: f32, y: f32) -> Point {
     let col = (x / CELL_W).max(0.0) as u16;
     let row = (y / CELL_H).max(0.0) as u16;
-    let last_row = (s.rows.len() as u16).saturating_sub(1);
-    (col.min(s.cols.saturating_sub(1)), row.min(last_row))
+    let last_row = (tab.rows.len() as u16).saturating_sub(1);
+    (col.min(tab.cols.saturating_sub(1)), row.min(last_row))
 }
 
-/// A press and drag on the grid: reported to the app when it asked for mouse reports and Shift
-/// is up, otherwise a selection by cells, words (double click) or lines (triple click).
-fn on_drag(s: &mut State, d: &Drag) {
-    let at = cell_at(s, d.x, d.y);
+/// A press and drag on the grid, in the grid's own points: reported to the app when it asked
+/// for mouse reports and Shift is up, otherwise a selection by cells, words (double click) or
+/// lines (triple click).
+fn on_drag(tab: &mut Tab, d: &Drag) {
+    let at = cell_at(tab, d.x, d.y);
     let mods = d.press_mods();
     if d.phase == Phase::Down {
-        s.reporting = !mods.shift && s.term.as_ref().is_some_and(Handle::mouse_tracking);
-        s.selection = (!s.reporting).then(|| Selection::new(at, Unit::from_clicks(d.clicks)));
+        tab.reporting = !mods.shift && tab.term.as_ref().is_some_and(Handle::mouse_tracking);
+        tab.selection = (!tab.reporting).then(|| Selection::new(at, Unit::from_clicks(d.clicks)));
     }
-    if s.reporting {
+    if tab.reporting {
         let action = match d.phase {
             Phase::Down => Action::Press,
             Phase::Move => Action::Motion,
@@ -272,7 +424,7 @@ fn on_drag(s: &mut State, d: &Drag) {
         let mut vmods = VMods::empty();
         vmods.set(VMods::CTRL, mods.ctrl);
         vmods.set(VMods::ALT, mods.alt);
-        if let Some(term) = &s.term {
+        if let Some(term) = &tab.term {
             term.mouse(MouseInput {
                 action,
                 x: d.x,
@@ -282,94 +434,37 @@ fn on_drag(s: &mut State, d: &Drag) {
         }
         return;
     }
-    let Some(sel) = &mut s.selection else { return };
+    let Some(sel) = &mut tab.selection else { return };
     sel.head = at;
     if d.phase != Phase::Down && d.phase != Phase::Move && sel.is_empty() {
-        s.selection = None;
+        tab.selection = None;
     }
 }
 
 fn view(s: &State, cx: &mut Cx<State>) -> El {
-    let size = grid_size(cx.window_size());
-    if size != s.requested.get()
-        && let Some(term) = &s.term
-    {
-        term.resize(size.0, size.1);
-        s.requested.set(size);
-    }
-    let (w, h) = (f32::from(s.cols) * CELL_W, s.rows.len() as f32 * CELL_H);
-    let rows = match s.selection {
-        None => s.rows.clone(),
-        Some(sel) => (0..s.rows.len())
-            .map(|y| {
-                let cols = sel.columns(&s.lines, y as u16, s.cols);
-                match (cols, s.plain.get(y)) {
-                    (Some(cols), Some(plain)) => Rc::new(grid_row(plain, Some(cols))),
-                    (Some(cols), None) => Rc::new(empty_row().fill(cols.0, cols.1, color(HIGHLIGHT))),
-                    (None, _) => s.rows[y].clone(),
-                }
-            })
-            .collect(),
-    };
-    let screen = grid(s.cols, CELL_W, CELL_H, rows)
+    let tab = &s.tabs[s.active];
+    tab.fit(grid_size(cx.window_size()));
+    let (w, h) = (f32::from(tab.cols) * CELL_W, tab.rows.len() as f32 * CELL_H);
+    let screen = grid(tab.cols, CELL_W, CELL_H, tab.visible_rows())
         .key("grid")
         .size(w, h)
-        .on_drag(|s: &mut State, d: &mut Drag, _: &mut Tx| on_drag(s, d));
-    rune::el()
+        .on_drag(|s: &mut State, d: &mut Drag, _: &mut Tx| on_drag(&mut s.tabs[s.active], d));
+    let body = rune::el()
+        .key("body")
+        .w_full()
+        .grow(1.0)
+        .padding(chrome::PAD)
+        .clip_rounded(0.0)
+        .child(screen);
+    col()
         .key("root")
         .w_full()
         .h_full()
-        .fill(color(BG))
-        .child(screen)
-        .child(caret(s))
-        .child(caret(s))
-}
-
-fn style() -> TextStyle {
-    TextStyle::new(FONT_SIZE, 400.0).family(rune::Family::Mono).lh(CELL_H)
-}
-
-fn color(c: Rgb) -> Color {
-    Color::srgb_u8(c[0], c[1], c[2])
-}
-
-fn empty_row() -> GridRow {
-    GridRow::new(String::new(), Vec::new(), style())
-}
-
-/// Each column's character, the first of a pinned cell's text in its column.
-fn chars(p: &PlainRow) -> Vec<char> {
-    let mut line: Vec<char> = p.text.chars().collect();
-    for (x, text, _) in &p.pinned {
-        if let (Some(slot), Some(c)) = (line.get_mut(usize::from(*x)), text.chars().next()) {
-            *slot = c;
-        }
-    }
-    line
-}
-
-/// The row to draw for `p`, with the columns in `selected` highlighted.
-fn grid_row(p: &PlainRow, selected: Option<(u16, u16)>) -> GridRow {
-    let spans = p
-        .spans
-        .iter()
-        .map(|&(a, b, c, bold)| {
-            let mut s = Span::new(a, b);
-            s.color = Some(color(c));
-            if bold { s.bold() } else { s }
-        })
-        .collect();
-    let mut row = GridRow::new(p.text.clone(), spans, style()).byte_order(true);
-    for &(a, b, c) in &p.fills {
-        row = row.fill(a, b, color(c));
-    }
-    if let Some((a, b)) = selected {
-        row = row.fill(a, b, color(HIGHLIGHT));
-    }
-    for (x, text, c) in &p.pinned {
-        row = row.cell(*x, 2, text.clone(), style(), color(*c));
-    }
-    row
+        .fill(color(s.surface()))
+        .child(chrome::tabbar::view(s, cx))
+        .child(body)
+        .child(chrome::statusbar::view(s))
+        .child(caret(tab, s.surface()))
 }
 
 fn main() {
@@ -383,9 +478,10 @@ fn main() {
         ..AppSpec::new(env!("CARGO_PKG_NAME"), SIZE, init, view)
     };
     App::new(spec)
+        .titlebar(chrome::titlebar())
         .on_ime(on_ime)
         .settle_ready(Duration::from_secs(5), |s: &State| {
-            s.term.as_ref().is_none_or(|t| t.is_quiet(QUIET))
+            s.tabs[s.active].term.as_ref().is_none_or(|t| t.is_quiet(QUIET))
         })
         .run();
 }
@@ -395,33 +491,114 @@ mod tests {
     use super::*;
     use rune::{Env, Runtime};
 
-    #[test]
-    fn the_grid_fits_the_window() {
+    fn frame(scene: fn(&mut State)) -> Runtime<State> {
+        let mut state = init();
+        scene(&mut state);
+        frame_with(state)
+    }
+
+    fn frame_with(state: State) -> Runtime<State> {
         let env = Env {
             system_dark: true,
             scale: 2.0,
         };
-        let mut rt = Runtime::new(init(), view, SIZE, env);
+        let mut rt = Runtime::new(state, view, SIZE, env);
+        let mut insets = rune::ChromeInsets::default();
+        insets.leading = zoom_button()[0] + zoom_button()[2];
+        insets.height = chrome::TOP;
+        rt.set_chrome_insets(insets);
         rt.frame(0.0);
-        let (rect, _) = rt.presented("grid").expect("grid is presented");
-        let (cols, rows) = grid_size(SIZE);
-        assert!((rect[2] - f32::from(cols) * CELL_W).abs() < 0.01);
-        assert_eq!(rect[3], f32::from(rows) * CELL_H);
-        assert!(rect[2] <= SIZE.0 && rect[3] <= SIZE.1);
+        rt
     }
 
+    fn rect(rt: &Runtime<State>, key: &str) -> [f32; 4] {
+        rt.presented(key).unwrap_or_else(|| panic!("{key} is presented")).0
+    }
+
+    #[test]
+    fn the_grid_fits_between_the_bars() {
+        let rt = frame(|_| {});
+        let grid = rect(&rt, "grid");
+        let (cols, rows) = grid_size(SIZE);
+        assert!((grid[2] - f32::from(cols) * CELL_W).abs() < 0.01);
+        assert_eq!(grid[3], f32::from(rows) * CELL_H);
+        assert!(grid[1] >= rect(&rt, "tabbar")[3]);
+        assert!(grid[1] + grid[3] <= rect(&rt, "statusbar")[1]);
+    }
+
+    /// Where macOS draws the zoom button for the app's titlebar.
+    fn zoom_button() -> [f32; 4] {
+        let (x, y) = chrome::titlebar().traffic_lights_origin().unwrap();
+        let chrome = rune::Chrome {
+            full_size_content: true,
+            traffic_lights: Some((x, y)),
+            drag_regions: true,
+        };
+        chrome.traffic_light_rects().unwrap()[2]
+    }
+
+    #[test]
+    fn tabs_start_after_the_window_buttons() {
+        let rt = frame(chrome_scene);
+        let zoom = zoom_button();
+        assert!(zoom[1] + zoom[3] <= chrome::TOP);
+        assert!(rect(&rt, "tab-0")[0] >= zoom[0] + zoom[2] + 4.0);
+        assert!(rect(&rt, "tab-2")[0] > rect(&rt, "tab-1")[0]);
+    }
+
+    #[test]
+    fn shortcuts_switch_open_and_wrap_tabs() {
+        let mut s = init();
+        chrome_scene(&mut s);
+        assert_eq!(shortcut(&mut s, '9'), Some(true));
+        assert_eq!(s.active, 2);
+        shortcut(&mut s, '}');
+        assert_eq!(s.active, 0);
+        shortcut(&mut s, '{');
+        assert_eq!(s.active, 2);
+        shortcut(&mut s, '2');
+        assert_eq!(s.active, 1);
+        shortcut(&mut s, 't');
+        assert_eq!((s.tabs.len(), s.active), (4, 2));
+        shortcut(&mut s, 'w');
+        assert_eq!((s.tabs.len(), s.active), (3, 2));
+        assert_eq!(shortcut(&mut s, 'k'), None);
+        assert_eq!(shortcut(&mut s, 'w'), Some(true));
+        assert_eq!(shortcut(&mut s, 'w'), Some(true));
+        assert_eq!((s.tabs.len(), s.active), (1, 0));
+        assert_eq!(shortcut(&mut s, 'w'), Some(false));
+    }
+
+    #[test]
+    fn the_ssh_tint_follows_the_setting() {
+        let mut s = init();
+        ssh_scene(&mut s);
+        assert_eq!(s.surface(), theme::SSH_TINT);
+        s.settings.ssh_tint = None;
+        assert_eq!(s.surface(), BG);
+        s.active = 0;
+        s.settings.ssh_tint = Some([1, 2, 3]);
+        assert_eq!(s.surface(), BG);
+    }
+
+    /// The window point at the middle of a cell.
     fn at(col: f32, row: f32) -> (f32, f32) {
-        ((col + 0.5) * CELL_W, (row + 0.5) * CELL_H)
+        (
+            GRID_ORIGIN.0 + (col + 0.5) * CELL_W,
+            GRID_ORIGIN.1 + (row + 0.5) * CELL_H,
+        )
+    }
+
+    #[test]
+    fn the_grid_starts_at_its_origin() {
+        let rt = frame(|_| {});
+        let grid = rect(&rt, "grid");
+        assert_eq!((grid[0], grid[1]), GRID_ORIGIN);
     }
 
     #[test]
     fn dragging_over_the_grid_selects_and_a_click_clears() {
-        let env = Env {
-            system_dark: true,
-            scale: 2.0,
-        };
-        let mut rt = Runtime::new(init(), view, SIZE, env);
-        rt.frame(0.0);
+        let mut rt = frame(|_| {});
         let (x, y) = at(2.0, 1.0);
         rt.pointer_down(x, y);
         rt.frame(0.016);
@@ -433,7 +610,7 @@ mod tests {
         let (x, y) = at(6.0, 3.0);
         rt.pointer_up(x, y);
         rt.frame(0.1);
-        let sel = rt.state.selection.expect("the drag selected");
+        let sel = rt.state.tabs[0].selection.expect("the drag selected");
         assert_eq!((sel.anchor, sel.head, sel.unit), ((2, 1), (6, 3), Unit::Cell));
 
         let (x, y) = at(9.0, 9.0);
@@ -441,6 +618,21 @@ mod tests {
         rt.frame(2.0);
         rt.pointer_up(x, y);
         rt.frame(2.016);
-        assert_eq!(rt.state.selection, None, "a click without a drag clears the selection");
+        assert_eq!(
+            rt.state.tabs[0].selection, None,
+            "a click without a drag clears the selection"
+        );
+    }
+
+    #[test]
+    fn the_input_method_caret_sits_on_the_cursor_cell() {
+        let mut state = init();
+        state.tabs[0].cursor = (3, 2);
+        let mut rt = frame_with(state);
+        rt.frame(0.016);
+        let caret = rect(&rt, "ime-caret");
+        let (x, y) = at(3.0, 2.0);
+        assert!((caret[0] - (x - 0.5 * CELL_W)).abs() < 0.01, "caret at {caret:?}");
+        assert!((caret[1] - (y - 0.5 * CELL_H)).abs() < 0.01, "caret at {caret:?}");
     }
 }
