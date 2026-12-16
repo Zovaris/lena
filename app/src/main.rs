@@ -120,8 +120,8 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
     changed
 }
 
-fn on_key(s: &mut State, ev: &KeyEvent, _: &mut Tx) -> bool {
-    match (&s.term, keys::input(ev)) {
+fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    match (&s.term, keys::input(ev, tx.key_base())) {
         (Some(term), Some(input)) => {
             term.key(input);
             true
