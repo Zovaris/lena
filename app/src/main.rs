@@ -1,28 +1,182 @@
-//! The terminal's macOS app: one Rune window, empty for now.
+//! The terminal's macOS app: one Rune window showing a shell on a PTY.
 //!
-//! `cargo run` opens the window. With `--features tooling`,
-//! `cargo run --features tooling -- --snap out.png --scene empty` renders it headless.
+//! `cargo run` opens the window. With `--features tooling`, `cargo run --features tooling --
+//! --snap out.png --scene basics --realtime --settle` renders a scene headless; see `cargo xtask
+//! snapshot`.
 
-use rune::{AppSpec, Color, Cx, El, el};
+mod keys;
+mod theme;
+mod vt;
 
-/// Window background (Graphite).
-const BG: u32 = 0x272c30;
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::Duration;
+
+use rune::text::Span;
+use rune::{App, AppSpec, Color, Cx, El, GridRow, KeyEvent, TextStyle, Tx, Waker, grid};
+
+use theme::{BG, CELL_H, CELL_W, FAMILY, FONT_SIZE, Rgb};
+use vt::{Handle, PlainRow};
 
 /// Window size in points.
 const SIZE: (f32, f32) = (960.0, 600.0);
 
-#[derive(Default)]
-struct State;
+/// How long the PTY must stay quiet before a headless capture counts the screen as settled.
+const QUIET: Duration = Duration::from_millis(400);
 
-fn view(_: &State, _: &mut Cx<State>) -> El {
-    el().key("root").w_full().h_full().fill(Color::srgb(BG))
+static FONTS: &[&[u8]] = &[
+    include_bytes!("../fonts/JetBrainsMono-Regular.ttf"),
+    include_bytes!("../fonts/JetBrainsMono-Bold.ttf"),
+];
+
+/// A scene's name and how it sets up the state.
+type Scene = (&'static str, fn(&mut State));
+
+/// Commands the snapshot scenes run instead of the login shell.
+const SCENES: &[Scene] = &[
+    ("basics", |s| s.argv = sh(BASICS)),
+    ("vim", |s| {
+        s.argv = sh("exec vim --clean -n -c 'set number cursorline' app/src/vt.rs")
+    }),
+    ("btop", |s| s.argv = sh("exec btop")),
+    ("lazygit", |s| s.argv = sh("exec lazygit")),
+    ("zellij", |s| {
+        s.argv = sh("exec zellij options --show-startup-tips false --on-force-close quit")
+    }),
+];
+
+/// Colors, attributes, wide glyphs and box drawing, then `cat` to echo scripted input.
+const BASICS: &str = r#"printf '\033[1mbold\033[0m \033[31mred\033[0m \033[32mgreen\033[0m \033[38;5;214m256-color\033[0m \033[38;2;97;175;239mtruecolor\033[0m \033[7minverse\033[0m\r\n'
+for i in $(seq 0 15); do printf "\033[48;5;${i}m  "; done; printf '\033[0m\r\n'
+printf '┌──────┐ ▁▂▃▄▅▆▇█ λ → 漢字 ✓\r\n└──────┘\r\n'
+exec cat"#;
+
+fn sh(script: &str) -> Vec<String> {
+    vec!["/bin/sh".into(), "-c".into(), script.into()]
+}
+
+struct State {
+    /// Command to run; the login shell when empty.
+    argv: Vec<String>,
+    term: Option<Handle>,
+    cols: u16,
+    rows: Vec<Rc<GridRow>>,
+    /// Grid size last asked of the terminal thread.
+    requested: Cell<(u16, u16)>,
+}
+
+fn grid_size((w, h): (f32, f32)) -> (u16, u16) {
+    (((w / CELL_W) as u16).max(2), ((h / CELL_H) as u16).max(1))
+}
+
+fn init() -> State {
+    let (cols, rows) = grid_size(SIZE);
+    State {
+        argv: Vec::new(),
+        term: None,
+        cols,
+        rows: (0..rows).map(|_| Rc::new(empty_row())).collect(),
+        requested: Cell::new((cols, rows)),
+    }
+}
+
+fn setup(s: &mut State, wake: Waker) {
+    let (cols, rows) = s.requested.get();
+    match vt::spawn(&s.argv, cols, rows, wake) {
+        Ok(term) => s.term = Some(term),
+        Err(e) => eprintln!("terminal: cannot start the shell: {e}"),
+    }
+}
+
+fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
+    let Some(term) = &s.term else { return false };
+    let mut changed = false;
+    while let Some(batch) = term.try_recv() {
+        s.cols = batch.cols;
+        s.rows.resize_with(usize::from(batch.rows), || Rc::new(empty_row()));
+        for row in batch.changed {
+            if let Some(slot) = s.rows.get_mut(usize::from(row.y)) {
+                *slot = Rc::new(grid_row(row));
+            }
+        }
+        changed = true;
+    }
+    if term.exited.load(std::sync::atomic::Ordering::Acquire) {
+        tx.quit();
+    }
+    changed
+}
+
+fn on_key(s: &mut State, ev: &KeyEvent, _: &mut Tx) -> bool {
+    match (&s.term, keys::input(ev)) {
+        (Some(term), Some(input)) => {
+            term.key(input);
+            true
+        }
+        _ => false,
+    }
+}
+
+fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let size = grid_size(cx.window_size());
+    if size != s.requested.get()
+        && let Some(term) = &s.term
+    {
+        term.resize(size.0, size.1);
+        s.requested.set(size);
+    }
+    let (w, h) = (f32::from(s.cols) * CELL_W, s.rows.len() as f32 * CELL_H);
+    let screen = grid(s.cols, CELL_W, CELL_H, s.rows.clone()).key("grid").size(w, h);
+    rune::el().key("root").w_full().h_full().fill(color(BG)).child(screen)
+}
+
+fn style() -> TextStyle {
+    TextStyle::new(FONT_SIZE, 400.0).family(rune::Family::Mono).lh(CELL_H)
+}
+
+fn color(c: Rgb) -> Color {
+    Color::srgb_u8(c[0], c[1], c[2])
+}
+
+fn empty_row() -> GridRow {
+    GridRow::new(String::new(), Vec::new(), style())
+}
+
+fn grid_row(p: PlainRow) -> GridRow {
+    let spans = p
+        .spans
+        .into_iter()
+        .map(|(a, b, c, bold)| {
+            let mut s = Span::new(a, b);
+            s.color = Some(color(c));
+            if bold { s.bold() } else { s }
+        })
+        .collect();
+    let mut row = GridRow::new(p.text, spans, style()).byte_order(true);
+    for (a, b, c) in p.fills {
+        row = row.fill(a, b, color(c));
+    }
+    for (x, text, c) in p.pinned {
+        row = row.cell(x, 2, text, style(), color(c));
+    }
+    row
 }
 
 fn main() {
-    rune::run(AppSpec::<State> {
-        scenes: &[("empty", |_| {})],
-        ..AppSpec::new(env!("CARGO_PKG_NAME"), SIZE, State::default, view)
-    });
+    let spec = AppSpec {
+        fonts: FONTS,
+        families: (FAMILY, FAMILY),
+        scenes: SCENES,
+        setup: Some(setup),
+        poll: Some(poll),
+        on_key: Some(on_key),
+        ..AppSpec::new(env!("CARGO_PKG_NAME"), SIZE, init, view)
+    };
+    App::new(spec)
+        .settle_ready(Duration::from_secs(5), |s: &State| {
+            s.term.as_ref().is_none_or(|t| t.is_quiet(QUIET))
+        })
+        .run();
 }
 
 #[cfg(test)]
@@ -31,14 +185,17 @@ mod tests {
     use rune::{Env, Runtime};
 
     #[test]
-    fn the_window_fills_its_size() {
+    fn the_grid_fits_the_window() {
         let env = Env {
             system_dark: true,
             scale: 2.0,
         };
-        let mut rt = Runtime::new(State, view, SIZE, env);
+        let mut rt = Runtime::new(init(), view, SIZE, env);
         rt.frame(0.0);
-        let (rect, _) = rt.presented("root").expect("root is presented");
-        assert_eq!((rect[2], rect[3]), SIZE);
+        let (rect, _) = rt.presented("grid").expect("grid is presented");
+        let (cols, rows) = grid_size(SIZE);
+        assert!((rect[2] - f32::from(cols) * CELL_W).abs() < 0.01);
+        assert_eq!(rect[3], f32::from(rows) * CELL_H);
+        assert!(rect[2] <= SIZE.0 && rect[3] <= SIZE.1);
     }
 }
