@@ -69,7 +69,7 @@ fn snapshot(update: bool) -> ExitCode {
     let mut failed = false;
     for Scene { name: scene, at } in SCENES {
         let out = out_dir.join(format!("{scene}.png"));
-        if !render(&root, scene, *at, None, &root.join("snapshots"), &out) {
+        if !render(&root, scene, *at, Clock::Settled, None, &root.join("snapshots"), &out) {
             eprintln!("{scene}: render failed");
             failed = true;
             continue;
@@ -106,7 +106,7 @@ fn apps() -> ExitCode {
     let mut failed = false;
     for Scene { name, at } in APPS {
         let out = dir.join(format!("{name}.png"));
-        if render(&root, name, *at, Some(APP_SIZE), &dir, &out) {
+        if render(&root, name, *at, Clock::Wall, Some(APP_SIZE), &dir, &out) {
             println!("{name}: written to {}", out.display());
         } else {
             eprintln!("{name}: render failed");
@@ -116,17 +116,34 @@ fn apps() -> ExitCode {
     if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }
 
-/// Renders `scene` headless into `out` at `at` wall-clock seconds, replaying
-/// `<scripts>/<scene>.json` if it exists; false when the app fails or has no such scene. The
-/// terminal reads a real PTY, so frames run on the wall clock and each capture waits for the
+/// How a scene is captured. The terminal reads a real PTY, so every capture waits for its
 /// output to settle.
-fn render(root: &Path, scene: &str, at: f32, size: Option<&str>, scripts: &Path, out: &Path) -> bool {
+#[derive(Clone, Copy)]
+enum Clock {
+    /// Settled frames four times a second in virtual time, keeping the last: replayed keys wait
+    /// for the screen before them, so the result is the same on every machine.
+    Settled,
+    /// Frames paced to the wall clock, for apps that never go quiet.
+    Wall,
+}
+
+/// Renders `scene` headless into `out` at `at` seconds, replaying `<scripts>/<scene>.json` if it
+/// exists; false when the app fails or has no such scene.
+fn render(root: &Path, scene: &str, at: f32, clock: Clock, size: Option<&str>, scripts: &Path, out: &Path) -> bool {
     let _ = std::fs::remove_file(out);
+    let frames = out.with_extension("frames");
+    let _ = std::fs::remove_dir_all(&frames);
     let mut cmd = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
     cmd.current_dir(root)
-        .args(["run", "--quiet", "--features", "tooling", "--", "--snap"])
-        .arg(out)
-        .args(["--scene", scene, "--realtime", "--settle", "--at", &at.to_string()]);
+        .args(["run", "--quiet", "--features", "tooling", "--"])
+        .args(["--scene", scene, "--settle"]);
+    match clock {
+        Clock::Settled => cmd
+            .arg("--out")
+            .arg(&frames)
+            .args(["--fps", "4", "--duration", &at.to_string()]),
+        Clock::Wall => cmd.arg("--snap").arg(out).args(["--realtime", "--at", &at.to_string()]),
+    };
     if let Some(size) = size {
         cmd.args(["--size", size]);
     }
@@ -134,7 +151,21 @@ fn render(root: &Path, scene: &str, at: f32, size: Option<&str>, scripts: &Path,
     if script.exists() {
         cmd.arg("--script").arg(script);
     }
-    cmd.status().expect("run cargo").success() && out.exists()
+    if !cmd.status().expect("run cargo").success() {
+        return false;
+    }
+    if let Clock::Settled = clock {
+        let last = std::fs::read_dir(&frames)
+            .into_iter()
+            .flatten()
+            .filter_map(|e| Some(e.ok()?.path()))
+            .filter(|p| p.extension().is_some_and(|x| x == "png"))
+            .max();
+        let copied = last.is_some_and(|last| std::fs::copy(last, out).is_ok());
+        let _ = std::fs::remove_dir_all(&frames);
+        return copied;
+    }
+    out.exists()
 }
 
 /// Compares the app against the reference screenshots in `references/`. Each reference
@@ -180,7 +211,15 @@ fn compare_references(args: &[String]) -> ExitCode {
             None => {
                 let out = out_dir.join(format!("{app}.png"));
                 let at = APPS.iter().find(|s| s.name == app).map_or(4.0, |s| s.at);
-                if !render(&root, app, at, Some(APP_SIZE), &root.join("references"), &out) {
+                if !render(
+                    &root,
+                    app,
+                    at,
+                    Clock::Wall,
+                    Some(APP_SIZE),
+                    &root.join("references"),
+                    &out,
+                ) {
                     println!("{app:<10} no app scene yet");
                     continue;
                 }
