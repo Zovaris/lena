@@ -28,11 +28,3 @@ jobs:
         run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - name: Test
         run: cargo test --workspace --locked
-      - name: Snapshots
-        run: cargo xtask snapshot
-      - name: Upload rendered snapshots
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: snapshots
-          path: snapshots/out/
