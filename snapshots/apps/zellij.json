@@ -1,0 +1,6 @@
+[
+  {"t": 3.0, "type": "key", "name": "p", "ctrl": true},
+  {"t": 3.3, "type": "type", "text": "n"},
+  {"t": 4.5, "type": "type", "text": "echo typed by a script"},
+  {"t": 5.5, "type": "key", "name": "Enter"}
+]

@@ -1,0 +1,17 @@
+[
+  {
+    "t": 2.0,
+    "type": "key",
+    "name": "Enter"
+  },
+  {
+    "t": 2.8,
+    "type": "type",
+    "text": "2"
+  },
+  {
+    "t": 3.3,
+    "type": "type",
+    "text": "j"
+  }
+]

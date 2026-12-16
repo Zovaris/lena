@@ -1,0 +1,8 @@
+[
+  {"t": 1.5, "type": "type", "text": "/fn changed"},
+  {"t": 2.2, "type": "key", "name": "Enter"},
+  {"t": 2.6, "type": "type", "text": "otyped by a script"},
+  {"t": 3.6, "type": "key", "name": "Escape"},
+  {"t": 3.9, "type": "type", "text": ":vsplit"},
+  {"t": 4.3, "type": "key", "name": "Enter"}
+]
