@@ -9,6 +9,8 @@ license = "MIT OR Apache-2.0"
 publish = false
 
 [workspace.dependencies]
+ghostty-vt = "=0.9.0"
+portable-pty = "0.9"
 rune = { git = "https://github.com/anomalyco/rune", rev = "defec10c6909f3b217abce10e8055ba8404adeb4" }
 
 [workspace.lints.rust]
