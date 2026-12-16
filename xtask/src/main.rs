@@ -15,14 +15,23 @@ struct Scene {
 }
 
 /// Scenes compared with a reference PNG in `snapshots/`.
-const SCENES: &[Scene] = &[Scene { name: "basics", at: 2.5 }];
+const SCENES: &[Scene] = &[Scene {
+    name: "basics",
+    at: 2.5,
+}];
 
 /// Full-screen apps, recorded into `snapshots/apps/` and compared with `references/`.
 const APPS: &[Scene] = &[
     Scene { name: "vim", at: 4.0 },
     Scene { name: "btop", at: 4.0 },
-    Scene { name: "lazygit", at: 4.0 },
-    Scene { name: "zellij", at: 6.0 },
+    Scene {
+        name: "lazygit",
+        at: 4.0,
+    },
+    Scene {
+        name: "zellij",
+        at: 6.0,
+    },
 ];
 
 /// Window size in points for app scenes: 100×30 cells, as the reference screenshots.
@@ -41,7 +50,9 @@ fn main() -> ExitCode {
         Some("snapshot") => snapshot(args.iter().any(|a| a == "--update")),
         Some("compare") => compare_references(&args[1..]),
         _ => {
-            eprintln!("usage: cargo xtask snapshot [--update | --apps]\n       cargo xtask compare [app...] [--image <png>]");
+            eprintln!(
+                "usage: cargo xtask snapshot [--update | --apps]\n       cargo xtask compare [app...] [--image <png>]"
+            );
             ExitCode::FAILURE
         }
     }
