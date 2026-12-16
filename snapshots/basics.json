@@ -1,0 +1,4 @@
+[
+  {"t": 1.0, "type": "type", "text": "typed by a script"},
+  {"t": 2.0, "type": "key", "name": "Enter"}
+]
