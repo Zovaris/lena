@@ -9,6 +9,8 @@ publish.workspace = true
 tooling = ["rune/tooling"]
 
 [dependencies]
+ghostty-vt = { workspace = true }
+portable-pty = { workspace = true }
 rune = { workspace = true }
 
 [lints]
