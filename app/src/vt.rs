@@ -4,7 +4,7 @@
 
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -87,6 +87,8 @@ pub struct Handle {
     last_output: Arc<Mutex<Option<Instant>>>,
     /// Whether the app on the screen asked for mouse reports.
     mouse_tracking: Arc<AtomicBool>,
+    /// The shell's process id.
+    pub pid: Option<u32>,
 }
 
 impl Handle {
@@ -137,9 +139,16 @@ impl Handle {
     }
 }
 
-/// Starts `argv` (the login shell when empty) on a PTY of `cols` × `rows` and the terminal
-/// thread that feeds it. `wake` is called whenever a batch is ready.
-pub fn spawn(argv: &[String], cols: u16, rows: u16, wake: Waker) -> std::io::Result<Handle> {
+/// Starts `argv` (the login shell when empty) in `cwd` (the app's own when `None`) on a PTY of
+/// `cols` × `rows` and the terminal thread that feeds it. `wake` is called whenever a batch is
+/// ready. Dropping the handle ends the terminal thread and kills the child.
+pub fn spawn(
+    argv: &[String],
+    cwd: Option<&std::path::Path>,
+    cols: u16,
+    rows: u16,
+    wake: Waker,
+) -> std::io::Result<Handle> {
     let pty = native_pty_system()
         .openpty(pty_size(cols, rows))
         .map_err(std::io::Error::other)?;
@@ -153,7 +162,10 @@ pub fn spawn(argv: &[String], cols: u16, rows: u16, wake: Waker) -> std::io::Res
     };
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
-    if let Ok(dir) = std::env::current_dir() {
+    if let Some(dir) = cwd
+        .map(std::path::Path::to_path_buf)
+        .or_else(|| std::env::current_dir().ok())
+    {
         cmd.cwd(dir);
     }
     let mut child = pty.slave.spawn_command(cmd).map_err(std::io::Error::other)?;
@@ -172,6 +184,7 @@ pub fn spawn(argv: &[String], cols: u16, rows: u16, wake: Waker) -> std::io::Res
         exited: exited.clone(),
         last_output: last_output.clone(),
         mouse_tracking: mouse_tracking.clone(),
+        pid: child.process_id(),
     };
 
     let master = pty.master;
@@ -258,7 +271,12 @@ fn run(
                 writer.write_all(&reply)?;
             }
         }
-        while let Ok(msg) = control.try_recv() {
+        loop {
+            let msg = match control.try_recv() {
+                Ok(msg) => msg,
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => return Ok(()),
+            };
             match msg {
                 ToVt::Resize(c, r) => {
                     screen
