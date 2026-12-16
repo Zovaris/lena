@@ -1,0 +1,259 @@
+//! A tab: one shell on its own PTY and terminal thread, the screen rows it last published, its
+//! selection and input-method composition, and where the probe last saw it.
+
+use std::cell::Cell;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+use rune::text::Span;
+use rune::{GridRow, TextStyle, Waker};
+
+use crate::probe::Place;
+use crate::selection::{HIGHLIGHT, Selection};
+use crate::theme::{CELL_H, FONT_SIZE, color};
+use crate::vt::{self, Handle, PlainRow};
+
+pub struct Tab {
+    /// Command to run; the login shell when empty.
+    pub argv: Vec<String>,
+    /// Folder the shell starts in; the app's own when `None`.
+    pub start_in: Option<PathBuf>,
+    pub term: Option<Handle>,
+    pub cols: u16,
+    pub rows: Vec<Rc<GridRow>>,
+    /// The rows as the terminal sent them, redrawn with the highlight while selected.
+    pub plain: Vec<PlainRow>,
+    /// Each row's characters, one per column, for selecting words and copying.
+    pub lines: Vec<Vec<char>>,
+    pub selection: Option<Selection>,
+    /// Whether the press being dragged is reported to the app instead of selecting.
+    pub reporting: bool,
+    /// Grid size last asked of the terminal thread.
+    pub requested: Cell<(u16, u16)>,
+    /// Cursor column and row, where the input method composes.
+    pub cursor: (u16, u16),
+    /// What the input method is composing, drawn at the cursor until it commits.
+    pub preedit: String,
+    pub place: Place,
+}
+
+impl Tab {
+    pub fn new(argv: Vec<String>, start_in: Option<PathBuf>, (cols, rows): (u16, u16)) -> Self {
+        Tab {
+            argv,
+            start_in,
+            term: None,
+            cols,
+            rows: (0..rows).map(|_| Rc::new(empty_row())).collect(),
+            plain: Vec::new(),
+            lines: Vec::new(),
+            selection: None,
+            reporting: false,
+            requested: Cell::new((cols, rows)),
+            cursor: (0, 0),
+            preedit: String::new(),
+            place: Place::default(),
+        }
+    }
+
+    /// Starts the shell at the size last requested.
+    pub fn start(&mut self, wake: Waker) {
+        let (cols, rows) = self.requested.get();
+        match vt::spawn(&self.argv, self.start_in.as_deref(), cols, rows, wake) {
+            Ok(term) => self.term = Some(term),
+            Err(e) => eprintln!("terminal: cannot start the shell: {e}"),
+        }
+    }
+
+    /// Takes the rows the terminal thread published; true when any changed. A selection over a
+    /// row whose text changed is dropped.
+    pub fn pump(&mut self) -> bool {
+        let Some(term) = &self.term else { return false };
+        let mut changed = false;
+        while let Some(batch) = term.try_recv() {
+            self.cols = batch.cols;
+            if let Some(cursor) = batch.cursor {
+                self.cursor = cursor;
+            }
+            let rows = usize::from(batch.rows);
+            self.rows.resize_with(rows, || Rc::new(empty_row()));
+            self.plain.resize_with(rows, PlainRow::default);
+            self.lines.resize_with(rows, Vec::new);
+            for row in batch.changed {
+                let y = usize::from(row.y);
+                if y >= rows {
+                    continue;
+                }
+                let line = chars(&row);
+                if self.lines[y].iter().any(|c| !c.is_whitespace())
+                    && line != self.lines[y]
+                    && let Some(sel) = self.selection
+                    && sel.columns(&self.lines, row.y, self.cols).is_some()
+                {
+                    self.selection = None;
+                }
+                self.rows[y] = Rc::new(grid_row(&row, None));
+                self.lines[y] = line;
+                self.plain[y] = row;
+            }
+            changed = true;
+        }
+        changed
+    }
+
+    /// The rows to draw, with the selection highlighted.
+    pub fn visible_rows(&self) -> Vec<Rc<GridRow>> {
+        let Some(sel) = self.selection else {
+            return self.rows.clone();
+        };
+        (0..self.rows.len())
+            .map(|y| {
+                let cols = sel.columns(&self.lines, y as u16, self.cols);
+                match (cols, self.plain.get(y)) {
+                    (Some(cols), Some(plain)) => Rc::new(grid_row(plain, Some(cols))),
+                    (Some(cols), None) => Rc::new(empty_row().fill(cols.0, cols.1, color(HIGHLIGHT))),
+                    (None, _) => self.rows[y].clone(),
+                }
+            })
+            .collect()
+    }
+
+    /// Asks the terminal for a new grid size when it differs from the last one asked.
+    pub fn fit(&self, size: (u16, u16)) {
+        if size != self.requested.get()
+            && let Some(term) = &self.term
+        {
+            term.resize(size.0, size.1);
+            self.requested.set(size);
+        }
+    }
+
+    pub fn exited(&self) -> bool {
+        self.term
+            .as_ref()
+            .is_some_and(|t| t.exited.load(std::sync::atomic::Ordering::Acquire))
+    }
+
+    pub fn pid(&self) -> Option<u32> {
+        self.term.as_ref().and_then(|t| t.pid)
+    }
+
+    /// The tab's label: the SSH host, else the foreground program, else the folder's name.
+    pub fn title(&self) -> String {
+        let place = &self.place;
+        if let Some(host) = &place.ssh {
+            return format!("ssh {host}");
+        }
+        if let Some(program) = &place.program {
+            return program.clone();
+        }
+        match place.cwd.as_deref().or(self.start_in.as_deref()) {
+            Some(cwd) if Some(cwd) == home().as_deref() => "~".into(),
+            Some(cwd) => cwd.file_name().map_or("/".into(), |n| n.to_string_lossy().into_owned()),
+            None => "shell".into(),
+        }
+    }
+}
+
+pub fn home() -> Option<PathBuf> {
+    std::env::var_os("HOME").map(PathBuf::from)
+}
+
+/// `path` with the home folder written as `~`.
+pub fn tilde(path: &Path) -> String {
+    match home().and_then(|h| path.strip_prefix(h).ok().map(Path::to_path_buf)) {
+        Some(rest) if rest.as_os_str().is_empty() => "~".into(),
+        Some(rest) => format!("~/{}", rest.display()),
+        None => path.display().to_string(),
+    }
+}
+
+pub fn style() -> TextStyle {
+    TextStyle::new(FONT_SIZE, 400.0).family(rune::Family::Mono).lh(CELL_H)
+}
+
+fn empty_row() -> GridRow {
+    GridRow::new(String::new(), Vec::new(), style())
+}
+
+/// Each column's character, the first of a pinned cell's text in its column.
+fn chars(p: &PlainRow) -> Vec<char> {
+    let mut line: Vec<char> = p.text.chars().collect();
+    for (x, text, _) in &p.pinned {
+        if let (Some(slot), Some(c)) = (line.get_mut(usize::from(*x)), text.chars().next()) {
+            *slot = c;
+        }
+    }
+    line
+}
+
+/// The row to draw for `p`, with the columns in `selected` highlighted.
+fn grid_row(p: &PlainRow, selected: Option<(u16, u16)>) -> GridRow {
+    let spans = p
+        .spans
+        .iter()
+        .map(|&(a, b, c, bold)| {
+            let mut s = Span::new(a, b);
+            s.color = Some(color(c));
+            if bold { s.bold() } else { s }
+        })
+        .collect();
+    let mut row = GridRow::new(p.text.clone(), spans, style()).byte_order(true);
+    for &(a, b, c) in &p.fills {
+        row = row.fill(a, b, color(c));
+    }
+    if let Some((a, b)) = selected {
+        row = row.fill(a, b, color(HIGHLIGHT));
+    }
+    for (x, text, c) in &p.pinned {
+        row = row.cell(*x, 2, text.clone(), style(), color(*c));
+    }
+    row
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::probe::Place;
+
+    fn tab(place: Place) -> Tab {
+        let mut tab = Tab::new(Vec::new(), Some(PathBuf::from("/tmp/start")), (10, 2));
+        tab.place = place;
+        tab
+    }
+
+    #[test]
+    fn titles_prefer_ssh_then_the_program_then_the_folder() {
+        assert_eq!(tab(Place::default()).title(), "start");
+        let cwd = Some(PathBuf::from("/src/terminal"));
+        assert_eq!(
+            tab(Place {
+                cwd: cwd.clone(),
+                ..Place::default()
+            })
+            .title(),
+            "terminal"
+        );
+        let program = Some("nvim".to_string());
+        assert_eq!(
+            tab(Place {
+                cwd: cwd.clone(),
+                program: program.clone(),
+                ..Place::default()
+            })
+            .title(),
+            "nvim"
+        );
+        let ssh = Some("web-1".to_string());
+        assert_eq!(
+            tab(Place {
+                cwd,
+                program,
+                ssh,
+                git: None
+            })
+            .title(),
+            "ssh web-1"
+        );
+    }
+}
