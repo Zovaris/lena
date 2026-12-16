@@ -36,14 +36,27 @@ type Scene = (&'static str, fn(&mut State));
 const SCENES: &[Scene] = &[
     ("basics", |s| s.argv = sh(BASICS)),
     ("vim", |s| {
-        s.argv = sh("exec vim --clean -n -c 'set number cursorline' app/src/vt.rs")
+        s.argv = sh("exec vim -u NONE -n -c 'syntax on' scripts/reference/fixture.txt")
     }),
     ("btop", |s| s.argv = sh("exec btop")),
-    ("lazygit", |s| s.argv = sh("exec lazygit")),
-    ("zellij", |s| {
-        s.argv = sh("exec zellij options --show-startup-tips false --on-force-close quit")
-    }),
+    ("lazygit", |s| s.argv = sh(LAZYGIT)),
+    ("zellij", |s| s.argv = sh(ZELLIJ)),
 ];
+
+/// lazygit on a small repository with fixed history and a fresh config, as the reference.
+const LAZYGIT: &str = r#"work=$(mktemp -d); repo="$work/repo"; git init -q -b main "$repo"
+for n in 1 2 3; do
+  echo "line $n" >>"$repo/notes.txt"; git -C "$repo" add notes.txt
+  GIT_AUTHOR_DATE="2026-01-0${n}T12:00:00Z" GIT_COMMITTER_DATE="2026-01-0${n}T12:00:00Z" \
+    git -C "$repo" -c user.name=reference -c user.email=reference@example.com commit -q -m "docs: add line $n"
+done
+echo draft >"$repo/draft.txt"; mkdir -p "$work/lazygit"
+printf 'startuppopupversion: 5\nlastversion: %s\n' "$(lazygit --version | sed -n 's/.*, version=\([^,]*\),.*/\1/p')" >"$work/lazygit/state.yml"
+: >"$work/lazygit/config.yml"; cd "$repo" && exec lazygit --use-config-dir "$work/lazygit""#;
+
+/// Zellij with a plain prompt; the session quits when the terminal closes.
+const ZELLIJ: &str = "cd /tmp && PS1='$ ' exec zellij options --default-shell /bin/sh --show-startup-tips false \
+    --show-release-notes false --on-force-close quit";
 
 /// Colors, attributes, wide glyphs and box drawing, then `cat` to echo scripted input.
 const BASICS: &str = r#"printf '\033[1mbold\033[0m \033[31mred\033[0m \033[32mgreen\033[0m \033[38;5;214m256-color\033[0m \033[38;2;97;175;239mtruecolor\033[0m \033[7minverse\033[0m\r\n'
