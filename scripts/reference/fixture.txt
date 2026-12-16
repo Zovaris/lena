@@ -1,0 +1,7 @@
+// Reference file for the vim screenshot.
+fn main() {
+    let greeting = "hello";
+    for n in 0..3 {
+        println!("{greeting} {n}");
+    }
+}
