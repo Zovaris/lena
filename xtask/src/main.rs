@@ -1,13 +1,32 @@
 //! Repository tasks. `cargo xtask snapshot [--update]` renders every scene headless and
 //! compares it with the reference PNG in `snapshots/`. `cargo xtask compare [app...]`
 //! renders the app's scene for each reference screenshot in `references/` and reports how
-//! far it is from the reference terminal.
+//! far it is from the reference terminal. `cargo xtask snapshot --apps` records the
+//! full-screen apps (vim, btop, lazygit, Zellij) into `snapshots/apps/`; they need those tools
+//! installed and their output changes from run to run, so they are recorded, not compared.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-/// Scenes the app registers, one reference PNG each.
-const SCENES: &[&str] = &["empty"];
+/// A scene the app registers and the wall-clock second it is captured at.
+struct Scene {
+    name: &'static str,
+    at: f32,
+}
+
+/// Scenes compared with a reference PNG in `snapshots/`.
+const SCENES: &[Scene] = &[Scene { name: "basics", at: 2.5 }];
+
+/// Full-screen apps, recorded into `snapshots/apps/` and compared with `references/`.
+const APPS: &[Scene] = &[
+    Scene { name: "vim", at: 4.0 },
+    Scene { name: "btop", at: 4.0 },
+    Scene { name: "lazygit", at: 4.0 },
+    Scene { name: "zellij", at: 6.0 },
+];
+
+/// Window size in points for app scenes: 100×30 cells, as the reference screenshots.
+const APP_SIZE: &str = "780x480";
 
 /// A channel may differ by this much before the pixel counts as changed.
 const CHANNEL_TOLERANCE: u8 = 8;
@@ -18,10 +37,11 @@ const MAX_CHANGED: f64 = 0.001;
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
+        Some("snapshot") if args.iter().any(|a| a == "--apps") => apps(),
         Some("snapshot") => snapshot(args.iter().any(|a| a == "--update")),
         Some("compare") => compare_references(&args[1..]),
         _ => {
-            eprintln!("usage: cargo xtask snapshot [--update]\n       cargo xtask compare [app...] [--image <png>]");
+            eprintln!("usage: cargo xtask snapshot [--update | --apps]\n       cargo xtask compare [app...] [--image <png>]");
             ExitCode::FAILURE
         }
     }
@@ -36,9 +56,9 @@ fn snapshot(update: bool) -> ExitCode {
     let out_dir = root.join("snapshots/out");
     std::fs::create_dir_all(&out_dir).unwrap();
     let mut failed = false;
-    for scene in SCENES {
+    for Scene { name: scene, at } in SCENES {
         let out = out_dir.join(format!("{scene}.png"));
-        if !render(&root, scene, &out) {
+        if !render(&root, scene, *at, None, &root.join("snapshots"), &out) {
             eprintln!("{scene}: render failed");
             failed = true;
             continue;
@@ -69,16 +89,41 @@ fn snapshot(update: bool) -> ExitCode {
     if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }
 
-/// Renders `scene` headless into `out`; false when the app fails or has no such scene.
-fn render(root: &Path, scene: &str, out: &Path) -> bool {
-    Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
-        .current_dir(root)
+fn apps() -> ExitCode {
+    let root = root();
+    let dir = root.join("snapshots/apps");
+    let mut failed = false;
+    for Scene { name, at } in APPS {
+        let out = dir.join(format!("{name}.png"));
+        if render(&root, name, *at, Some(APP_SIZE), &dir, &out) {
+            println!("{name}: written to {}", out.display());
+        } else {
+            eprintln!("{name}: render failed");
+            failed = true;
+        }
+    }
+    if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+}
+
+/// Renders `scene` headless into `out` at `at` wall-clock seconds, replaying
+/// `<scripts>/<scene>.json` if it exists; false when the app fails or has no such scene. The
+/// terminal reads a real PTY, so frames run on the wall clock and each capture waits for the
+/// output to settle.
+fn render(root: &Path, scene: &str, at: f32, size: Option<&str>, scripts: &Path, out: &Path) -> bool {
+    let _ = std::fs::remove_file(out);
+    let mut cmd = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
+    cmd.current_dir(root)
         .args(["run", "--quiet", "--features", "tooling", "--", "--snap"])
         .arg(out)
-        .args(["--scene", scene])
-        .status()
-        .expect("run cargo")
-        .success()
+        .args(["--scene", scene, "--realtime", "--settle", "--at", &at.to_string()]);
+    if let Some(size) = size {
+        cmd.args(["--size", size]);
+    }
+    let script = scripts.join(format!("{scene}.json"));
+    if script.exists() {
+        cmd.arg("--script").arg(script);
+    }
+    cmd.status().expect("run cargo").success() && out.exists()
 }
 
 /// Compares the app against the reference screenshots in `references/`. Each reference
@@ -123,7 +168,8 @@ fn compare_references(args: &[String]) -> ExitCode {
             Some(path) => path.clone(),
             None => {
                 let out = out_dir.join(format!("{app}.png"));
-                if !render(&root, app, &out) {
+                let at = APPS.iter().find(|s| s.name == app).map_or(4.0, |s| s.at);
+                if !render(&root, app, at, Some(APP_SIZE), &root.join("references"), &out) {
                     println!("{app:<10} no app scene yet");
                     continue;
                 }
