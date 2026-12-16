@@ -6,7 +6,7 @@
 //! installed and their output changes from run to run, so they are recorded, not compared.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::process::{Command, ExitCode, Stdio};
 
 /// A scene the app registers and the wall-clock second it is captured at.
 struct Scene {
@@ -14,7 +14,8 @@ struct Scene {
     at: f32,
 }
 
-/// Scenes compared with a reference PNG in `snapshots/`.
+/// Scenes compared with a reference PNG in `snapshots/`. Each is drawn with the macOS window
+/// buttons over it and fails when anything visible comes within 4 pt of them.
 const SCENES: &[Scene] = &[
     Scene {
         name: "basics",
@@ -28,6 +29,11 @@ const SCENES: &[Scene] = &[
         name: "selection",
         at: 2.5,
     },
+    Scene {
+        name: "chrome",
+        at: 2.5,
+    },
+    Scene { name: "ssh", at: 2.5 },
 ];
 
 /// Full-screen apps, recorded into `snapshots/apps/` and compared with `references/`.
@@ -44,8 +50,9 @@ const APPS: &[Scene] = &[
     },
 ];
 
-/// Window size in points for app scenes: 100×30 cells, as the reference screenshots.
-const APP_SIZE: &str = "780x480";
+/// Window size in points for app scenes: 100×30 cells, as the reference screenshots, plus the
+/// tab bar, the status bar and the padding around the grid.
+const APP_SIZE: &str = "792x554";
 
 /// A channel may differ by this much before the pixel counts as changed.
 const CHANNEL_TOLERANCE: u8 = 8;
@@ -151,7 +158,7 @@ fn render(root: &Path, scene: &str, at: f32, clock: Clock, size: Option<&str>, s
         Clock::Settled => cmd
             .arg("--out")
             .arg(&frames)
-            .args(["--fps", "4", "--duration", &at.to_string()]),
+            .args(["--fps", "4", "--duration", &at.to_string(), "--chrome"]),
         Clock::Wall => cmd.arg("--snap").arg(out).args(["--realtime", "--at", &at.to_string()]),
     };
     if let Some(size) = size {
@@ -161,7 +168,14 @@ fn render(root: &Path, scene: &str, at: f32, clock: Clock, size: Option<&str>, s
     if script.exists() {
         cmd.arg("--script").arg(script);
     }
-    if !cmd.status().expect("run cargo").success() {
+    let output = cmd.stderr(Stdio::piped()).output().expect("run cargo");
+    let log = String::from_utf8_lossy(&output.stderr);
+    eprint!("{log}");
+    if !output.status.success() {
+        return false;
+    }
+    if log.contains("overlaps the traffic lights") {
+        eprintln!("{scene}: content overlaps the window buttons");
         return false;
     }
     if let Clock::Settled = clock {
