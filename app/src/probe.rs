@@ -1,0 +1,375 @@
+//! What the status bar and tab titles show, sampled on a background thread so the UI never
+//! waits on `ps`, `lsof` or `git`: each shell's folder, foreground program, SSH host and git
+//! state, and the machine's CPU, memory, battery and clock.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::time::Duration;
+
+use rune::Waker;
+
+/// How often the probe samples when nothing asks for a fresh report.
+const PERIOD: Duration = Duration::from_secs(2);
+
+/// Where one shell is and what it runs.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Place {
+    pub cwd: Option<PathBuf>,
+    /// The foreground program when it isn't the shell itself.
+    pub program: Option<String>,
+    /// The host the foreground `ssh` connects to.
+    pub ssh: Option<String>,
+    pub git: Option<Git>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Git {
+    pub branch: String,
+    /// Whether the work tree has uncommitted changes.
+    pub dirty: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Battery {
+    pub percent: u8,
+    pub charging: bool,
+}
+
+/// The machine's state.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct System {
+    /// Share of all cores in use, in percent.
+    pub cpu: Option<u8>,
+    /// Share of memory in use, in percent.
+    pub ram: Option<u8>,
+    /// `None` on machines without one.
+    pub battery: Option<Battery>,
+    /// Local time as `HH:MM`.
+    pub clock: String,
+}
+
+/// One sample: the machine, and each shell by process id.
+pub struct Report {
+    pub system: System,
+    pub places: BTreeMap<u32, Place>,
+}
+
+/// The UI side of the sampling thread.
+pub struct Probe {
+    shells: Sender<Vec<u32>>,
+    reports: Receiver<Report>,
+}
+
+impl Probe {
+    /// Starts sampling; `wake` is called whenever a report is ready.
+    pub fn start(wake: Waker) -> std::io::Result<Self> {
+        let (shells, shells_rx) = channel::<Vec<u32>>();
+        let (reports_tx, reports) = channel();
+        std::thread::Builder::new().name("probe".into()).spawn(move || {
+            let mut pids = Vec::new();
+            loop {
+                match shells_rx.recv_timeout(PERIOD) {
+                    Ok(next) => pids = next,
+                    Err(RecvTimeoutError::Timeout) => {}
+                    Err(RecvTimeoutError::Disconnected) => return,
+                }
+                while let Ok(next) = shells_rx.try_recv() {
+                    pids = next;
+                }
+                let report = Report {
+                    system: system(),
+                    places: places(&pids),
+                };
+                if reports_tx.send(report).is_err() {
+                    return;
+                }
+                wake();
+            }
+        })?;
+        Ok(Probe { shells, reports })
+    }
+
+    /// Samples these shells from now on, starting with a report right away.
+    pub fn watch(&self, pids: Vec<u32>) {
+        let _ = self.shells.send(pids);
+    }
+
+    /// The latest report, if a new one arrived.
+    pub fn latest(&self) -> Option<Report> {
+        self.reports.try_iter().last()
+    }
+}
+
+fn run(program: &str, args: &[&str]) -> Option<String> {
+    let out = Command::new(program).args(args).output().ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+fn system() -> System {
+    let cores = run("sysctl", &["-n", "hw.logicalcpu"]).and_then(|s| s.trim().parse::<f32>().ok());
+    let cpu = run("ps", &["-A", "-o", "%cpu="])
+        .zip(cores)
+        .map(|(ps, n)| cpu_percent(&ps, n));
+    let memsize = run("sysctl", &["-n", "hw.memsize"]).and_then(|s| s.trim().parse::<u64>().ok());
+    let ram = run("vm_stat", &[])
+        .zip(memsize)
+        .and_then(|(vm, total)| ram_percent(&vm, total));
+    let battery = run("pmset", &["-g", "batt"]).and_then(|s| battery(&s));
+    let clock = chrono::Local::now().format("%H:%M").to_string();
+    System {
+        cpu,
+        ram,
+        battery,
+        clock,
+    }
+}
+
+fn places(shells: &[u32]) -> BTreeMap<u32, Place> {
+    if shells.is_empty() {
+        return BTreeMap::new();
+    }
+    let list = join(shells.iter());
+    let foreground = run("ps", &["-o", "pid=,tpgid=", "-p", &list])
+        .map(|s| pairs(&s))
+        .unwrap_or_default();
+    let programs: BTreeSet<u32> = foreground
+        .iter()
+        .filter(|(pid, fg)| pid != fg)
+        .map(|(_, fg)| *fg)
+        .collect();
+    let args = if programs.is_empty() {
+        BTreeMap::new()
+    } else {
+        run("ps", &["-o", "pid=,args=", "-p", &join(programs.iter())])
+            .map(|s| commands(&s))
+            .unwrap_or_default()
+    };
+    let cwds = run("lsof", &["-a", "-d", "cwd", "-Fn", "-p", &list])
+        .map(|s| cwds(&s))
+        .unwrap_or_default();
+    let mut gits: BTreeMap<&Path, Option<Git>> = BTreeMap::new();
+    for cwd in cwds.values() {
+        gits.entry(cwd).or_insert_with(|| {
+            let dir = cwd.to_str()?;
+            run("git", &["-C", dir, "status", "--porcelain=v2", "--branch"]).and_then(|s| git(&s))
+        });
+    }
+    shells
+        .iter()
+        .map(|pid| {
+            let command = foreground.get(pid).filter(|fg| *fg != pid).and_then(|fg| args.get(fg));
+            let cwd = cwds.get(pid).cloned();
+            let place = Place {
+                git: cwd.as_deref().and_then(|c| gits.get(c).cloned().flatten()),
+                cwd,
+                program: command.and_then(|c| program(c)),
+                ssh: command.and_then(|c| ssh_host(c)),
+            };
+            (*pid, place)
+        })
+        .collect()
+}
+
+fn join<'a>(pids: impl Iterator<Item = &'a u32>) -> String {
+    pids.map(u32::to_string).collect::<Vec<_>>().join(",")
+}
+
+/// `ps -o pid=,tpgid=` output as pid → foreground process group.
+fn pairs(ps: &str) -> BTreeMap<u32, u32> {
+    ps.lines()
+        .filter_map(|line| {
+            let mut it = line.split_whitespace().map(str::parse::<u32>);
+            Some((it.next()?.ok()?, it.next()?.ok()?))
+        })
+        .collect()
+}
+
+/// `ps -o pid=,args=` output as pid → command line.
+fn commands(ps: &str) -> BTreeMap<u32, String> {
+    ps.lines()
+        .filter_map(|line| {
+            let (pid, args) = line.trim_start().split_once(char::is_whitespace)?;
+            Some((pid.parse().ok()?, args.trim().to_string()))
+        })
+        .collect()
+}
+
+/// `lsof -Fn` output as pid → working folder.
+fn cwds(lsof: &str) -> BTreeMap<u32, PathBuf> {
+    let mut out = BTreeMap::new();
+    let mut pid = None;
+    for line in lsof.lines() {
+        if let Some(p) = line.strip_prefix('p') {
+            pid = p.parse().ok();
+        } else if let (Some(path), Some(p)) = (line.strip_prefix('n'), pid) {
+            out.insert(p, PathBuf::from(path));
+        }
+    }
+    out
+}
+
+/// The program's name from its command line, without its folder or a login shell's dash.
+fn program(command: &str) -> Option<String> {
+    let first = command.split_whitespace().next()?;
+    let name = first.rsplit('/').next()?.trim_start_matches('-');
+    (!name.is_empty()).then(|| name.to_string())
+}
+
+/// The host an `ssh` command line connects to, without the user.
+fn ssh_host(command: &str) -> Option<String> {
+    const WITH_VALUE: &str = "BbcDEeFIiJLlmOoPpQRSWw";
+    let mut words = command.split_whitespace();
+    if program(words.next()?)? != "ssh" {
+        return None;
+    }
+    while let Some(word) = words.next() {
+        match word.strip_prefix('-') {
+            Some(flags) => {
+                let last = flags.chars().last();
+                if flags.len() == 1 && last.is_some_and(|c| WITH_VALUE.contains(c)) {
+                    words.next();
+                }
+            }
+            None => {
+                let host = word.rsplit('@').next()?;
+                return Some(host.to_string());
+            }
+        }
+    }
+    None
+}
+
+/// `git status --porcelain=v2 --branch` output as the branch (or short commit when detached)
+/// and whether anything changed.
+fn git(status: &str) -> Option<Git> {
+    let mut head = None;
+    let mut oid = None;
+    let mut dirty = false;
+    for line in status.lines() {
+        if let Some(h) = line.strip_prefix("# branch.head ") {
+            head = Some(h.to_string());
+        } else if let Some(o) = line.strip_prefix("# branch.oid ") {
+            oid = Some(o.chars().take(7).collect::<String>());
+        } else if !line.starts_with('#') && !line.is_empty() {
+            dirty = true;
+        }
+    }
+    let branch = match head?.as_str() {
+        "(detached)" => oid?,
+        h => h.to_string(),
+    };
+    Some(Git { branch, dirty })
+}
+
+/// Sum of `ps -o %cpu=` over all processes, as a share of `cores`.
+fn cpu_percent(ps: &str, cores: f32) -> u8 {
+    let total: f32 = ps.lines().filter_map(|l| l.trim().parse::<f32>().ok()).sum();
+    (total / cores.max(1.0)).round().clamp(0.0, 100.0) as u8
+}
+
+/// Active, wired and compressed pages from `vm_stat`, as a share of `total` bytes.
+fn ram_percent(vm_stat: &str, total: u64) -> Option<u8> {
+    let page: u64 = vm_stat
+        .split("page size of ")
+        .nth(1)?
+        .split_whitespace()
+        .next()?
+        .parse()
+        .ok()?;
+    let pages = |label: &str| -> Option<u64> {
+        let line = vm_stat.lines().find(|l| l.starts_with(label))?;
+        line.rsplit(':').next()?.trim().trim_end_matches('.').parse().ok()
+    };
+    let used = pages("Pages active")? + pages("Pages wired down")? + pages("Pages occupied by compressor")?;
+    Some((used * page * 100 / total.max(1)).min(100) as u8)
+}
+
+/// The internal battery from `pmset -g batt`, if there is one.
+fn battery(pmset: &str) -> Option<Battery> {
+    let line = pmset.lines().find(|l| l.contains("InternalBattery"))?;
+    let (_, rest) = line.split_once('\t')?;
+    let mut fields = rest.split(';').map(str::trim);
+    let percent = fields.next()?.trim_end_matches('%').parse().ok()?;
+    let state = fields.next().unwrap_or("");
+    Some(Battery {
+        percent,
+        charging: state == "charging" || state == "charged" || state.starts_with("finishing"),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ssh_hosts_skip_options_and_users() {
+        assert_eq!(ssh_host("ssh 10.0.4.12").as_deref(), Some("10.0.4.12"));
+        assert_eq!(
+            ssh_host("/usr/bin/ssh -p 2222 -A deploy@web-1 uptime").as_deref(),
+            Some("web-1")
+        );
+        assert_eq!(
+            ssh_host("ssh -i ~/.ssh/id -o BatchMode=yes box").as_deref(),
+            Some("box")
+        );
+        assert_eq!(ssh_host("vim ssh"), None);
+    }
+
+    #[test]
+    fn programs_drop_folders_and_login_dashes() {
+        assert_eq!(program("/opt/homebrew/bin/nvim notes.md").as_deref(), Some("nvim"));
+        assert_eq!(program("-zsh").as_deref(), Some("zsh"));
+    }
+
+    #[test]
+    fn git_reads_the_branch_and_changes() {
+        let clean = "# branch.oid 0123456789abcdef\n# branch.head main\n";
+        assert_eq!(
+            git(clean),
+            Some(Git {
+                branch: "main".into(),
+                dirty: false
+            })
+        );
+        let detached = "# branch.oid 0123456789abcdef\n# branch.head (detached)\n? new.txt\n";
+        assert_eq!(
+            git(detached),
+            Some(Git {
+                branch: "0123456".into(),
+                dirty: true
+            })
+        );
+        assert_eq!(git(""), None);
+    }
+
+    #[test]
+    fn lsof_and_ps_output_parse() {
+        let lsof = "p42\nfcwd\nn/Users/me/src\np43\nfcwd\nn/tmp\n";
+        assert_eq!(cwds(lsof).get(&43), Some(&PathBuf::from("/tmp")));
+        assert_eq!(pairs("  42   50\n 43 43\n").get(&42), Some(&50));
+        assert_eq!(
+            commands(" 50 ssh -p 22 host\n").get(&50).map(String::as_str),
+            Some("ssh -p 22 host")
+        );
+    }
+
+    #[test]
+    fn machine_readings_parse() {
+        assert_eq!(cpu_percent(" 50.0\n 30.0\n 0.0\n", 8.0), 10);
+        let vm = "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free: 1.\nPages active: 100.\nPages wired down: 50.\nPages occupied by compressor: 50.\n";
+        assert_eq!(ram_percent(vm, 200 * 16384 * 2), Some(50));
+        let batt = "Now drawing from 'Battery Power'\n -InternalBattery-0 (id=123)\t15%; discharging; 1:02 remaining present: true\n";
+        assert_eq!(
+            battery(batt),
+            Some(Battery {
+                percent: 15,
+                charging: false
+            })
+        );
+        assert_eq!(battery("Now drawing from 'AC Power'\n"), None);
+    }
+}
