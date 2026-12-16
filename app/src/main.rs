@@ -13,9 +13,12 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use rune::text::Span;
-use rune::{App, AppSpec, Color, Cx, El, GridRow, KeyEvent, TextStyle, Tx, Waker, grid};
+use rune::{
+    Align, App, AppSpec, Color, Cx, El, GridRow, Ime, ImePurpose, KeyEvent, OptionAsAlt, Side, TextStyle, Tx, Waker,
+    grid,
+};
 
-use theme::{BG, CELL_H, CELL_W, FAMILY, FONT_SIZE, Rgb};
+use theme::{BG, CELL_H, CELL_W, FAMILY, FG, FONT_SIZE, Rgb};
 use vt::{Handle, PlainRow};
 
 /// Window size in points.
@@ -76,6 +79,10 @@ struct State {
     rows: Vec<Rc<GridRow>>,
     /// Grid size last asked of the terminal thread.
     requested: Cell<(u16, u16)>,
+    /// Cursor column and row, where the input method composes.
+    cursor: (u16, u16),
+    /// What the input method is composing, drawn at the cursor until it commits.
+    preedit: String,
 }
 
 fn grid_size((w, h): (f32, f32)) -> (u16, u16) {
@@ -90,6 +97,8 @@ fn init() -> State {
         cols,
         rows: (0..rows).map(|_| Rc::new(empty_row())).collect(),
         requested: Cell::new((cols, rows)),
+        cursor: (0, 0),
+        preedit: String::new(),
     }
 }
 
@@ -106,6 +115,9 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
     let mut changed = false;
     while let Some(batch) = term.try_recv() {
         s.cols = batch.cols;
+        if let Some(cursor) = batch.cursor {
+            s.cursor = cursor;
+        }
         s.rows.resize_with(usize::from(batch.rows), || Rc::new(empty_row()));
         for row in batch.changed {
             if let Some(slot) = s.rows.get_mut(usize::from(row.y)) {
@@ -130,6 +142,44 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
 }
 
+/// Dead keys and other compositions: the preedit is drawn at the cursor, the commit is typed.
+fn on_ime(s: &mut State, ev: &Ime, _: &mut Tx) -> bool {
+    match ev {
+        Ime::Preedit(text, ..) => s.preedit.clone_from(text),
+        Ime::Commit(text) => {
+            s.preedit.clear();
+            if let Some(term) = &s.term {
+                term.text(text.clone());
+            }
+        }
+        Ime::Disabled => s.preedit.clear(),
+        _ => return false,
+    }
+    true
+}
+
+/// The input method's caret on the cursor cell, with the composition so far. Left Option is Meta
+/// there; right Option keeps the layout's characters and dead keys.
+fn caret(s: &State) -> El {
+    let (x, y) = (f32::from(s.cursor.0) * CELL_W, f32::from(s.cursor.1) * CELL_H);
+    let cols = s.preedit.chars().count() as f32;
+    let mut caret = rune::col()
+        .key("ime-caret")
+        .anchored_rect([x, y, 0.0, CELL_H], Side::Right, Align::Start, 0.0)
+        .size((cols * CELL_W).max(1.0), CELL_H)
+        .ime_cursor()
+        .ime_option_as_alt_mode(OptionAsAlt::Left)
+        .ime_purpose(ImePurpose::Terminal);
+    if !s.preedit.is_empty() {
+        let underline = rune::el().size(cols * CELL_W, 1.0).fill(color(FG));
+        caret = caret
+            .fill(color(BG))
+            .child(rune::text(s.preedit.as_str()).font(style()).color(color(FG)))
+            .child(underline);
+    }
+    caret
+}
+
 fn view(s: &State, cx: &mut Cx<State>) -> El {
     let size = grid_size(cx.window_size());
     if size != s.requested.get()
@@ -140,7 +190,13 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     let (w, h) = (f32::from(s.cols) * CELL_W, s.rows.len() as f32 * CELL_H);
     let screen = grid(s.cols, CELL_W, CELL_H, s.rows.clone()).key("grid").size(w, h);
-    rune::el().key("root").w_full().h_full().fill(color(BG)).child(screen)
+    rune::el()
+        .key("root")
+        .w_full()
+        .h_full()
+        .fill(color(BG))
+        .child(screen)
+        .child(caret(s))
 }
 
 fn style() -> TextStyle {
@@ -186,6 +242,7 @@ fn main() {
         ..AppSpec::new(env!("CARGO_PKG_NAME"), SIZE, init, view)
     };
     App::new(spec)
+        .on_ime(on_ime)
         .settle_ready(Duration::from_secs(5), |s: &State| {
             s.term.as_ref().is_none_or(|t| t.is_quiet(QUIET))
         })

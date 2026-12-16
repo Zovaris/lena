@@ -42,6 +42,8 @@ pub struct Batch {
     pub cols: u16,
     pub rows: u16,
     pub changed: Vec<PlainRow>,
+    /// Cursor column and row, when it is visible.
+    pub cursor: Option<(u16, u16)>,
 }
 
 /// A key press, as plain data the terminal thread encodes with the terminal's current modes.
@@ -56,6 +58,7 @@ pub struct KeyInput {
 enum ToVt {
     Resize(u16, u16),
     Key(KeyInput),
+    Text(String),
 }
 
 /// The UI side of a running terminal.
@@ -87,6 +90,12 @@ impl Handle {
     pub fn key(&self, input: KeyInput) {
         *self.last_output.lock().unwrap() = Some(Instant::now());
         let _ = self.control.send(ToVt::Key(input));
+    }
+
+    /// Sends text an input method composed (a dead key's accent, a CJK conversion) as typed.
+    pub fn text(&self, text: String) {
+        *self.last_output.lock().unwrap() = Some(Instant::now());
+        let _ = self.control.send(ToVt::Text(text));
     }
 
     /// Whether the PTY has produced output and then been quiet for `quiet`, counting a key as
@@ -223,6 +232,7 @@ fn run(
                     let out = encode(&mut encoder, &screen.term, &input)?;
                     writer.write_all(&out)?;
                 }
+                ToVt::Text(text) => writer.write_all(text.as_bytes())?,
             }
         }
         writer.flush()?;
@@ -328,7 +338,12 @@ impl Screen {
             y += 1;
         }
         snap.clean().ok();
-        Ok(Batch { cols, rows, changed })
+        Ok(Batch {
+            cols,
+            rows,
+            changed,
+            cursor,
+        })
     }
 }
 
