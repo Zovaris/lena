@@ -24,6 +24,10 @@ const SCENES: &[Scene] = &[
         name: "keyboard",
         at: 3.0,
     },
+    Scene {
+        name: "selection",
+        at: 2.5,
+    },
 ];
 
 /// Full-screen apps, recorded into `snapshots/apps/` and compared with `references/`.
