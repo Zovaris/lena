@@ -1,0 +1,7 @@
+# AGENTS.md
+
+- Build: `cargo build`
+- Run: `cargo run`
+- Test: `cargo test --workspace`
+- Lint: `cargo fmt --all --check` and `cargo clippy --workspace --all-targets --all-features -- -D warnings`
+- Snapshots: `cargo xtask snapshot` renders each scene headless into `snapshots/out/` and compares it with `snapshots/<scene>.png`; `cargo xtask snapshot --update` rewrites the references.
