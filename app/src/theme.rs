@@ -31,3 +31,24 @@ pub const FAMILY: &str = "JetBrains Mono";
 pub const FONT_SIZE: f32 = 13.0;
 pub const CELL_W: f32 = FONT_SIZE * 0.6;
 pub const CELL_H: f32 = 16.0;
+
+/// Background of the top and bottom bars.
+pub const BAR: Rgb = [0x1f, 0x23, 0x27];
+/// A hovered tab or button.
+pub const HOVER: Rgb = [0x2c, 0x32, 0x36];
+/// Hairlines between the bars and the terminal.
+pub const LINE: Rgb = [0x36, 0x3c, 0x42];
+/// Secondary text: inactive tabs, status values.
+pub const DIM: Rgb = [0x8a, 0x92, 0x97];
+/// Labels and hints.
+pub const FAINT: Rgb = [0x5c, 0x63, 0x70];
+/// SSH marks.
+pub const SSH: Rgb = [0xe0, 0x6c, 0x75];
+/// Warnings, such as a low battery.
+pub const WARN: Rgb = [0xe5, 0xc0, 0x7b];
+/// Default window background while the active tab is on SSH.
+pub const SSH_TINT: Rgb = [0x3a, 0x30, 0x34];
+
+pub fn color(c: Rgb) -> rune::Color {
+    rune::Color::srgb_u8(c[0], c[1], c[2])
+}
