@@ -5,6 +5,8 @@
 use rune::{Align, El, Key, KeyEvent, Side, row, text};
 
 use crate::chrome::PAD;
+use crate::panes::Pane;
+#[cfg(test)]
 use crate::tab::Tab;
 use crate::theme::{BAR, DIM, FAINT, FG, LINE, Rgb, WARN, color};
 use crate::vt::{Find, Mark};
@@ -26,14 +28,14 @@ pub fn fill(m: &Mark) -> (u16, u16, Rgb) {
 }
 
 /// Opens the find bar on `tab`, or keeps it open with its query.
-pub fn open(tab: &mut Tab) {
+pub fn open(tab: &mut Pane) {
     if tab.find.is_none() {
         tab.find = Some(FindBar::default());
     }
 }
 
 /// Closes the find bar and ends the search.
-pub fn close(tab: &mut Tab) {
+pub fn close(tab: &mut Pane) {
     tab.find = None;
     tab.found = None;
     if let Some(term) = &tab.term {
@@ -42,27 +44,27 @@ pub fn close(tab: &mut Tab) {
 }
 
 /// Moves to the next older match, or the next newer one when `newer`.
-pub fn step(tab: &Tab, newer: bool) {
+pub fn step(tab: &Pane, newer: bool) {
     if let Some(term) = tab.term.as_ref().filter(|_| tab.find.is_some()) {
         term.find(if newer { Find::Prev } else { Find::Next });
     }
 }
 
 /// Adds `text` to the query.
-pub fn type_text(tab: &mut Tab, text: &str) {
+pub fn type_text(tab: &mut Pane, text: &str) {
     let Some(bar) = &mut tab.find else { return };
     bar.query.extend(text.chars().filter(|c| !c.is_control()));
     search(tab);
 }
 
-fn search(tab: &Tab) {
+fn search(tab: &Pane) {
     if let (Some(bar), Some(term)) = (&tab.find, &tab.term) {
         term.find(Find::Query(bar.query.clone()));
     }
 }
 
 /// Handles a key while the find bar is open; every key stays in the bar.
-pub fn on_key(tab: &mut Tab, ev: &KeyEvent) {
+pub fn on_key(tab: &mut Pane, ev: &KeyEvent) {
     match &ev.key {
         Key::Escape => close(tab),
         Key::Enter => step(tab, ev.mods.shift),
@@ -79,7 +81,7 @@ pub fn on_key(tab: &mut Tab, ev: &KeyEvent) {
 }
 
 /// The bar, out of flow over the top-right corner of a grid `width` points wide at `origin`.
-pub fn view(tab: &Tab, origin: (f32, f32), width: f32) -> Option<El> {
+pub fn view(tab: &Pane, origin: (f32, f32), width: f32) -> Option<El> {
     let bar = tab.find.as_ref()?;
     let font = || crate::tab::style();
     let (status, ink) = match &tab.found {

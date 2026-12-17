@@ -1,0 +1,799 @@
+//! Split panes inside a tab: each pane is one terminal (a shell or a tool panel running a TUI)
+//! on its own PTY and terminal thread, and the layout is a binary tree of side-by-side and
+//! top/bottom splits over them.
+
+use std::cell::Cell;
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use rune::{GridRow, Waker};
+
+use crate::activity::{Activity, Notice, Tracker};
+use crate::find::{self, FindBar};
+use crate::links::{self, Link};
+use crate::probe::Place;
+use crate::selection::{self, HIGHLIGHT, Selection};
+use crate::settings::DEFAULT_SCROLLBACK;
+use crate::tab::{Shaped, chars, empty_row, grid_row, home};
+use crate::theme::{CELL_H, CELL_W, Rgb};
+use crate::vt::{self, Found, Handle, PlainRow, Scroll, Viewport};
+
+/// A pane's id, unique within its tab.
+pub type PaneId = u32;
+
+/// Thickness in points of the line between two panes.
+pub const DIVIDER: f32 = 1.0;
+/// Space between a pane's edge and its grid.
+pub const PAD: f32 = crate::chrome::PAD;
+/// How far one resize step moves a divider, as a share of the split.
+pub const STEP: f32 = 0.05;
+/// The smallest share of a split either side keeps.
+const MIN_RATIO: f32 = 0.1;
+
+/// Where a split puts the new pane.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Split {
+    /// Side by side, the new pane on the right.
+    Right,
+    /// Top and bottom, the new pane below.
+    Down,
+}
+
+/// A direction to move focus or a divider in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dir {
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
+impl Dir {
+    /// The split whose divider moves along this direction.
+    fn split(self) -> Split {
+        match self {
+            Dir::Left | Dir::Right => Split::Right,
+            Dir::Up | Dir::Down => Split::Down,
+        }
+    }
+
+    /// Whether the direction points toward the second side of a split.
+    fn forward(self) -> bool {
+        matches!(self, Dir::Right | Dir::Down)
+    }
+}
+
+/// A tool panel: an existing TUI run in a pane instead of a shell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Tool {
+    Git,
+    Docker,
+    System,
+}
+
+impl Tool {
+    /// The script that runs the tool, saying so and waiting when it is not installed.
+    fn script(self) -> &'static str {
+        match self {
+            Tool::Git => {
+                "command -v lazygit >/dev/null 2>&1 && exec lazygit; \
+                 printf 'lazygit is not installed. Press Return to close.'; read _"
+            }
+            Tool::Docker => {
+                "command -v lazydocker >/dev/null 2>&1 && exec lazydocker; \
+                 command -v docker >/dev/null 2>&1 || { printf 'docker is not installed. Press Return to close.'; read _; exit; }; \
+                 while :; do printf '\\033[H\\033[2J'; docker ps; sleep 2; done"
+            }
+            Tool::System => {
+                "command -v btop >/dev/null 2>&1 && exec btop; \
+                 printf 'btop is not installed. Press Return to close.'; read _"
+            }
+        }
+    }
+
+    /// The command line: the script in a login shell, so the tools on the user's `PATH` are found.
+    pub fn argv(self) -> Vec<String> {
+        let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
+        vec![shell, "-lc".into(), self.script().into()]
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Tool::Git => "git",
+            Tool::Docker => "docker",
+            Tool::System => "system",
+        }
+    }
+}
+
+/// What a pane runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PaneKind {
+    Shell,
+    Tool(Tool),
+}
+
+/// The layout tree: a pane, or two subtrees split side by side or top and bottom.
+#[derive(Debug, Clone, PartialEq)]
+enum Node {
+    Leaf(PaneId),
+    Pair {
+        split: Split,
+        /// The first side's share of the room.
+        ratio: f32,
+        a: Box<Node>,
+        b: Box<Node>,
+    },
+}
+
+impl Node {
+    fn first(&self) -> PaneId {
+        match self {
+            Node::Leaf(id) => *id,
+            Node::Pair { a, .. } => a.first(),
+        }
+    }
+
+    #[cfg(test)]
+    fn leaves(&self, out: &mut Vec<PaneId>) {
+        match self {
+            Node::Leaf(id) => out.push(*id),
+            Node::Pair { a, b, .. } => {
+                a.leaves(out);
+                b.leaves(out);
+            }
+        }
+    }
+
+    /// The path to `id`: false for the first side of each split on the way, true for the second.
+    fn path(&self, id: PaneId, path: &mut Vec<bool>) -> bool {
+        match self {
+            Node::Leaf(leaf) => *leaf == id,
+            Node::Pair { a, b, .. } => {
+                for (side, node) in [(false, a), (true, b)] {
+                    path.push(side);
+                    if node.path(id, path) {
+                        return true;
+                    }
+                    path.pop();
+                }
+                false
+            }
+        }
+    }
+
+    fn at_mut(&mut self, path: &[bool]) -> Option<&mut Node> {
+        match (path.split_first(), self) {
+            (None, node) => Some(node),
+            (Some((side, rest)), Node::Pair { a, b, .. }) => if *side { b } else { a }.at_mut(rest),
+            (Some(_), Node::Leaf(_)) => None,
+        }
+    }
+
+    fn layout(&self, r: Rect, path: &mut Vec<bool>, panes: &mut Vec<(PaneId, Rect)>, dividers: &mut Vec<Divider>) {
+        match self {
+            Node::Leaf(id) => panes.push((*id, r)),
+            Node::Pair { split, ratio, a, b } => {
+                let [x, y, w, h] = r;
+                let room = match split {
+                    Split::Right => w,
+                    Split::Down => h,
+                } - DIVIDER;
+                let first = (room * ratio).round().clamp(0.0, room.max(0.0));
+                let (ra, line, rb) = match split {
+                    Split::Right => (
+                        [x, y, first, h],
+                        [x + first, y, DIVIDER, h],
+                        [x + first + DIVIDER, y, room - first, h],
+                    ),
+                    Split::Down => (
+                        [x, y, w, first],
+                        [x, y + first, w, DIVIDER],
+                        [x, y + first + DIVIDER, w, room - first],
+                    ),
+                };
+                dividers.push(Divider {
+                    path: path.clone(),
+                    split: *split,
+                    rect: line,
+                    room,
+                    ratio: *ratio,
+                });
+                path.push(false);
+                a.layout(ra, path, panes, dividers);
+                path.pop();
+                path.push(true);
+                b.layout(rb, path, panes, dividers);
+                path.pop();
+            }
+        }
+    }
+}
+
+/// `[x, y, w, h]` in points.
+pub type Rect = [f32; 4];
+
+/// The line between the two sides of a split, where a drag resizes them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Divider {
+    /// Which split, as a path from the root (see [`Layout::set_ratio`]).
+    pub path: Vec<bool>,
+    pub split: Split,
+    pub rect: Rect,
+    /// The room the two sides share, in points along the split.
+    pub room: f32,
+    pub ratio: f32,
+}
+
+/// The pane tree of a tab, which pane has focus and whether it is zoomed to fill the tab.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Layout {
+    root: Node,
+    pub focus: PaneId,
+    pub zoomed: bool,
+    next: PaneId,
+}
+
+impl Default for Layout {
+    fn default() -> Self {
+        Layout {
+            root: Node::Leaf(0),
+            focus: 0,
+            zoomed: false,
+            next: 1,
+        }
+    }
+}
+
+impl Layout {
+    /// The panes in order, first sides first.
+    #[cfg(test)]
+    pub fn ids(&self) -> Vec<PaneId> {
+        let mut out = Vec::new();
+        self.root.leaves(&mut out);
+        out
+    }
+
+    /// Splits the focused pane in two, the new pane after it, and focuses the new one.
+    pub fn split(&mut self, split: Split) -> PaneId {
+        let id = self.next;
+        self.next += 1;
+        let mut path = Vec::new();
+        self.root.path(self.focus, &mut path);
+        if let Some(node) = self.root.at_mut(&path) {
+            let old = std::mem::replace(node, Node::Leaf(id));
+            *node = Node::Pair {
+                split,
+                ratio: 0.5,
+                a: Box::new(old),
+                b: Box::new(Node::Leaf(id)),
+            };
+        }
+        self.focus = id;
+        self.zoomed = false;
+        id
+    }
+
+    /// Removes pane `id`, its sibling taking the room; false when it is the last pane, which
+    /// stays. Focus moves to the sibling when the closed pane had it.
+    pub fn close(&mut self, id: PaneId) -> bool {
+        let mut path = Vec::new();
+        if !self.root.path(id, &mut path) || path.is_empty() {
+            return false;
+        }
+        let side = path.pop().unwrap_or(false);
+        let Some(parent) = self.root.at_mut(&path) else {
+            return false;
+        };
+        let Node::Pair { a, b, .. } = std::mem::replace(parent, Node::Leaf(id)) else {
+            return false;
+        };
+        *parent = if side { *a } else { *b };
+        if self.focus == id {
+            self.focus = parent.first();
+        }
+        self.zoomed = false;
+        true
+    }
+
+    /// Each visible pane's rectangle inside `area`, and the dividers between them. A zoomed
+    /// pane fills the area alone.
+    pub fn layout(&self, area: Rect) -> (Vec<(PaneId, Rect)>, Vec<Divider>) {
+        if self.zoomed {
+            return (vec![(self.focus, area)], Vec::new());
+        }
+        let (mut panes, mut dividers) = (Vec::new(), Vec::new());
+        self.root.layout(area, &mut Vec::new(), &mut panes, &mut dividers);
+        (panes, dividers)
+    }
+
+    /// The pane next to the focused one in `dir`: of those whose edge faces it and that share
+    /// some of its side, the nearest, then the one sharing the most.
+    pub fn neighbor(&self, dir: Dir) -> Option<PaneId> {
+        let mut panes = Vec::new();
+        self.root.layout(
+            [0.0, 0.0, 10_000.0, 10_000.0],
+            &mut Vec::new(),
+            &mut panes,
+            &mut Vec::new(),
+        );
+        let &(_, [fx, fy, fw, fh]) = panes.iter().find(|(id, _)| *id == self.focus)?;
+        let overlap = |a0: f32, a1: f32, b0: f32, b1: f32| a1.min(b1) - a0.max(b0);
+        panes
+            .iter()
+            .filter(|(id, _)| *id != self.focus)
+            .filter_map(|&(id, [x, y, w, h])| {
+                let (gap, shared) = match dir {
+                    Dir::Left => (fx - (x + w), overlap(y, y + h, fy, fy + fh)),
+                    Dir::Right => (x - (fx + fw), overlap(y, y + h, fy, fy + fh)),
+                    Dir::Up => (fy - (y + h), overlap(x, x + w, fx, fx + fw)),
+                    Dir::Down => (y - (fy + fh), overlap(x, x + w, fx, fx + fw)),
+                };
+                (gap >= 0.0 && shared > 0.0).then_some((id, gap, shared))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1).then(b.2.total_cmp(&a.2)))
+            .map(|(id, ..)| id)
+    }
+
+    /// Moves focus to the neighbor in `dir`, leaving zoom; false when there is none.
+    pub fn move_focus(&mut self, dir: Dir) -> bool {
+        match self.neighbor(dir) {
+            Some(id) => {
+                self.focus = id;
+                self.zoomed = false;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Moves the divider of the innermost split around the focused pane that runs across
+    /// `dir` one step toward `dir`; false when no split does.
+    pub fn resize(&mut self, dir: Dir, step: f32) -> bool {
+        let mut path = Vec::new();
+        self.root.path(self.focus, &mut path);
+        for depth in (0..path.len()).rev() {
+            if let Some(Node::Pair { split, ratio, .. }) = self.root.at_mut(&path[..depth])
+                && *split == dir.split()
+            {
+                let delta = if dir.forward() { step } else { -step };
+                *ratio = (*ratio + delta).clamp(MIN_RATIO, 1.0 - MIN_RATIO);
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Sets the first side's share of the split at `path`, as a divider drag does.
+    pub fn set_ratio(&mut self, path: &[bool], to: f32) {
+        if let Some(Node::Pair { ratio, .. }) = self.root.at_mut(path) {
+            *ratio = to.clamp(MIN_RATIO, 1.0 - MIN_RATIO);
+        }
+    }
+
+    /// The share of the split at `path`.
+    pub fn ratio(&mut self, path: &[bool]) -> Option<f32> {
+        match self.root.at_mut(path)? {
+            Node::Pair { ratio, .. } => Some(*ratio),
+            Node::Leaf(_) => None,
+        }
+    }
+
+    /// Zooms the focused pane to fill the tab, or back; false with a single pane.
+    pub fn toggle_zoom(&mut self) -> bool {
+        if matches!(self.root, Node::Leaf(_)) {
+            return false;
+        }
+        self.zoomed = !self.zoomed;
+        true
+    }
+}
+
+/// The grid that fits a pane of `w` × `h` points inside its padding.
+pub fn cells([_, _, w, h]: Rect) -> (u16, u16) {
+    let w = w - 2.0 * PAD;
+    let h = h - 2.0 * PAD;
+    (
+        ((w / CELL_W).max(0.0) as u16).max(2),
+        ((h / CELL_H).max(0.0) as u16).max(1),
+    )
+}
+
+/// One terminal: a shell or a tool on its own PTY and terminal thread, the screen rows it last
+/// published, its selection, search and scrollback position, its input-method composition, and
+/// where the probe last saw it.
+pub struct Pane {
+    pub id: PaneId,
+    pub kind: PaneKind,
+    /// Command to run; the login shell when empty.
+    pub argv: Vec<String>,
+    /// Folder the shell starts in; the app's own when `None`.
+    pub start_in: Option<PathBuf>,
+    pub term: Option<Handle>,
+    pub cols: u16,
+    pub rows: Vec<Rc<GridRow>>,
+    /// The rows built for what is on screen, by content, so a row that scrolls keeps its shape.
+    pub shaped: Shaped,
+    /// The rows as the terminal sent them, redrawn with the highlight while selected.
+    pub plain: Vec<PlainRow>,
+    /// Each row's characters, one per column, for selecting words and copying.
+    pub lines: Vec<Vec<char>>,
+    pub selection: Option<Selection>,
+    /// Whether the press being dragged is reported to the app instead of selecting.
+    pub reporting: bool,
+    /// Grid size last asked of the terminal thread.
+    pub requested: Cell<(u16, u16)>,
+    /// Display scale last told to the terminal thread.
+    pub scale: Cell<f32>,
+    /// Cursor column and row, where the input method composes.
+    pub cursor: (u16, u16),
+    /// What the input method is composing, drawn at the cursor until it commits.
+    pub preedit: String,
+    pub place: Place,
+    /// The cell under the pointer while Cmd is held, where a link is underlined.
+    pub pointer: Option<(u16, u16)>,
+    /// Rows of history the terminal keeps.
+    pub scrollback: usize,
+    /// Where the screen sits in the scrollback.
+    pub viewport: Viewport,
+    /// The find bar, while it is open.
+    pub find: Option<FindBar>,
+    /// What the search last found.
+    pub found: Option<Found>,
+    /// Wheel travel in points not yet turned into whole rows.
+    wheel: f32,
+    /// What the pane is doing, for the tab list and notifications.
+    tracker: Tracker,
+}
+
+impl Pane {
+    pub fn new(
+        id: PaneId,
+        kind: PaneKind,
+        argv: Vec<String>,
+        start_in: Option<PathBuf>,
+        (cols, rows): (u16, u16),
+    ) -> Self {
+        Pane {
+            id,
+            kind,
+            argv,
+            start_in,
+            term: None,
+            cols,
+            rows: (0..rows).map(|_| Rc::new(empty_row())).collect(),
+            shaped: Shaped::default(),
+            plain: Vec::new(),
+            lines: Vec::new(),
+            selection: None,
+            reporting: false,
+            requested: Cell::new((cols, rows)),
+            scale: Cell::new(vt::DEFAULT_SCALE),
+            cursor: (0, 0),
+            preedit: String::new(),
+            place: Place::default(),
+            pointer: None,
+            scrollback: DEFAULT_SCROLLBACK,
+            viewport: Viewport::default(),
+            find: None,
+            found: None,
+            wheel: 0.0,
+            tracker: Tracker::default(),
+        }
+    }
+
+    /// Starts the shell at the size last requested.
+    pub fn start(&mut self, wake: Waker) {
+        let (cols, rows) = self.requested.get();
+        match vt::spawn(&self.argv, self.start_in.as_deref(), cols, rows, self.scrollback, wake) {
+            Ok(term) => self.term = Some(term),
+            Err(e) => eprintln!("terminal: cannot start the shell: {e}"),
+        }
+    }
+
+    /// Takes the rows the terminal thread published; true when any changed. A selection over a
+    /// row whose text changed is dropped.
+    pub fn pump(&mut self) -> bool {
+        let Some(term) = &self.term else { return false };
+        let mut changed = false;
+        while let Some(batch) = term.try_recv() {
+            self.cols = batch.cols;
+            if let Some(cursor) = batch.cursor {
+                self.cursor = cursor;
+            }
+            if batch.viewport.offset != self.viewport.offset && !batch.viewport.at_bottom() {
+                self.selection = None;
+            }
+            self.viewport = batch.viewport;
+            self.found = batch.found;
+            self.tracker.queue(batch.signals);
+            let rows = usize::from(batch.rows);
+            self.rows.resize_with(rows, || Rc::new(empty_row()));
+            self.plain.resize_with(rows, PlainRow::default);
+            self.lines.resize_with(rows, Vec::new);
+            for row in batch.changed {
+                let y = usize::from(row.y);
+                if y >= rows {
+                    continue;
+                }
+                let line = chars(&row);
+                if self.lines[y].iter().any(|c| !c.is_whitespace())
+                    && line != self.lines[y]
+                    && let Some(sel) = self.selection
+                    && sel.columns(&self.lines, row.y, self.cols).is_some()
+                {
+                    self.selection = None;
+                }
+                self.rows[y] = self.shaped.row(&row);
+                self.lines[y] = line;
+                self.plain[y] = row;
+            }
+            changed = true;
+        }
+        if changed {
+            self.shaped.trim();
+        }
+        changed
+    }
+
+    /// The link under the pointer while Cmd is held, and its row.
+    pub fn hovered(&self) -> Option<(u16, Link)> {
+        let (x, y) = self.pointer?;
+        let row = self.plain.get(usize::from(y))?;
+        let line = self.lines.get(usize::from(y))?;
+        links::at(row, line, x).map(|link| (y, link))
+    }
+
+    /// The rows to draw, with the selection and the search matches highlighted and the hovered
+    /// link underlined. Only rows with a highlight are built again; the rest are the cached rows.
+    pub fn visible_rows(&self) -> Vec<Rc<GridRow>> {
+        let hovered = self.hovered();
+        let marks = self.found.as_ref().map_or(&[][..], |f| &f.marks[..]);
+        if self.selection.is_none() && hovered.is_none() && marks.is_empty() {
+            return self.rows.clone();
+        }
+        let mut lit: Vec<(u16, u16, Rgb)> = Vec::new();
+        (0..self.rows.len())
+            .map(|y| {
+                lit.clear();
+                lit.extend(marks.iter().filter(|m| usize::from(m.y) == y).map(find::fill));
+                if let Some(cols) = self.selection.and_then(|s| s.columns(&self.lines, y as u16, self.cols)) {
+                    lit.push((cols.0, cols.1, HIGHLIGHT));
+                }
+                let link = hovered
+                    .as_ref()
+                    .filter(|(ly, _)| usize::from(*ly) == y)
+                    .map(|(_, l)| (l.start, l.end));
+                if lit.is_empty() && link.is_none() {
+                    return self.rows[y].clone();
+                }
+                let plain = self.plain.get(y).cloned().unwrap_or_default();
+                Rc::new(grid_row(&plain, &lit, link))
+            })
+            .collect()
+    }
+
+    /// Scrolls through history for a wheel or trackpad move of `dy` points (positive pulls the
+    /// content down, toward older rows); false when the screen does not scroll, so the event
+    /// goes on.
+    pub fn wheel(&mut self, dy: f32) -> bool {
+        let Some(term) = self.term.as_ref().filter(|t| t.scrollable()) else {
+            return false;
+        };
+        self.wheel += dy;
+        let rows = (self.wheel / CELL_H).trunc();
+        if rows != 0.0 {
+            self.wheel -= rows * CELL_H;
+            term.scroll(Scroll::Lines(-(rows as isize)));
+        }
+        true
+    }
+
+    /// Scrolls through history by `pages` screens; false when the screen does not scroll.
+    pub fn page(&mut self, pages: isize) -> bool {
+        match self.term.as_ref().filter(|t| t.scrollable()) {
+            Some(term) => {
+                term.scroll(Scroll::Pages(pages));
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Asks the terminal for a new grid size or display scale when either differs from the
+    /// last one asked; the scale changes when the window moves to a display of another one.
+    /// Before the shell starts it only records the size to start at.
+    pub fn fit(&self, size: (u16, u16), scale: f32) {
+        let Some(term) = &self.term else {
+            self.requested.set(size);
+            return;
+        };
+        if size != self.requested.get() || scale != self.scale.get() {
+            term.resize(size.0, size.1, scale);
+            self.requested.set(size);
+            self.scale.set(scale);
+        }
+    }
+
+    /// What the pane is doing: a running command, an agent and its task, a bell waiting for you.
+    pub fn activity(&self) -> &Activity {
+        self.tracker.activity()
+    }
+
+    /// Sets [`Self::activity`] outright, for scenes with fixed readings.
+    pub fn set_activity(&mut self, activity: Activity) {
+        self.tracker.set_activity(activity);
+    }
+
+    /// Brings [`Self::activity`] up to date with the output and the probe's latest place;
+    /// `active` is whether the pane is the one with focus on screen, which clears what it
+    /// flagged. Returns the notifications the pane asks for.
+    pub fn track(&mut self, active: bool, now: std::time::Instant) -> Vec<Notice> {
+        self.tracker.update(&self.place, active, now)
+    }
+
+    /// The last `n` rows of the screen with text on them, oldest first and without trailing
+    /// blanks, for a live preview.
+    pub fn preview_lines(&self, n: usize) -> Vec<String> {
+        let mut out: Vec<String> = self
+            .lines
+            .iter()
+            .rev()
+            .map(|l| {
+                let s: String = l.iter().filter(|c| **c != selection::SPACER).collect();
+                s.trim_end().to_string()
+            })
+            .filter(|l| !l.is_empty())
+            .take(n)
+            .collect();
+        out.reverse();
+        out
+    }
+
+    pub fn exited(&self) -> bool {
+        self.term
+            .as_ref()
+            .is_some_and(|t| t.exited.load(std::sync::atomic::Ordering::Acquire))
+    }
+
+    pub fn pid(&self) -> Option<u32> {
+        self.term.as_ref().and_then(|t| t.pid)
+    }
+
+    /// The folder the pane is in: where the probe last saw it, else where it started.
+    pub fn cwd(&self) -> Option<&std::path::Path> {
+        self.place.cwd.as_deref().or(self.start_in.as_deref())
+    }
+
+    /// The pane's label: the SSH host, else the foreground program (the tool's name in a tool
+    /// panel), else the folder's name.
+    pub fn title(&self) -> String {
+        let place = &self.place;
+        if let Some(host) = &place.ssh {
+            return format!("ssh {host}");
+        }
+        if let PaneKind::Tool(tool) = self.kind {
+            return tool.name().into();
+        }
+        if let Some(program) = &place.program {
+            return program.clone();
+        }
+        match self.cwd() {
+            Some(cwd) if Some(cwd) == home().as_deref() => "~".into(),
+            Some(cwd) => cwd.file_name().map_or("/".into(), |n| n.to_string_lossy().into_owned()),
+            None => "shell".into(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const AREA: Rect = [0.0, 0.0, 801.0, 401.0];
+
+    fn rect(l: &Layout, id: PaneId) -> Rect {
+        l.layout(AREA).0.into_iter().find(|(i, _)| *i == id).unwrap().1
+    }
+
+    #[test]
+    fn splitting_halves_the_focused_pane_and_focuses_the_new_one() {
+        let mut l = Layout::default();
+        assert_eq!(l.split(Split::Right), 1);
+        assert_eq!((l.focus, l.ids()), (1, vec![0, 1]));
+        assert_eq!(rect(&l, 0), [0.0, 0.0, 400.0, 401.0]);
+        assert_eq!(rect(&l, 1), [401.0, 0.0, 400.0, 401.0]);
+        let (_, dividers) = l.layout(AREA);
+        assert_eq!(dividers.len(), 1);
+        assert_eq!(dividers[0].rect, [400.0, 0.0, DIVIDER, 401.0]);
+
+        assert_eq!(l.split(Split::Down), 2);
+        assert_eq!(l.ids(), vec![0, 1, 2]);
+        assert_eq!(rect(&l, 1), [401.0, 0.0, 400.0, 200.0]);
+        assert_eq!(rect(&l, 2), [401.0, 201.0, 400.0, 200.0]);
+    }
+
+    #[test]
+    fn closing_gives_the_room_to_the_sibling() {
+        let mut l = Layout::default();
+        l.split(Split::Right);
+        l.split(Split::Down);
+        assert!(l.close(2));
+        assert_eq!((l.focus, l.ids()), (1, vec![0, 1]));
+        assert_eq!(rect(&l, 1), [401.0, 0.0, 400.0, 401.0]);
+        l.focus = 0;
+        assert!(l.close(1));
+        assert_eq!((l.focus, l.ids()), (0, vec![0]));
+        assert!(!l.close(0), "the last pane stays");
+        assert_eq!(rect(&l, 0), AREA);
+    }
+
+    #[test]
+    fn closing_the_first_side_focuses_the_second() {
+        let mut l = Layout::default();
+        l.split(Split::Right);
+        l.split(Split::Down);
+        l.focus = 0;
+        assert!(l.close(0));
+        assert_eq!(l.focus, 1);
+        assert_eq!(rect(&l, 2), [0.0, 201.0, 801.0, 200.0]);
+    }
+
+    #[test]
+    fn focus_moves_to_the_neighbor_in_each_direction() {
+        // 0 | 1
+        //   | -
+        //   | 2
+        let mut l = Layout::default();
+        l.split(Split::Right);
+        l.split(Split::Down);
+        assert!(l.move_focus(Dir::Up));
+        assert_eq!(l.focus, 1);
+        assert!(!l.move_focus(Dir::Up));
+        assert!(!l.move_focus(Dir::Right));
+        assert!(l.move_focus(Dir::Left));
+        assert_eq!(l.focus, 0);
+        assert!(l.move_focus(Dir::Right));
+        assert_eq!(l.focus, 1, "of two neighbors at the same distance, the first");
+        assert!(l.move_focus(Dir::Down));
+        assert_eq!(l.focus, 2);
+    }
+
+    #[test]
+    fn resizing_moves_the_nearest_divider_across_the_direction() {
+        let mut l = Layout::default();
+        l.split(Split::Right);
+        l.split(Split::Down);
+        assert!(l.resize(Dir::Left, STEP));
+        assert_eq!(rect(&l, 0)[2], 360.0);
+        assert!(l.resize(Dir::Down, STEP));
+        assert_eq!(rect(&l, 1)[3], 220.0);
+        for _ in 0..20 {
+            l.resize(Dir::Right, STEP);
+        }
+        assert_eq!(l.ratio(&[]), Some(1.0 - MIN_RATIO));
+        l.focus = 0;
+        assert!(!l.resize(Dir::Up, STEP), "no top/bottom split around the left pane");
+        l.set_ratio(&[], 0.25);
+        assert_eq!(rect(&l, 0)[2], 200.0);
+    }
+
+    #[test]
+    fn a_zoomed_pane_fills_the_area_until_focus_moves() {
+        let mut l = Layout::default();
+        assert!(!l.toggle_zoom(), "nothing to zoom with one pane");
+        l.split(Split::Right);
+        assert!(l.toggle_zoom());
+        let (panes, dividers) = l.layout(AREA);
+        assert_eq!((panes, dividers.len()), (vec![(1, AREA)], 0));
+        l.move_focus(Dir::Left);
+        assert!(!l.zoomed);
+        assert_eq!(l.layout(AREA).0.len(), 2);
+    }
+
+    #[test]
+    fn a_pane_fits_the_grid_inside_its_padding() {
+        assert_eq!(cells([0.0, 0.0, 2.0 * PAD + 80.0, 2.0 * PAD + 32.0]), (10, 2));
+        assert_eq!(cells([0.0, 0.0, 0.0, 0.0]), (2, 1));
+    }
+}

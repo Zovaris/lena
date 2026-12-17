@@ -65,16 +65,12 @@ pub fn left(sidebar: bool) -> f32 {
     if sidebar { SIDEBAR_W } else { 0.0 }
 }
 
-/// Something the status bar opens a panel for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Tool {
-    Git,
-    Docker,
-    System,
-}
+pub use crate::panes::Tool;
 
-/// Opens the panel for `tool`. The panels are not built yet, so this does nothing.
-pub fn on_open_tool(_: &mut State, _: Tool) {}
+/// Opens the panel for `tool` beside the focused pane, or closes it when the tab shows it.
+pub fn on_open_tool(s: &mut State, tool: Tool) {
+    s.open_tool(tool, crate::panes::Split::Right);
+}
 
 /// Opens the settings. They are not built yet, so this does nothing.
 pub fn on_open_settings(_: &mut State) {}

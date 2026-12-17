@@ -11,6 +11,7 @@ mod find;
 mod keys;
 mod links;
 mod notify;
+mod panes;
 mod probe;
 mod selection;
 mod settings;
@@ -29,11 +30,13 @@ use rune::{
 };
 
 use activity::{Activity, Agent};
+use keys::PaneAction;
+use panes::{Pane, Rect, Split, Tool};
 use probe::{Battery, Git, Place, Probe, System};
 use selection::{Point, Selection, Unit};
 use settings::Settings;
 use tab::{Tab, style};
-use theme::{BG, CELL_H, CELL_W, FAMILY, FG, MONO_FAMILIES, Rgb, color};
+use theme::{BG, CELL_H, CELL_W, FAMILY, FG, LINE, MONO_FAMILIES, Rgb, color};
 use vt::{Handle, MouseInput};
 
 /// Window size in points.
@@ -85,7 +88,25 @@ const SCENES: &[Scene] = &[
     ("scrollback", |s| scene(s, SCROLLBACK)),
     ("flood", |s| scene(s, "seq -f '%.0f' 1 1000000; exec cat")),
     ("flood-cat", |s| scene(s, FLOOD_CAT)),
+    ("split", split_scene),
 ];
+
+/// Three panes: the basics on the left, a prompt over an idle shell on the right, the top one
+/// focused so the other two are dimmed.
+fn split_scene(s: &mut State) {
+    scene(s, BASICS);
+    let tab = &mut s.tabs[0];
+    tab.split(Split::Right, None);
+    tab.argv = sh(GIT_STATUS);
+    tab.split(Split::Down, None);
+    tab.argv = sh(IDLE);
+    tab.layout.focus = 1;
+    tab.fit(body_area(SIZE, s.sidebar), vt::DEFAULT_SCALE);
+}
+
+/// A short prompt with `git status`, then `cat` to stay open.
+const GIT_STATUS: &str = r#"printf '\033[1m$\033[0m git status\r\nOn branch \033[35mfeat/splits\033[0m\r\nnothing to commit, working tree clean\r\n\033[1m$\033[0m '
+exec cat"#;
 
 /// Three hundred numbered lines to scroll back and search through, then `cat`.
 const SCROLLBACK: &str = r#"i=1; while [ $i -le 300 ]; do printf 'row %03d \033[2mof the scrollback\033[0m\r\n' $i; i=$((i + 1)); done
@@ -322,17 +343,53 @@ impl State {
     /// Tells the probe which shells to sample.
     fn watch(&self) {
         if let Some(probe) = &self.probe {
-            probe.watch(self.tabs.iter().filter_map(Tab::pid).collect());
+            probe.watch(self.tabs.iter().flat_map(Tab::pids).collect());
+        }
+    }
+
+    /// Opens `tool` in a pane split off the active tab's focused pane in `split`'s direction, or
+    /// closes it when the tab already shows it.
+    pub fn open_tool(&mut self, tool: Tool, split: Split) {
+        self.tabs[self.active].open_tool(tool, split, self.wake.as_ref());
+        self.watch();
+    }
+
+    /// Runs a pane shortcut on the active tab.
+    fn pane_action(&mut self, action: PaneAction) {
+        let tab = &mut self.tabs[self.active];
+        match action {
+            PaneAction::Split(split) => {
+                tab.split(split, self.wake.as_ref());
+                self.watch();
+            }
+            PaneAction::Focus(dir) => {
+                tab.layout.move_focus(dir);
+            }
+            PaneAction::Resize(dir) => {
+                tab.layout.resize(dir, panes::STEP);
+            }
+            PaneAction::Zoom => {
+                tab.layout.toggle_zoom();
+            }
+            PaneAction::Tool(tool) => self.open_tool(tool, Split::Right),
         }
     }
 }
 
-/// The grid that fits a window of `w` × `h` points between the bars, beside the sidebar while
-/// it is open.
-fn grid_size((w, h): (f32, f32), sidebar: bool) -> (u16, u16) {
-    let w = w - chrome::left(sidebar) - 2.0 * chrome::PAD;
-    let h = h - chrome::TOP - chrome::BOTTOM - 2.0 * chrome::PAD;
-    (((w / CELL_W) as u16).max(2), ((h / CELL_H) as u16).max(1))
+/// The room for the panes in a window of `w` × `h` points, between the bars and beside the
+/// sidebar while it is open, in the body's own points.
+fn body_area((w, h): (f32, f32), sidebar: bool) -> Rect {
+    [
+        0.0,
+        0.0,
+        (w - chrome::left(sidebar)).max(0.0),
+        (h - chrome::TOP - chrome::BOTTOM).max(0.0),
+    ]
+}
+
+/// The grid that fits a window of `w` × `h` points with a single pane.
+fn grid_size(size: (f32, f32), sidebar: bool) -> (u16, u16) {
+    panes::cells(body_area(size, sidebar))
 }
 
 fn init() -> State {
@@ -378,14 +435,17 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
     for tab in &mut s.tabs {
         changed |= tab.pump();
     }
-    if let Some(i) = s.tabs.iter().position(Tab::exited) {
-        s.close_or_quit(i, tx);
+    if s.tabs.iter().any(|t| t.panes.iter().any(Pane::exited)) {
+        if let Some(i) = s.tabs.iter_mut().position(|t| !t.reap()) {
+            s.close_or_quit(i, tx);
+        }
+        s.watch();
         changed = true;
     }
     if let Some(report) = s.probe.as_ref().and_then(Probe::latest) {
-        for tab in &mut s.tabs {
-            if let Some(place) = tab.pid().and_then(|pid| report.places.get(&pid)) {
-                tab.place = place.clone();
+        for pane in s.tabs.iter_mut().flat_map(|t| t.panes.iter_mut()) {
+            if let Some(place) = pane.pid().and_then(|pid| report.places.get(&pid)) {
+                pane.place = place.clone();
             }
         }
         s.system = report.system;
@@ -400,39 +460,51 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
     changed
 }
 
-/// Updates each tab's activity, posts the notifications they ask for, and switches to the tab
-/// whose notification was clicked; true when any activity changed.
+/// Updates each pane's activity, posts the notifications they ask for, and switches to the
+/// pane whose notification was clicked; true when any activity changed. A tab shows its focused
+/// pane's activity.
 fn track(s: &mut State) -> bool {
     let clicked = notify::take_clicks();
-    if let Some(i) = clicked
-        .iter()
-        .rev()
-        .find_map(|pid| s.tabs.iter().position(|t| t.pid() == Some(*pid)))
-    {
+    if let Some((i, id)) = clicked.iter().rev().find_map(|pid| {
+        s.tabs
+            .iter()
+            .enumerate()
+            .find_map(|(i, t)| t.panes.iter().find(|p| p.pid() == Some(*pid)).map(|p| (i, p.id)))
+    }) {
         s.active = i;
+        s.tabs[i].layout.focus = id;
         notify::bring_to_front();
     }
     let now = std::time::Instant::now();
     let mut changed = !clicked.is_empty();
     let mut focused = None;
     for (i, tab) in s.tabs.iter_mut().enumerate() {
-        let before = tab.activity().clone();
-        let active = i == s.active;
-        for notice in tab.track(active, now) {
-            if !s.channels.is_empty() && notify::should_post(active, *focused.get_or_insert_with(notify::app_focused)) {
-                notify::post(&s.channels, &notice, tab.pid());
+        let focus = tab.layout.focus;
+        for pane in &mut tab.panes {
+            let before = pane.activity().clone();
+            let active = i == s.active && pane.id == focus;
+            for notice in pane.track(active, now) {
+                if !s.channels.is_empty()
+                    && notify::should_post(active, *focused.get_or_insert_with(notify::app_focused))
+                {
+                    notify::post(&s.channels, &notice, pane.pid());
+                }
             }
+            changed |= *pane.activity() != before;
         }
-        changed |= *tab.activity() != before;
     }
     changed
 }
 
 fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if let Some(action) = keys::pane_action(ev) {
+        s.pane_action(action);
+        return true;
+    }
     if let Key::Command(c) = ev.key
         && !ev.mods.ctrl
     {
-        let tab = &mut s.tabs[s.active];
+        let tab = s.tabs[s.active].focused_mut();
         match c.to_ascii_lowercase() {
             'f' => {
                 find::open(tab);
@@ -449,7 +521,7 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             }
             'v' => {
                 tx.read_clipboard(|s: &mut State, content, _| {
-                    let tab = &mut s.tabs[s.active];
+                    let tab = s.tabs[s.active].focused_mut();
                     if tab.find.is_some() {
                         find::type_text(tab, content.text());
                     } else if let Some(term) = &tab.term
@@ -472,7 +544,7 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             None => false,
         };
     }
-    let tab = &mut s.tabs[s.active];
+    let tab = s.tabs[s.active].focused_mut();
     if ev.mods.shift && !ev.mods.ctrl && !ev.mods.alt {
         let pages = match ev.key {
             Key::PageUp => -1,
@@ -496,14 +568,22 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
 }
 
-/// Window shortcuts: ⌘B toggles the sidebar; tab shortcuts: ⌘T new, ⌘W close, ⌘1–⌘8 that tab, ⌘9 the last, ⌘⇧[ and ⌘⇧] previous and
+/// Window shortcuts: ⌘B toggles the sidebar; tab shortcuts: ⌘T new, ⌘W close the focused
+/// pane (the tab with its last one), ⌘1–⌘8 that tab, ⌘9 the last, ⌘⇧[ and ⌘⇧] previous and
 /// next. `None` for other keys, `Some(false)` when the last tab closed.
 fn shortcut(s: &mut State, c: char) -> Option<bool> {
     let n = s.tabs.len();
     match c.to_ascii_lowercase() {
         'b' => s.sidebar = !s.sidebar,
         't' => s.open_tab(),
-        'w' => return Some(s.close(s.active)),
+        'w' => {
+            let tab = &mut s.tabs[s.active];
+            let focus = tab.layout.focus;
+            if !tab.close_pane(focus) {
+                return Some(s.close(s.active));
+            }
+            s.watch();
+        }
         '9' => s.active = n - 1,
         d @ '1'..='8' => s.active = (usize::from(d as u8 - b'1')).min(n - 1),
         '{' | '[' => s.active = (s.active + n - 1) % n,
@@ -515,7 +595,7 @@ fn shortcut(s: &mut State, c: char) -> Option<bool> {
 
 /// Dead keys and other compositions: the preedit is drawn at the cursor, the commit is typed.
 fn on_ime(s: &mut State, ev: &Ime, _: &mut Tx) -> bool {
-    let tab = &mut s.tabs[s.active];
+    let tab = s.tabs[s.active].focused_mut();
     match ev {
         Ime::Preedit(text, ..) => tab.preedit.clone_from(text),
         Ime::Commit(text) => {
@@ -534,7 +614,7 @@ fn on_ime(s: &mut State, ev: &Ime, _: &mut Tx) -> bool {
 
 /// The input method's caret on the cursor cell, with the composition so far. Left Option is Meta
 /// there; right Option keeps the layout's characters and dead keys.
-fn caret(tab: &Tab, origin: (f32, f32), surface: Rgb) -> El {
+fn caret(tab: &Pane, origin: (f32, f32), surface: Rgb) -> El {
     let x = origin.0 + f32::from(tab.cursor.0) * CELL_W;
     let y = origin.1 + f32::from(tab.cursor.1) * CELL_H;
     let cols = tab.preedit.chars().count() as f32;
@@ -556,7 +636,7 @@ fn caret(tab: &Tab, origin: (f32, f32), surface: Rgb) -> El {
 }
 
 /// The cell under a point in the grid's own points, clamped to the screen.
-fn cell_at(tab: &Tab, x: f32, y: f32) -> Point {
+fn cell_at(tab: &Pane, x: f32, y: f32) -> Point {
     let col = (x / CELL_W).max(0.0) as u16;
     let row = (y / CELL_H).max(0.0) as u16;
     let last_row = (tab.rows.len() as u16).saturating_sub(1);
@@ -566,7 +646,7 @@ fn cell_at(tab: &Tab, x: f32, y: f32) -> Point {
 /// A press and drag on the grid, in the grid's own points: reported to the app when it asked
 /// for mouse reports and Shift is up, otherwise a selection by cells, words (double click) or
 /// lines (triple click).
-fn on_drag(tab: &mut Tab, d: &Drag) {
+fn on_drag(tab: &mut Pane, d: &Drag) {
     let at = cell_at(tab, d.x, d.y);
     let mods = d.press_mods();
     if d.phase == Phase::Down && mods.cmd {
@@ -610,64 +690,153 @@ fn on_drag(tab: &mut Tab, d: &Drag) {
 
 fn view(s: &State, cx: &mut Cx<State>) -> El {
     let tab = &s.tabs[s.active];
-    tab.fit(grid_size(cx.window_size(), s.sidebar), cx.env().scale);
-    let origin = chrome::grid_origin(s.sidebar);
-    let (w, h) = (f32::from(tab.cols) * CELL_W, tab.rows.len() as f32 * CELL_H);
-    let screen = grid(tab.cols, CELL_W, CELL_H, tab.visible_rows())
-        .key("grid")
-        .size(w, h)
-        .cursor(if tab.hovered().is_some() {
-            Cursor::Pointer
-        } else {
-            Cursor::Default
-        })
-        .on_drag(|s: &mut State, d: &mut Drag, _: &mut Tx| on_drag(&mut s.tabs[s.active], d))
-        .on_pointer_move_local(|s: &mut State, p, tx: &mut Tx| {
-            let tab = &mut s.tabs[s.active];
-            let pointer = tx.mods().cmd.then(|| cell_at(tab, p.x, p.y));
-            if pointer != tab.pointer {
-                tab.pointer = pointer;
-            } else {
-                tx.live_only();
-            }
-        })
-        .on_hover_change(|s: &mut State, inside, _: &mut Tx| {
-            if !inside {
-                s.tabs[s.active].pointer = None;
-            }
-        })
-        .on_wheel(|s: &mut State, ev: WheelEvent, _: &mut Tx| s.tabs[s.active].wheel(ev.dy));
-    let body = rune::el()
-        .key("body")
-        .w_full()
-        .grow(1.0)
-        .padding(chrome::PAD)
-        .clip_rounded(0.0)
-        .child(screen);
+    let area = body_area(cx.window_size(), s.sidebar);
+    tab.fit(area, cx.env().scale);
+    let (rects, dividers) = tab.layout.layout(area);
+    let surface = s.surface();
+    let focus = tab.layout.focus;
+    let dim = rects.len() > 1;
+    let mut body = rune::el().key("body").w_full().grow(1.0).clip_rounded(0.0);
+    let mut bars = Vec::new();
+    for &(id, rect) in &rects {
+        let Some(pane) = tab.pane(id) else { continue };
+        body = body.child(pane_view(pane, rect, (dim && id != focus).then_some(surface)));
+        bars.extend(scrollbar(pane, grid_origin(s.sidebar, rect)));
+    }
+    for d in dividers {
+        body = body.children(divider(d));
+    }
+    let pane = tab.focused();
+    let rect = rects.iter().find(|(id, _)| *id == focus).map_or(area, |(_, r)| *r);
+    let origin = grid_origin(s.sidebar, rect);
+    let w = f32::from(pane.cols) * CELL_W;
     col()
         .key("root")
         .w_full()
         .h_full()
-        .fill(color(s.surface()))
+        .fill(color(surface))
         .child(chrome::view(s, cx, body))
-        .child(caret(tab, origin, s.surface()))
-        .children(find::view(tab, origin, w))
-        .children(scrollbar(tab, origin, w, h))
+        .child(caret(pane, origin, surface))
+        .children(find::view(pane, origin, w))
+        .children(bars)
 }
 
-/// A thin thumb along the grid's right edge showing where the screen is in the scrollback,
-/// while it is scrolled back.
-fn scrollbar(tab: &Tab, origin: (f32, f32), w: f32, h: f32) -> Option<El> {
-    let v = tab.viewport;
+/// Where the grid of a pane laid out at `rect` in the body sits in the window.
+fn grid_origin(sidebar: bool, rect: Rect) -> (f32, f32) {
+    let (x, y) = chrome::grid_origin(sidebar);
+    (x + rect[0], y + rect[1])
+}
+
+/// A pane at `rect` in the body: its grid inside the padding, dimmed with `dim` over it while
+/// another pane has focus. A press focuses it.
+fn pane_view(pane: &Pane, rect: Rect, dim: Option<Rgb>) -> El {
+    let id = pane.id;
+    let (w, h) = (f32::from(pane.cols) * CELL_W, pane.rows.len() as f32 * CELL_H);
+    let screen = grid(pane.cols, CELL_W, CELL_H, pane.visible_rows())
+        .key(format!("grid-{id}"))
+        .size(w, h)
+        .cursor(if pane.hovered().is_some() {
+            Cursor::Pointer
+        } else {
+            Cursor::Default
+        })
+        .on_drag(move |s: &mut State, d: &mut Drag, _: &mut Tx| {
+            let tab = &mut s.tabs[s.active];
+            if d.phase == Phase::Down {
+                tab.layout.focus = id;
+            }
+            if let Some(pane) = tab.pane_mut(id) {
+                on_drag(pane, d);
+            }
+        })
+        .on_pointer_move_local(move |s: &mut State, p, tx: &mut Tx| {
+            let Some(pane) = s.tabs[s.active].pane_mut(id) else {
+                return;
+            };
+            let pointer = tx.mods().cmd.then(|| cell_at(pane, p.x, p.y));
+            if pointer != pane.pointer {
+                pane.pointer = pointer;
+            } else {
+                tx.live_only();
+            }
+        })
+        .on_hover_change(move |s: &mut State, inside, _: &mut Tx| {
+            if !inside && let Some(pane) = s.tabs[s.active].pane_mut(id) {
+                pane.pointer = None;
+            }
+        })
+        .on_wheel(move |s: &mut State, ev: WheelEvent, _: &mut Tx| {
+            s.tabs[s.active].pane_mut(id).is_some_and(|p| p.wheel(ev.dy))
+        });
+    let el = rune::el()
+        .key(format!("pane-{id}"))
+        .absolute(rect[0], rect[1])
+        .size(rect[2], rect[3])
+        .padding(panes::PAD)
+        .clip_rounded(0.0)
+        .child(screen);
+    match dim {
+        Some(surface) => el.child(
+            rune::el()
+                .key(format!("dim-{id}"))
+                .absolute(0.0, 0.0)
+                .size(rect[2], rect[3])
+                .fill(color(surface).alpha(0.4)),
+        ),
+        None => el,
+    }
+}
+
+/// Half the width of the band around a divider that a drag grabs.
+const GRAB: f32 = 3.0;
+
+/// The line between two panes, and the wider band over it that a drag moves.
+fn divider(d: panes::Divider) -> [El; 2] {
+    let name: String = d.path.iter().map(|&b| if b { '1' } else { '0' }).collect();
+    let [x, y, w, h] = d.rect;
+    let line = rune::el()
+        .key(format!("divider-{name}"))
+        .absolute(x, y)
+        .size(w, h)
+        .fill(color(LINE));
+    let (band, cursor) = match d.split {
+        Split::Right => ([x - GRAB, y, w + 2.0 * GRAB, h], Cursor::ResizeColumn),
+        Split::Down => ([x, y - GRAB, w, h + 2.0 * GRAB], Cursor::ResizeRow),
+    };
+    let (path, room, split) = (d.path, d.room.max(1.0), d.split);
+    let grab = rune::el()
+        .key(format!("divider-grab-{name}"))
+        .absolute(band[0], band[1])
+        .size(band[2], band[3])
+        .cursor(cursor)
+        .on_drag(move |s: &mut State, g: &mut Drag, _: &mut Tx| {
+            let layout = &mut s.tabs[s.active].layout;
+            if g.phase == Phase::Down {
+                g.data = layout.ratio(&path).unwrap_or(0.5);
+            }
+            let travel = match split {
+                Split::Right => g.dx,
+                Split::Down => g.dy,
+            };
+            layout.set_ratio(&path, g.data + travel / room);
+        });
+    [line, grab]
+}
+
+/// A thin thumb along a pane's right edge showing where its screen is in the scrollback, while
+/// it is scrolled back; `origin` is where the pane's grid sits in the window.
+fn scrollbar(pane: &Pane, origin: (f32, f32)) -> Option<El> {
+    let v = pane.viewport;
     if v.at_bottom() || v.total == 0 {
         return None;
     }
+    let h = pane.rows.len() as f32 * CELL_H;
     let len = (h * v.len as f32 / v.total as f32).max(12.0);
     let y = (h - len) * v.offset as f32 / (v.total - v.len).max(1) as f32;
-    let x = origin.0 + w + chrome::PAD - 4.0;
+    let x = origin.0 + f32::from(pane.cols) * CELL_W + panes::PAD - 4.0;
     Some(
         rune::el()
-            .key("scrollbar")
+            .key(format!("scrollbar-{}", pane.id))
             .anchored_rect([x, origin.1 + y, 0.0, 0.0], Side::Right, Align::Start, 0.0)
             .size(3.0, len)
             .radius(1.5)
@@ -693,7 +862,10 @@ fn main() {
         .titlebar(chrome::titlebar())
         .on_ime(on_ime)
         .settle_ready(Duration::from_secs(5), |s: &State| {
-            s.tabs[s.active].term.as_ref().is_none_or(|t| t.is_quiet(QUIET))
+            s.tabs[s.active]
+                .panes
+                .iter()
+                .all(|p| p.term.as_ref().is_none_or(|t| t.is_quiet(QUIET)))
         })
         .run();
 }
@@ -730,7 +902,7 @@ mod tests {
     #[test]
     fn the_grid_fits_between_the_bars() {
         let rt = frame(|_| {});
-        let grid = rect(&rt, "grid");
+        let grid = rect(&rt, "grid-0");
         let (cols, rows) = grid_size(SIZE, true);
         assert!((grid[2] - f32::from(cols) * CELL_W).abs() < 0.01);
         assert_eq!(grid[3], f32::from(rows) * CELL_H);
@@ -824,7 +996,7 @@ mod tests {
     #[test]
     fn the_grid_starts_at_its_origin() {
         let rt = frame(|_| {});
-        let grid = rect(&rt, "grid");
+        let grid = rect(&rt, "grid-0");
         assert_eq!((grid[0], grid[1]), chrome::grid_origin(true));
     }
 
@@ -866,5 +1038,73 @@ mod tests {
         let (x, y) = at(3.0, 2.0);
         assert!((caret[0] - (x - 0.5 * CELL_W)).abs() < 0.01, "caret at {caret:?}");
         assert!((caret[1] - (y - 0.5 * CELL_H)).abs() < 0.01, "caret at {caret:?}");
+    }
+
+    #[test]
+    fn panes_split_the_body_and_a_click_focuses_a_dimmed_pane() {
+        let mut rt = frame(split_scene);
+        rt.frame(0.016);
+        let (left, top, bottom) = (rect(&rt, "pane-0"), rect(&rt, "pane-1"), rect(&rt, "pane-2"));
+        assert_eq!(left[0] + left[2] + panes::DIVIDER, top[0]);
+        assert_eq!(top[1] + top[3] + panes::DIVIDER, bottom[1]);
+        assert!(rt.presented("dim-0").is_some() && rt.presented("dim-1").is_none());
+        assert_eq!(rt.state.tabs[0].focused().requested.get(), panes::cells(top));
+
+        let g = rect(&rt, "grid-2");
+        rt.pointer_down(g[0] + 4.0, g[1] + 4.0);
+        rt.frame(0.032);
+        rt.pointer_up(g[0] + 4.0, g[1] + 4.0);
+        rt.frame(0.048);
+        assert_eq!(rt.state.tabs[0].layout.focus, 2, "a click through the dimming focuses");
+    }
+
+    #[test]
+    fn dragging_a_divider_resizes_the_split() {
+        let mut rt = frame(split_scene);
+        rt.frame(0.016);
+        let line = rect(&rt, "divider-");
+        let (x, y) = (line[0], line[1] + 100.0);
+        rt.pointer_down(x, y);
+        rt.frame(0.032);
+        for (i, dx) in [20.0, 60.0, 96.0].into_iter().enumerate() {
+            rt.pointer_move(x - dx, y);
+            rt.frame(0.048 + 0.016 * i as f64);
+        }
+        rt.pointer_up(x - 96.0, y);
+        rt.frame(0.2);
+        rt.frame(0.216);
+        let moved = rect(&rt, "divider-");
+        assert!((moved[0] - (line[0] - 96.0)).abs() < 1.0, "divider at {moved:?}");
+    }
+
+    #[test]
+    fn closing_panes_then_the_tab() {
+        let mut s = init();
+        s.tabs[0].split(Split::Right, None);
+        s.tabs[0].split(Split::Down, None);
+        assert_eq!(shortcut(&mut s, 'w'), Some(true));
+        assert_eq!((s.tabs[0].panes(), s.tabs[0].layout.focus), (2, 1));
+        shortcut(&mut s, 'w');
+        shortcut(&mut s, 'w');
+        assert_eq!(shortcut(&mut s, 'w'), Some(false), "the last pane closes the last tab");
+    }
+
+    #[test]
+    fn a_tool_panel_toggles() {
+        let mut s = init();
+        s.open_tool(Tool::Git, Split::Right);
+        let tab = &s.tabs[0];
+        assert_eq!((tab.panes(), tab.focused().kind), (2, panes::PaneKind::Tool(Tool::Git)));
+        assert_eq!(tab.title(), "git");
+        s.open_tool(Tool::System, Split::Down);
+        assert_eq!(s.tabs[0].panes(), 3);
+        s.open_tool(Tool::Git, Split::Right);
+        assert_eq!(s.tabs[0].panes(), 2);
+        assert!(
+            s.tabs[0]
+                .panes
+                .iter()
+                .all(|p| p.kind != panes::PaneKind::Tool(Tool::Git))
+        );
     }
 }

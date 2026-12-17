@@ -1,8 +1,9 @@
-//! A tab: one shell on its own PTY and terminal thread, the screen rows it last published, its
-//! selection and input-method composition, and where the probe last saw it.
+//! A tab: a tree of split panes, each a terminal of its own (see `panes`), and the row
+//! building they share.
 
 use std::cell::Cell;
 use std::collections::HashMap;
+use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -10,279 +11,160 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use rune::text::Span;
 use rune::{GridRow, TextStyle, Waker};
 
-use crate::activity::{Activity, Notice, Tracker};
-use crate::find::{self, FindBar};
-use crate::links::{self, Link};
-use crate::probe::Place;
-use crate::selection::{self, HIGHLIGHT, Selection};
-use crate::settings::DEFAULT_SCROLLBACK;
+use crate::panes::{self, Layout, Pane, PaneId, PaneKind, Rect, Split, Tool};
+use crate::selection;
 use crate::theme::{CELL_H, FG, FONT_SIZE, MONO_FAMILIES, Rgb, color};
-use crate::vt::{self, Found, Handle, PlainRow, Scroll, Viewport};
+use crate::vt::PlainRow;
 
+/// A tab: its panes and how they are laid out. It reads as its focused pane, so code that works
+/// on "the terminal" of a tab works on the one with focus.
 pub struct Tab {
-    /// Command to run; the login shell when empty.
-    pub argv: Vec<String>,
-    /// Folder the shell starts in; the app's own when `None`.
-    pub start_in: Option<PathBuf>,
-    pub term: Option<Handle>,
-    pub cols: u16,
-    pub rows: Vec<Rc<GridRow>>,
-    /// The rows built for what is on screen, by content, so a row that scrolls keeps its shape.
-    pub shaped: Shaped,
-    /// The rows as the terminal sent them, redrawn with the highlight while selected.
-    pub plain: Vec<PlainRow>,
-    /// Each row's characters, one per column, for selecting words and copying.
-    pub lines: Vec<Vec<char>>,
-    pub selection: Option<Selection>,
-    /// Whether the press being dragged is reported to the app instead of selecting.
-    pub reporting: bool,
-    /// Grid size last asked of the terminal thread.
-    pub requested: Cell<(u16, u16)>,
-    /// Display scale last told to the terminal thread.
-    pub scale: Cell<f32>,
-    /// Cursor column and row, where the input method composes.
-    pub cursor: (u16, u16),
-    /// What the input method is composing, drawn at the cursor until it commits.
-    pub preedit: String,
-    pub place: Place,
-    /// The cell under the pointer while Cmd is held, where a link is underlined.
-    pub pointer: Option<(u16, u16)>,
-    /// Rows of history the terminal keeps.
-    pub scrollback: usize,
-    /// Where the screen sits in the scrollback.
-    pub viewport: Viewport,
-    /// The find bar, while it is open.
-    pub find: Option<FindBar>,
-    /// What the search last found.
-    pub found: Option<Found>,
-    /// Wheel travel in points not yet turned into whole rows.
-    wheel: f32,
-    /// What the tab is doing, for the tab bar and notifications.
-    tracker: Tracker,
+    pub panes: Vec<Pane>,
+    pub layout: Layout,
+    /// The room the panes were last laid out in, which a new pane is sized from.
+    area: Cell<Rect>,
 }
 
 impl Tab {
-    pub fn new(argv: Vec<String>, start_in: Option<PathBuf>, (cols, rows): (u16, u16)) -> Self {
+    pub fn new(argv: Vec<String>, start_in: Option<PathBuf>, size: (u16, u16)) -> Self {
         Tab {
-            argv,
-            start_in,
-            term: None,
-            cols,
-            rows: (0..rows).map(|_| Rc::new(empty_row())).collect(),
-            shaped: Shaped::default(),
-            plain: Vec::new(),
-            lines: Vec::new(),
-            selection: None,
-            reporting: false,
-            requested: Cell::new((cols, rows)),
-            scale: Cell::new(vt::DEFAULT_SCALE),
-            cursor: (0, 0),
-            preedit: String::new(),
-            place: Place::default(),
-            pointer: None,
-            scrollback: DEFAULT_SCROLLBACK,
-            viewport: Viewport::default(),
-            find: None,
-            found: None,
-            wheel: 0.0,
-            tracker: Tracker::default(),
+            panes: vec![Pane::new(0, PaneKind::Shell, argv, start_in, size)],
+            layout: Layout::default(),
+            area: Cell::new([0.0; 4]),
         }
     }
 
-    /// Starts the shell at the size last requested.
+    pub fn focused(&self) -> &Pane {
+        self.pane(self.layout.focus).unwrap_or(&self.panes[0])
+    }
+
+    pub fn focused_mut(&mut self) -> &mut Pane {
+        let focus = self.layout.focus;
+        let i = self.panes.iter().position(|p| p.id == focus).unwrap_or(0);
+        &mut self.panes[i]
+    }
+
+    pub fn pane(&self, id: PaneId) -> Option<&Pane> {
+        self.panes.iter().find(|p| p.id == id)
+    }
+
+    pub fn pane_mut(&mut self, id: PaneId) -> Option<&mut Pane> {
+        self.panes.iter_mut().find(|p| p.id == id)
+    }
+
+    /// How many panes the tab is split into, for the sidebar.
+    pub fn panes(&self) -> usize {
+        self.panes.len()
+    }
+
+    /// The focused pane's folder, for the chrome.
+    #[allow(dead_code, reason = "for the chrome")]
+    pub fn cwd(&self) -> Option<&Path> {
+        self.focused().cwd()
+    }
+
+    /// The focused pane's foreground program, for the chrome.
+    #[allow(dead_code, reason = "for the chrome")]
+    pub fn program(&self) -> Option<&str> {
+        self.focused().place.program.as_deref()
+    }
+
+    /// Starts every pane's shell that has not started, at the size last requested.
     pub fn start(&mut self, wake: Waker) {
-        let (cols, rows) = self.requested.get();
-        match vt::spawn(&self.argv, self.start_in.as_deref(), cols, rows, self.scrollback, wake) {
-            Ok(term) => self.term = Some(term),
-            Err(e) => eprintln!("terminal: cannot start the shell: {e}"),
+        for pane in self.panes.iter_mut().filter(|p| p.term.is_none()) {
+            pane.start(wake.clone());
         }
     }
 
-    /// Takes the rows the terminal thread published; true when any changed. A selection over a
-    /// row whose text changed is dropped.
+    /// Takes the rows every pane's terminal published; true when any changed.
     pub fn pump(&mut self) -> bool {
-        let Some(term) = &self.term else { return false };
-        let mut changed = false;
-        while let Some(batch) = term.try_recv() {
-            self.cols = batch.cols;
-            if let Some(cursor) = batch.cursor {
-                self.cursor = cursor;
-            }
-            if batch.viewport.offset != self.viewport.offset && !batch.viewport.at_bottom() {
-                self.selection = None;
-            }
-            self.viewport = batch.viewport;
-            self.found = batch.found;
-            self.tracker.queue(batch.signals);
-            let rows = usize::from(batch.rows);
-            self.rows.resize_with(rows, || Rc::new(empty_row()));
-            self.plain.resize_with(rows, PlainRow::default);
-            self.lines.resize_with(rows, Vec::new);
-            for row in batch.changed {
-                let y = usize::from(row.y);
-                if y >= rows {
-                    continue;
-                }
-                let line = chars(&row);
-                if self.lines[y].iter().any(|c| !c.is_whitespace())
-                    && line != self.lines[y]
-                    && let Some(sel) = self.selection
-                    && sel.columns(&self.lines, row.y, self.cols).is_some()
-                {
-                    self.selection = None;
-                }
-                self.rows[y] = self.shaped.row(&row);
-                self.lines[y] = line;
-                self.plain[y] = row;
-            }
-            changed = true;
-        }
-        if changed {
-            self.shaped.trim();
-        }
-        changed
+        self.panes.iter_mut().fold(false, |changed, p| p.pump() | changed)
     }
 
-    /// The link under the pointer while Cmd is held, and its row.
-    pub fn hovered(&self) -> Option<(u16, Link)> {
-        let (x, y) = self.pointer?;
-        let row = self.plain.get(usize::from(y))?;
-        let line = self.lines.get(usize::from(y))?;
-        links::at(row, line, x).map(|link| (y, link))
+    /// The shells' process ids, for the probe.
+    pub fn pids(&self) -> impl Iterator<Item = u32> + '_ {
+        self.panes.iter().filter_map(Pane::pid)
     }
 
-    /// The rows to draw, with the selection and the search matches highlighted and the hovered
-    /// link underlined. Only rows with a highlight are built again; the rest are the cached rows.
-    pub fn visible_rows(&self) -> Vec<Rc<GridRow>> {
-        let hovered = self.hovered();
-        let marks = self.found.as_ref().map_or(&[][..], |f| &f.marks[..]);
-        if self.selection.is_none() && hovered.is_none() && marks.is_empty() {
-            return self.rows.clone();
+    /// Lays the panes out in `area` and asks each terminal for the grid that fits its pane.
+    pub fn fit(&self, area: Rect, scale: f32) {
+        self.area.set(area);
+        for (id, rect) in self.layout.layout(area).0 {
+            if let Some(pane) = self.pane(id) {
+                pane.fit(panes::cells(rect), scale);
+            }
         }
-        let mut lit: Vec<(u16, u16, Rgb)> = Vec::new();
-        (0..self.rows.len())
-            .map(|y| {
-                lit.clear();
-                lit.extend(marks.iter().filter(|m| usize::from(m.y) == y).map(find::fill));
-                if let Some(cols) = self.selection.and_then(|s| s.columns(&self.lines, y as u16, self.cols)) {
-                    lit.push((cols.0, cols.1, HIGHLIGHT));
-                }
-                let link = hovered
-                    .as_ref()
-                    .filter(|(ly, _)| usize::from(*ly) == y)
-                    .map(|(_, l)| (l.start, l.end));
-                if lit.is_empty() && link.is_none() {
-                    return self.rows[y].clone();
-                }
-                let plain = self.plain.get(y).cloned().unwrap_or_default();
-                Rc::new(grid_row(&plain, &lit, link))
-            })
-            .collect()
     }
 
-    /// Scrolls through history for a wheel or trackpad move of `dy` points (positive pulls the
-    /// content down, toward older rows); false when the screen does not scroll, so the event
-    /// goes on.
-    pub fn wheel(&mut self, dy: f32) -> bool {
-        let Some(term) = self.term.as_ref().filter(|t| t.scrollable()) else {
+    /// Splits the focused pane, opening a shell in its folder, and focuses the new pane. The
+    /// shell starts when `wake` is given; otherwise it waits for [`Self::start`].
+    pub fn split(&mut self, split: Split, wake: Option<&Waker>) -> PaneId {
+        self.add(PaneKind::Shell, Vec::new(), split, wake)
+    }
+
+    /// Opens `tool` in a pane split off the focused one, or closes it when the tab already
+    /// shows it.
+    pub fn open_tool(&mut self, tool: Tool, split: Split, wake: Option<&Waker>) {
+        match self.panes.iter().find(|p| p.kind == PaneKind::Tool(tool)) {
+            Some(pane) => {
+                let id = pane.id;
+                self.close_pane(id);
+            }
+            None => {
+                self.add(PaneKind::Tool(tool), tool.argv(), split, wake);
+            }
+        }
+    }
+
+    fn add(&mut self, kind: PaneKind, argv: Vec<String>, split: Split, wake: Option<&Waker>) -> PaneId {
+        let here = self.focused();
+        let (cwd, size, scrollback) = (here.cwd().map(Path::to_path_buf), here.requested.get(), here.scrollback);
+        let scale = here.scale.get();
+        let id = self.layout.split(split);
+        let mut pane = Pane::new(id, kind, argv, cwd, size);
+        pane.scrollback = scrollback;
+        self.panes.push(pane);
+        if self.area.get()[2] > 0.0 {
+            self.fit(self.area.get(), scale);
+        }
+        if let (Some(wake), Some(pane)) = (wake, self.pane_mut(id)) {
+            pane.start(wake.clone());
+        }
+        id
+    }
+
+    /// Closes pane `id`, ending its shell; false when it is the last one, which stays.
+    pub fn close_pane(&mut self, id: PaneId) -> bool {
+        if !self.layout.close(id) {
             return false;
-        };
-        self.wheel += dy;
-        let rows = (self.wheel / CELL_H).trunc();
-        if rows != 0.0 {
-            self.wheel -= rows * CELL_H;
-            term.scroll(Scroll::Lines(-(rows as isize)));
         }
+        self.panes.retain(|p| p.id != id);
         true
     }
 
-    /// Scrolls through history by `pages` screens; false when the screen does not scroll.
-    pub fn page(&mut self, pages: isize) -> bool {
-        match self.term.as_ref().filter(|t| t.scrollable()) {
-            Some(term) => {
-                term.scroll(Scroll::Pages(pages));
-                true
-            }
-            None => false,
-        }
+    /// Closes the panes whose shell exited; false when that leaves the tab with none.
+    pub fn reap(&mut self) -> bool {
+        let exited: Vec<PaneId> = self.panes.iter().filter(|p| p.exited()).map(|p| p.id).collect();
+        exited.into_iter().all(|id| self.close_pane(id))
     }
 
-    /// Asks the terminal for a new grid size or display scale when either differs from the
-    /// last one asked; the scale changes when the window moves to a display of another one.
-    pub fn fit(&self, size: (u16, u16), scale: f32) {
-        if (size != self.requested.get() || scale != self.scale.get())
-            && let Some(term) = &self.term
-        {
-            term.resize(size.0, size.1, scale);
-            self.requested.set(size);
-            self.scale.set(scale);
-        }
-    }
-
-    /// What the tab is doing: a running command, an agent and its task, a bell waiting for you.
-    pub fn activity(&self) -> &Activity {
-        self.tracker.activity()
-    }
-
-    /// Sets [`Self::activity`] outright, for scenes with fixed readings.
-    pub fn set_activity(&mut self, activity: Activity) {
-        self.tracker.set_activity(activity);
-    }
-
-    /// How many panes the tab is split into.
-    pub fn panes(&self) -> usize {
-        1
-    }
-
-    /// Brings [`Self::activity`] up to date with the output and the probe's latest place;
-    /// `active` is whether the tab is the one on screen, which clears what it flagged. Returns
-    /// the notifications the tab asks for.
-    pub fn track(&mut self, active: bool, now: std::time::Instant) -> Vec<Notice> {
-        self.tracker.update(&self.place, active, now)
-    }
-
-    /// The last `n` rows of the screen with text on them, oldest first and without trailing
-    /// blanks, for a live preview of the tab.
-    pub fn preview_lines(&self, n: usize) -> Vec<String> {
-        let mut out: Vec<String> = self
-            .lines
-            .iter()
-            .rev()
-            .map(|l| {
-                let s: String = l.iter().filter(|c| **c != selection::SPACER).collect();
-                s.trim_end().to_string()
-            })
-            .filter(|l| !l.is_empty())
-            .take(n)
-            .collect();
-        out.reverse();
-        out
-    }
-
-    pub fn exited(&self) -> bool {
-        self.term
-            .as_ref()
-            .is_some_and(|t| t.exited.load(std::sync::atomic::Ordering::Acquire))
-    }
-
-    pub fn pid(&self) -> Option<u32> {
-        self.term.as_ref().and_then(|t| t.pid)
-    }
-
-    /// The tab's label: the SSH host, else the foreground program, else the folder's name.
+    /// The tab's label: the focused pane's.
     pub fn title(&self) -> String {
-        let place = &self.place;
-        if let Some(host) = &place.ssh {
-            return format!("ssh {host}");
-        }
-        if let Some(program) = &place.program {
-            return program.clone();
-        }
-        match place.cwd.as_deref().or(self.start_in.as_deref()) {
-            Some(cwd) if Some(cwd) == home().as_deref() => "~".into(),
-            Some(cwd) => cwd.file_name().map_or("/".into(), |n| n.to_string_lossy().into_owned()),
-            None => "shell".into(),
-        }
+        self.focused().title()
+    }
+}
+
+impl Deref for Tab {
+    type Target = Pane;
+
+    fn deref(&self) -> &Pane {
+        self.focused()
+    }
+}
+
+impl DerefMut for Tab {
+    fn deref_mut(&mut self) -> &mut Pane {
+        self.focused_mut()
     }
 }
 
@@ -317,7 +199,7 @@ pub fn style() -> TextStyle {
         .features(features)
 }
 
-fn empty_row() -> GridRow {
+pub fn empty_row() -> GridRow {
     GridRow::new(String::new(), Vec::new(), style())
 }
 
@@ -346,7 +228,7 @@ impl Shaped {
 
 /// Each column's character: the first of a pinned cell's text in its column, and
 /// [`selection::SPACER`] in the columns after it that a wide cell covers.
-fn chars(p: &PlainRow) -> Vec<char> {
+pub fn chars(p: &PlainRow) -> Vec<char> {
     let mut line: Vec<char> = p.text.chars().collect();
     for (x, width, text, _) in &p.pinned {
         let x = usize::from(*x);
@@ -362,7 +244,7 @@ fn chars(p: &PlainRow) -> Vec<char> {
 
 /// The row to draw for `p`, with the column ranges in `lit` drawn over its own fills and the
 /// columns in `underline` underlined.
-fn grid_row(p: &PlainRow, lit: &[(u16, u16, Rgb)], underline: Option<(u16, u16)>) -> GridRow {
+pub fn grid_row(p: &PlainRow, lit: &[(u16, u16, Rgb)], underline: Option<(u16, u16)>) -> GridRow {
     let mut spans: Vec<Span> = p
         .spans
         .iter()
