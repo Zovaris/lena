@@ -96,6 +96,7 @@ const SCENES: &[Scene] = &[
         chrome_scene(s);
         s.sidebar = false;
     }),
+    ("tabs-overflow", tabs_overflow_scene),
     ("ssh", ssh_scene),
     ("focus", |s| {
         chrome_scene(s);
@@ -138,6 +139,20 @@ const SCENES: &[Scene] = &[
         }
     }),
 ];
+
+/// The top tabs with more tabs than fit: the chrome's tabs twice over with the sidebar closed,
+/// a tab near the end active.
+fn tabs_overflow_scene(s: &mut State) {
+    chrome_scene(s);
+    let more = std::mem::take(&mut s.tabs);
+    let again = |tab: &Tab| fixed(tab.argv.clone(), tab.place.clone());
+    s.tabs = more.iter().map(again).chain(more.iter().map(again)).collect();
+    for (i, tab) in more.into_iter().enumerate() {
+        s.tabs[i] = tab;
+    }
+    s.sidebar = false;
+    s.active = 9;
+}
 
 /// Three panes: the basics on the left, a prompt over an idle shell on the right, the top one
 /// focused so the other two are dimmed.
@@ -1330,6 +1345,58 @@ mod tests {
         assert!(rect(&closed, "tab-0")[0] >= zoom[0] + zoom[2] + 4.0);
         assert!(rect(&closed, "tab-2")[0] > rect(&closed, "tab-1")[0]);
         assert!(closed.presented("sidebar").is_none());
+    }
+
+    #[test]
+    fn many_top_tabs_keep_a_min_width_and_the_active_one_in_view() {
+        let rt = frame(tabs_overflow_scene);
+        let order = rt.state.order();
+        let shown: Vec<usize> = order
+            .iter()
+            .copied()
+            .filter(|i| rt.presented(&format!("tab-{i}")).is_some())
+            .collect();
+        assert!(shown.len() < order.len(), "some tabs go to the overflow list");
+        assert!(shown.contains(&rt.state.active), "the active tab stays in view");
+        for i in &shown {
+            assert!(rect(&rt, &format!("tab-{i}"))[2] >= chrome::tabbar::TAB_MIN - 0.5);
+        }
+        let last = rect(&rt, &format!("tab-{}", shown.last().unwrap()));
+        let overflow = rect(&rt, "tab-overflow");
+        assert!(overflow[0] >= last[0] + last[2], "the overflow button follows the tabs");
+        assert!(rect(&rt, "new-tab")[0] >= overflow[0] + overflow[2]);
+        assert!(rect(&rt, "settings")[0] + rect(&rt, "settings")[2] <= SIZE.0);
+        let zoom = zoom_button();
+        let first = rect(&rt, &format!("tab-{}", shown[0]));
+        assert!(first[0] >= zoom[0] + zoom[2] + 4.0);
+    }
+
+    #[test]
+    fn the_overflow_list_opens_and_picks_a_tab() {
+        let mut rt = frame(tabs_overflow_scene);
+        let [x, y, w, h] = rect(&rt, "tab-overflow");
+        rt.pointer_down(x + w / 2.0, y + h / 2.0);
+        rt.pointer_up(x + w / 2.0, y + h / 2.0);
+        rt.frame(0.1);
+        rt.resolve_popup(Some("0")).expect("the list is open");
+        rt.frame(0.2);
+        assert_eq!(rt.state.active, 0);
+        assert!(rt.presented("tab-0").is_some(), "the picked tab scrolls into view");
+    }
+
+    #[test]
+    fn the_top_tabs_fit_the_room_they_have() {
+        use chrome::tabbar::{TAB_MIN, fit};
+        assert_eq!(fit(3, 1, 1000.0), (0, 3, None), "all fit at their own width");
+        let (first, shown, width) = fit(20, 0, 800.0);
+        assert_eq!(first, 0);
+        assert!(shown > 1 && shown < 20);
+        assert!(width.unwrap() >= TAB_MIN);
+        let (first, shown, _) = fit(20, 15, 800.0);
+        assert!(first <= 15 && 15 < first + shown, "the active tab is shown");
+        let (first, shown, _) = fit(20, 19, 800.0);
+        assert_eq!(first + shown, 20, "the run ends at the last tab");
+        assert_eq!(fit(5, 3, 10.0).1, 1, "at least the active tab");
     }
 
     #[test]

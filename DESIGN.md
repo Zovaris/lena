@@ -20,7 +20,9 @@
 - **Title bar** over the terminal: the program in front and its folder (or host), then buttons
   for the sidebar, search and settings.
 - **Sidebar closed**: the tabs move up into the top row beside the window buttons, as horizontal
-  tabs. Tabs never disappear.
+  tabs. A tab never gets narrower than its icon and a few characters of its title; when they no
+  longer all fit, the run that fits around the active tab stays in view and a compact "+N" button
+  lists every tab. Tabs never disappear.
 - **Status bar** across the full width: folder, git branch with change counts and worktree,
   running containers on the left; IP address (Tailscale while connected), CPU, memory (used over
   installed, as "11.2/24G"), battery and clock on the right. Each part opens a panel for its tool (git, Docker, system); the address

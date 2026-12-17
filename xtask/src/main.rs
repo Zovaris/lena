@@ -43,6 +43,10 @@ const SCENES: &[Scene] = &[
         name: "chrome-closed",
         at: 2.5,
     },
+    Scene {
+        name: "tabs-overflow",
+        at: 2.5,
+    },
     Scene { name: "ssh", at: 2.5 },
     Scene { name: "hover", at: 2.5 },
     Scene { name: "focus", at: 2.5 },
