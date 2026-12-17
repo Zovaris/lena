@@ -1374,6 +1374,37 @@ mod tests {
     }
 
     #[test]
+    fn only_the_active_top_tab_keeps_room_for_its_close_button() {
+        let rt = frame(tabs_overflow_scene);
+        let active = rt.state.active;
+        let other = rt
+            .state
+            .order()
+            .into_iter()
+            .find(|&i| i != active && rt.presented(&format!("tab-{i}")).is_some())
+            .unwrap();
+        for i in [active, other] {
+            let tab = rect(&rt, &format!("tab-{i}"));
+            let close = rect(&rt, &format!("close-{i}"));
+            assert!(close[0] + close[2] <= tab[0] + tab[2] + 0.5, "tab {i}: inside its tab");
+            assert!(close[0] >= tab[0], "tab {i}");
+        }
+        let title = |i: usize| {
+            rt.elements()
+                .into_iter()
+                .find(|e| e.path.contains(&format!("tab-{i}")) && e.text.is_some())
+                .map(|e| e.visible)
+                .unwrap()
+        };
+        let tab = rect(&rt, &format!("tab-{other}"));
+        assert!(
+            title(other)[0] + title(other)[2] > rect(&rt, &format!("close-{other}"))[0],
+            "an inactive title runs under its hidden close button"
+        );
+        assert!(title(other)[0] + title(other)[2] <= tab[0] + tab[2]);
+    }
+
+    #[test]
     fn the_overflow_list_opens_and_picks_a_tab() {
         let mut rt = frame(tabs_overflow_scene);
         let [x, y, w, h] = rect(&rt, "tab-overflow");

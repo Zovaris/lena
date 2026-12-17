@@ -4,7 +4,8 @@
 //!
 //! Tabs never shrink below [`TAB_MIN`]. When they no longer all fit, the bar shows the run of
 //! tabs that fits around the active one and a compact button counting the rest, which opens a
-//! list of every tab.
+//! list of every tab. Only the active tab keeps room for its close button; the others show it
+//! over the end of their title while the pointer is on them.
 
 use rune::{Cx, El, PopupItem, PopupMenu, Tx, el, icon, row, text};
 
@@ -13,6 +14,8 @@ use crate::State;
 use crate::theme::{backdrop, color, p};
 
 const TAB_H: f32 = 28.0;
+/// Side of a tab's close button.
+const CLOSE: f32 = 18.0;
 const TAB_MAX: f32 = 200.0;
 /// The narrowest a tab gets: its icon and a few characters of its title.
 pub const TAB_MIN: f32 = 100.0;
@@ -69,15 +72,26 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         let title = label(tab);
         let close = el()
             .key(format!("close-{i}"))
-            .w(18.0)
-            .h(18.0)
+            .w(CLOSE)
+            .h(CLOSE)
             .radius(4.0)
             .center()
             .hover(color(p().line))
-            .group_opacity(0.0, 1.0)
             .label(format!("Close {title}"))
             .on_press(move |s: &mut State, tx: &mut rune::Tx| s.close_or_quit(i, tx))
             .child(icon(&icons::X, 11.0).color(color(p().dim)));
+        // Only the active tab keeps room for its close button; on the others it shows over the
+        // end of the title while the pointer is on the tab, so the titles get that space.
+        let close = if active {
+            close
+        } else {
+            el().absolute_frac(1.0, 0.0)
+                .offset(-(CLOSE + 4.0), (TAB_H - CLOSE) / 2.0)
+                .radius(4.0)
+                .fill(backdrop(p().bar))
+                .group_opacity(0.0, 1.0)
+                .child(close.fill(color(p().hover)))
+        };
         let mut tab_el = row()
             .key(format!("tab-{i}"))
             .h(TAB_H)
@@ -85,7 +99,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .max_w(TAB_MAX)
             .shrink()
             .pl(10.0)
-            .pr(4.0)
+            .pr(if active { 4.0 } else { 10.0 })
             .gap(7.0)
             .radius(7.0)
             .center_y()
@@ -95,7 +109,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .on_press(move |s: &mut State| s.active = i)
             .child(kind_icon(tab, 12.0, active))
             .child(
-                text(title)
+                text(title.clone())
                     .font(ui(12.0, if active { 500.0 } else { 400.0 }))
                     .color(color(if active { p().fg } else { p().dim }))
                     .max_lines(1)
@@ -103,6 +117,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             )
             .children(activity_mark(tab))
             .child(close);
+        if width.is_some() {
+            // Crowded tabs cut their titles short; the full one shows on hover.
+            tab_el = tab_el.help(title);
+        }
         if let Some(w) = width {
             tab_el = tab_el.w(w);
         }
