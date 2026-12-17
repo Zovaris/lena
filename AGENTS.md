@@ -8,3 +8,4 @@
 - Settings: `~/.config/terminal/config`, one `key = value` per line; see `app/src/settings.rs`.
 - Reference comparison: `scripts/reference/capture.sh` captures WezTerm screenshots into `references/`; `cargo xtask compare` reports how far the app is from them.
 - Benchmark: `cargo xtask bench` prints p50/p99 frame cost for a 200×60 screen of dense emoji and CJK against the 120 Hz budget (8.33 ms).
+- App bundle: `cargo xtask bundle` builds and ad-hoc signs `target/release/Terminal.app`; `cargo xtask install` also copies it to `~/Applications`. See [docs/packaging.md](docs/packaging.md).

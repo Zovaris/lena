@@ -3,6 +3,7 @@
 ## How-to
 
 - Build, test, lint and snapshot commands: [AGENTS.md](../AGENTS.md) and [scripts](../scripts/SCRIPTS.md).
+- [Packaging](packaging.md): build, sign and install the macOS app.
 
 ## Explanation
 
