@@ -11,5 +11,6 @@
 ## Reference
 
 - [Glossary](GLOSSARY.md)
+- [Long output](performance.md): frame cost and throughput with heavy output.
 - [Review standards](agents/STANDARDS.md)
 - [Scripts](../scripts/SCRIPTS.md)
