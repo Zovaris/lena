@@ -12,6 +12,7 @@ mod chrome;
 mod copymode;
 mod find;
 mod fuzzy;
+mod gutter;
 mod keys;
 mod links;
 mod notify;
@@ -125,6 +126,10 @@ const SCENES: &[Scene] = &[
     ("flood-cat", |s| scene(s, FLOOD_CAT)),
     ("split", split_scene),
     ("quick-select", |s| scene(s, QUICK)),
+    ("blocks", |s| {
+        scene(s, BLOCKS);
+        s.tabs[0].block = Some(0);
+    }),
     ("palette", |s| {
         scene(s, PROMPT);
         s.picker = Some(Picker::palette());
@@ -152,6 +157,19 @@ fn split_scene(s: &mut State) {
 
 /// A short prompt with `git status`, then `cat` to stay open.
 const GIT_STATUS: &str = r#"printf '\033[1m$\033[0m git status\r\nOn branch \033[35mfeat/splits\033[0m\r\nnothing to commit, working tree clean\r\n\033[1m$\033[0m '
+exec cat"#;
+
+/// Four commands at prompts marked with OSC 133, as the shell integration marks them: one that
+/// succeeds (picked, so lit), one that fails, one slow enough to show its time, then a prompt.
+const BLOCKS: &str = r#"p() { printf '\033]133;A\007\033[32m~/Codes/terminal\033[0m \033[1m$\033[0m \033]133;B\007%s\r\n\033]133;C\007' "$1"; }
+p 'ls'
+printf 'AGENTS.md  Cargo.lock  Cargo.toml  \033[34mapp\033[0m  \033[34mdocs\033[0m  \033[34mxtask\033[0m\r\n\033]133;D;0\007'
+p 'cargo test -p terminal blocks'
+printf '   Compiling terminal v0.1.0\r\ntest blocks::tests::trimmed ... \033[31mFAILED\033[0m\r\n\r\ntest result: \033[31mFAILED\033[0m. 7 passed; 1 failed\r\n\033[31merror\033[0m: test failed\r\n\033]133;D;101\007'
+p 'sleep 2 && echo done'
+i=0; while [ $i -lt 15 ]; do printf '.'; sleep 0.2; i=$((i + 1)); done
+printf '\r\ndone\r\n\033]133;D;0\007'
+printf '\033]133;A\007\033[32m~/Codes/terminal\033[0m \033[1m$\033[0m \033]133;B\007'
 exec cat"#;
 
 /// Three hundred numbered lines to scroll back and search through, then `cat`.
@@ -624,6 +642,9 @@ impl State {
                     let n = if action == Action::PrevPrompt { -1 } else { 1 };
                     term.scroll(vt::Scroll::Prompts(n));
                 }
+            }
+            Action::CopyOutput | Action::CopyCommand | Action::Rerun | Action::PrevFailed | Action::NextFailed => {
+                return gutter::act(tab.focused_mut(), action);
             }
             Action::Clear => {
                 let pane = tab.focused_mut();
@@ -1147,7 +1168,8 @@ fn pane_view(pane: &Pane, rect: Rect, dim: Option<Rgb>) -> El {
         .size(rect[2], rect[3])
         .padding(panes::PAD)
         .clip_rounded(0.0)
-        .child(screen);
+        .child(screen)
+        .children(gutter::view(pane));
     match dim {
         Some(surface) => el.child(
             rune::el()

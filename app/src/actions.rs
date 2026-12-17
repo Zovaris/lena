@@ -40,6 +40,14 @@ pub enum Action {
     QuickSelect,
     PrevPrompt,
     NextPrompt,
+    /// Copies the output of the picked command block, or of the last command.
+    CopyOutput,
+    /// Copies the command line of the picked block, or of the last command.
+    CopyCommand,
+    /// Runs the picked block's command, or the last one, again.
+    Rerun,
+    PrevFailed,
+    NextFailed,
     /// Clears the screen and the scrollback, and asks the shell to draw its prompt again.
     Clear,
     /// Sends these bytes to the program, as the line-editing shortcuts do.
@@ -227,6 +235,11 @@ pub const ACTIONS: &[Entry] = &[
     entry(A::QuickSelect, "Quick select", Chord::cmd(Char(' ')).shift()),
     entry(A::PrevPrompt, "Scroll to previous prompt", Chord::cmd(Up)),
     entry(A::NextPrompt, "Scroll to next prompt", Chord::cmd(Down)),
+    entry(A::CopyOutput, "Copy last command output", Chord::cmd(Char('u')).shift()),
+    entry(A::CopyCommand, "Copy last command", Chord::cmd(Char('y')).shift()),
+    entry(A::Rerun, "Re-run last command", Chord::cmd(Char('r')).shift()),
+    entry(A::PrevFailed, "Jump to previous failed command", Chord::cmd(Up).shift()),
+    entry(A::NextFailed, "Jump to next failed command", Chord::cmd(Down).shift()),
     entry(A::Clear, "Clear screen and scrollback", Chord::cmd(Char('k'))),
     entry(A::Send("\x01"), "Go to start of line", Chord::cmd(Left)),
     entry(A::Send("\x05"), "Go to end of line", Chord::cmd(Right)),
@@ -322,6 +335,15 @@ mod tests {
         assert_eq!(cmd(Key::Command('c')), Some(A::Copy));
         assert_eq!(cmd(Key::Up), Some(A::PrevPrompt));
         assert_eq!(cmd(Key::Down), Some(A::NextPrompt));
+    }
+
+    #[test]
+    fn command_block_shortcuts() {
+        assert_eq!(cmd(Key::Command('U')), Some(A::CopyOutput));
+        assert_eq!(cmd(Key::Command('Y')), Some(A::CopyCommand));
+        assert_eq!(cmd(Key::Command('R')), Some(A::Rerun));
+        assert_eq!(press(Key::Up, true, true, false, false), Some(A::PrevFailed));
+        assert_eq!(press(Key::Down, true, true, false, false), Some(A::NextFailed));
     }
 
     #[test]

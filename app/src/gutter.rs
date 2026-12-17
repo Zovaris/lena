@@ -1,0 +1,139 @@
+//! The command blocks' marks in a pane's left padding: a thin bar beside each command and its
+//! output, red-tinted when it failed, and how long a slow command took at its end. Hovering a
+//! mark lights its block; a click picks it for the block actions. Only the blocks on screen are
+//! drawn, so the cost does not grow with the scrollback.
+
+use rune::{Cursor, El, Family, TextStyle};
+
+use crate::actions::Action;
+use crate::blocks::{self, Shown};
+use crate::panes::{PAD, Pane};
+use crate::theme::{cell_h, cell_w, color, font, glyph_size, p};
+use crate::vt::{BlockText, Scroll};
+use crate::{Outcome, State};
+
+/// The marks for `pane`'s blocks, placed in the pane's own points.
+pub fn view(pane: &Pane) -> Vec<El> {
+    let rows = pane.rows.len() as i64;
+    let mut out = Vec::new();
+    for b in &pane.blocks {
+        let (top, bottom) = (b.top.max(0), b.bottom.min(rows));
+        if top >= bottom {
+            continue;
+        }
+        let lit = pane.block == Some(b.id) || pane.block_hover == Some(b.id);
+        let y = PAD + top as f32 * cell_h();
+        let h = (bottom - top) as f32 * cell_h();
+        if lit {
+            out.push(
+                rune::el()
+                    .key(format!("block-lit-{}-{}", pane.id, b.id))
+                    .absolute(PAD, y)
+                    .size(f32::from(pane.cols) * cell_w(), h)
+                    .fill(color(p().selection).alpha(0.35))
+                    .inert(),
+            );
+        }
+        out.push(
+            rune::el()
+                .key(format!("block-mark-{}-{}", pane.id, b.id))
+                .absolute(2.0, y + 1.0)
+                .size(2.0, (h - 2.0).max(1.0))
+                .radius(1.0)
+                .fill(mark_color(b, lit))
+                .inert(),
+        );
+        let (pane_id, id) = (pane.id, b.id);
+        out.push(
+            rune::el()
+                .key(format!("block-hit-{}-{}", pane.id, b.id))
+                .absolute(0.0, y)
+                .size(PAD, h)
+                .cursor(Cursor::Pointer)
+                .on_hover_change(move |s: &mut State, inside, _: &mut rune::Tx| {
+                    if let Some(pane) = s.tabs[s.active].pane_mut(pane_id) {
+                        if inside {
+                            pane.block_hover = Some(id);
+                        } else if pane.block_hover == Some(id) {
+                            pane.block_hover = None;
+                        }
+                    }
+                })
+                .on_press(move |s: &mut State| {
+                    let tab = &mut s.tabs[s.active];
+                    tab.layout.focus = pane_id;
+                    if let Some(pane) = tab.pane_mut(pane_id) {
+                        pane.block = if pane.block == Some(id) { None } else { Some(id) };
+                    }
+                }),
+        );
+        if let Some(label) = took_label(pane, b) {
+            out.push(label);
+        }
+    }
+    out
+}
+
+fn mark_color(b: &Shown, lit: bool) -> rune::Color {
+    let failed = b.exit.is_some_and(|c| c != 0);
+    match (failed, lit) {
+        (true, true) => color(p().ansi[1]),
+        (true, false) => color(p().ansi[1]).alpha(0.6),
+        (false, true) => color(p().dim),
+        (false, false) => color(p().faint),
+    }
+}
+
+/// How long a slow command took, dimmed at the right end of its last row, or of its prompt
+/// row when output fills the last one.
+fn took_label(pane: &Pane, b: &Shown) -> Option<El> {
+    let text = blocks::took(b.took?);
+    let width = text.chars().count() + 1;
+    let cols = usize::from(pane.cols);
+    let room = |row: i64| {
+        let line = pane.lines.get(usize::try_from(row).ok()?)?;
+        let used = line.iter().rposition(|c| !c.is_whitespace()).map_or(0, |i| i + 1);
+        (used + width < cols).then_some(row)
+    };
+    let row = room(b.bottom - 1).or_else(|| room(b.top))?;
+    let x = PAD + (cols - width) as f32 * cell_w();
+    Some(
+        rune::text(text)
+            .key(format!("block-took-{}-{}", pane.id, b.id))
+            .font(
+                TextStyle::new(glyph_size(), 400.0)
+                    .family(Family::Named(font().families()))
+                    .lh(cell_h()),
+            )
+            .color(color(p().dim))
+            .max_lines(1)
+            .absolute(x, PAD + row as f32 * cell_h())
+            .inert(),
+    )
+}
+
+/// Runs a block action on `pane`: on its picked block, or the last command when none is picked.
+pub fn act(pane: &mut Pane, action: Action) -> Outcome {
+    let Some(term) = &pane.term else {
+        return Outcome::Unhandled;
+    };
+    let text = |what| match term.block_text(what, pane.block) {
+        Some(text) if !text.is_empty() => Outcome::Copy(text),
+        _ => Outcome::Unhandled,
+    };
+    match action {
+        Action::CopyOutput => text(BlockText::Output),
+        Action::CopyCommand => text(BlockText::Command),
+        Action::Rerun => {
+            term.rerun(pane.block);
+            pane.block = None;
+            pane.selection = None;
+            Outcome::Done
+        }
+        Action::PrevFailed | Action::NextFailed if term.scrollable() => {
+            term.scroll(Scroll::Failed(if action == Action::PrevFailed { -1 } else { 1 }));
+            Outcome::Done
+        }
+        _ => Outcome::Unhandled,
+    }
+}
