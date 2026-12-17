@@ -1,5 +1,7 @@
-//! Links on the screen: OSC 8 hyperlinks the app wrote and URLs found in the text. Cmd+hover
-//! underlines one and Cmd+click opens it with `open`.
+//! Links on the screen: OSC 8 hyperlinks the app wrote, URLs found in the text, and references
+//! that stand for a URL: issue ids such as `ABC-123` (opened in Linear, the team's tracker) and
+//! GitHub references such as `owner/repo#123`. Cmd+hover underlines one and Cmd+click opens it
+//! with `open`.
 
 use crate::vt::PlainRow;
 
@@ -21,8 +23,98 @@ pub fn allowed(uri: &str) -> bool {
         .any(|s| uri.get(..s.len()).is_some_and(|p| p.eq_ignore_ascii_case(s)) && uri.len() > s.len())
 }
 
-/// URLs in `line` (one character per column), as half-open column ranges.
+/// Where an issue id such as `ABC-123` opens.
+const ISSUES: &str = "https://linear.app/<workspace>/issue/";
+
+/// URLs and references in `line` (one character per column), as half-open column ranges in
+/// order. A reference inside a URL is part of the URL.
 pub fn detect(line: &[char]) -> Vec<Link> {
+    let mut out = urls(line);
+    let free =
+        |a: usize, b: usize, out: &[Link]| out.iter().all(|l| b <= usize::from(l.start) || a >= usize::from(l.end));
+    for link in references(line) {
+        if free(usize::from(link.start), usize::from(link.end), &out) {
+            out.push(link);
+        }
+    }
+    out.sort_by_key(|l| l.start);
+    out
+}
+
+/// A word character, as `\w` in a regular expression.
+fn word_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_'
+}
+
+/// The end of the run of characters from `x` that pass `f`.
+fn run(line: &[char], x: usize, f: impl Fn(char) -> bool) -> usize {
+    line[x..].iter().position(|&c| !f(c)).map_or(line.len(), |n| x + n)
+}
+
+/// Issue ids (`\b[A-Z][A-Z0-9]{1,9}-\d+\b`) and GitHub references
+/// (`\b[\w.-]+/[\w.-]+#\d+\b`) in `line`.
+fn references(line: &[char]) -> Vec<Link> {
+    let mut out = Vec::new();
+    let link = |start: usize, end: usize, uri: String| Link {
+        start: start as u16,
+        end: end as u16,
+        uri,
+    };
+    for x in 0..line.len() {
+        let boundary = x == 0 || !word_char(line[x - 1]);
+        if boundary && line[x].is_ascii_uppercase() {
+            let key = run(line, x, |c| c.is_ascii_uppercase() || c.is_ascii_digit());
+            let digits = if line.get(key) == Some(&'-') {
+                run(line, key + 1, |c| c.is_ascii_digit())
+            } else {
+                key
+            };
+            if (2..=10).contains(&(key - x)) && digits > key + 1 && line.get(digits).is_none_or(|&c| !word_char(c)) {
+                let id: String = line[x..digits].iter().collect();
+                out.push(link(x, digits, format!("{ISSUES}{id}")));
+            }
+        }
+        if line[x] == '#' {
+            let end = run(line, x + 1, |c| c.is_ascii_digit());
+            if end == x + 1 || line.get(end).is_some_and(|&c| word_char(c)) {
+                continue;
+            }
+            let part = |c: char| word_char(c) || c == '.' || c == '-';
+            let back = |to: usize| {
+                let mut from = to;
+                while from > 0 && part(line[from - 1]) {
+                    from -= 1;
+                }
+                from
+            };
+            let repo = back(x);
+            if repo == x || repo == 0 || line[repo - 1] != '/' {
+                continue;
+            }
+            let mut owner = back(repo - 1);
+            // The match starts at a word boundary: the first character that follows a non-word
+            // one or starts the line.
+            while owner < repo - 1 && owner > 0 && word_char(line[owner - 1]) == word_char(line[owner]) {
+                owner += 1;
+            }
+            if owner == repo - 1 || !(owner == 0 || !word_char(line[owner - 1])) || !word_char(line[owner]) {
+                continue;
+            }
+            let text = |a: usize, b: usize| line[a..b].iter().collect::<String>();
+            let uri = format!(
+                "https://github.com/{}/{}/issues/{}",
+                text(owner, repo - 1),
+                text(repo, x),
+                text(x + 1, end)
+            );
+            out.push(link(owner, end, uri));
+        }
+    }
+    out
+}
+
+/// URLs with a scheme the terminal opens in `line`.
+fn urls(line: &[char]) -> Vec<Link> {
     let mut out = Vec::new();
     let mut x = 0;
     while x < line.len() {
@@ -131,6 +223,40 @@ mod tests {
         assert!(!allowed("javascript:alert(1)"));
         assert!(!allowed("-a"));
         assert!(allowed("HTTPS://example.com"));
+    }
+
+    #[test]
+    fn issue_ids_open_in_the_tracker() {
+        let issue = |id: &str| format!("{ISSUES}{id}");
+        assert_eq!(found("fixes ABC-123."), [issue("ABC-123")]);
+        assert_eq!(found("(FPE2-7) and AB-1"), [issue("FPE2-7"), issue("AB-1")]);
+        assert_eq!(found("feat/ABC-12-login"), [issue("ABC-12")]);
+        assert!(found("A-1 abc-12 ABC-12x xABC-12 ABCDEFGHIJK-1 ABC-").is_empty());
+    }
+
+    #[test]
+    fn github_references_open_the_issue() {
+        assert_eq!(
+            found("see Zovaris/terminal#42, ok"),
+            ["https://github.com/Zovaris/terminal/issues/42"]
+        );
+        assert_eq!(
+            found("(rust-lang/rust.vim#7)"),
+            ["https://github.com/rust-lang/rust.vim/issues/7"]
+        );
+        assert_eq!(found("a/b/c#1"), ["https://github.com/b/c/issues/1"]);
+        assert!(found("owner/repo#12x repo#12 /repo#1 owner/#1").is_empty());
+    }
+
+    #[test]
+    fn a_reference_inside_a_url_belongs_to_the_url() {
+        assert_eq!(
+            found("https://github.com/o/r/pull/1#ABC-1 then o/r#2"),
+            [
+                "https://github.com/o/r/pull/1#ABC-1".to_string(),
+                "https://github.com/o/r/issues/2".to_string()
+            ]
+        );
     }
 
     #[test]
