@@ -15,8 +15,8 @@ struct Scene {
     at: f32,
 }
 
-/// Scenes compared with a reference PNG in `snapshots/`. Each is drawn with the macOS window
-/// buttons over it and fails when anything visible comes within 4 pt of them.
+/// Scenes compared with a reference PNG in `snapshots/`. They are drawn as the app draws them,
+/// without the macOS window buttons; the app's tests check that nothing comes near those.
 const SCENES: &[Scene] = &[
     Scene {
         name: "basics",
@@ -207,7 +207,7 @@ fn render(root: &Path, scene: &str, at: f32, clock: Clock, size: Option<&str>, s
         Clock::Settled => cmd
             .arg("--out")
             .arg(&frames)
-            .args(["--fps", "4", "--duration", &at.to_string(), "--chrome"]),
+            .args(["--fps", "4", "--duration", &at.to_string()]),
         Clock::Wall => cmd.arg("--snap").arg(out).args(["--realtime", "--at", &at.to_string()]),
     };
     if let Some(size) = size {
@@ -221,10 +221,6 @@ fn render(root: &Path, scene: &str, at: f32, clock: Clock, size: Option<&str>, s
     let log = String::from_utf8_lossy(&output.stderr);
     eprint!("{log}");
     if !output.status.success() {
-        return false;
-    }
-    if log.contains("overlaps the traffic lights") {
-        eprintln!("{scene}: content overlaps the window buttons");
         return false;
     }
     if let Clock::Settled = clock {

@@ -1202,13 +1202,7 @@ mod tests {
 
     /// Where macOS draws the zoom button for the app's titlebar.
     fn zoom_button() -> [f32; 4] {
-        let (x, y) = chrome::titlebar().traffic_lights_origin().unwrap();
-        let chrome = rune::Chrome {
-            full_size_content: true,
-            traffic_lights: Some((x, y)),
-            drag_regions: true,
-        };
-        chrome.traffic_light_rects().unwrap()[2]
+        window_buttons()[2]
     }
 
     #[test]
@@ -1233,6 +1227,51 @@ mod tests {
         assert!(rect(&rt, "tab-1")[1] > rect(&rt, "tab-0")[1]);
         assert!(rect(&rt, "tab-0")[0] < chrome::SIDEBAR_W);
         assert!(rt.presented("tabbar").is_none());
+    }
+
+    /// Where macOS draws the three window buttons.
+    fn window_buttons() -> [[f32; 4]; 3] {
+        let (x, y) = chrome::titlebar().traffic_lights_origin().unwrap();
+        let chrome = rune::Chrome {
+            full_size_content: true,
+            traffic_lights: Some((x, y)),
+            drag_regions: true,
+        };
+        chrome.traffic_light_rects().unwrap()
+    }
+
+    /// Nothing visible in any scene (text, icons, controls) comes within 4 pt of the window
+    /// buttons.
+    #[test]
+    fn no_scene_draws_near_the_window_buttons() {
+        let lights = window_buttons();
+        let zone = [
+            lights.iter().map(|r| r[0]).fold(f32::INFINITY, f32::min) - 4.0,
+            lights.iter().map(|r| r[1]).fold(f32::INFINITY, f32::min) - 4.0,
+            lights.iter().map(|r| r[0] + r[2]).fold(f32::NEG_INFINITY, f32::max) + 4.0,
+            lights.iter().map(|r| r[1] + r[3]).fold(f32::NEG_INFINITY, f32::max) + 4.0,
+        ];
+        for (name, scene) in SCENES {
+            let rt = frame(*scene);
+            let near: Vec<String> = rt
+                .elements()
+                .into_iter()
+                .filter(|e| {
+                    let v = e.visible;
+                    let drawn = e.text.is_some() || matches!(e.role, "icon" | "button" | "textbox");
+                    drawn
+                        && e.opacity > 0.01
+                        && v[2] > 0.0
+                        && v[3] > 0.0
+                        && v[0] < zone[2]
+                        && v[0] + v[2] > zone[0]
+                        && v[1] < zone[3]
+                        && v[1] + v[3] > zone[1]
+                })
+                .map(|e| e.path)
+                .collect();
+            assert!(near.is_empty(), "{name}: {near:?} near the window buttons");
+        }
     }
 
     #[test]
