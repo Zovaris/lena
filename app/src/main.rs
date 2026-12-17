@@ -1495,6 +1495,25 @@ mod tests {
     }
 
     #[test]
+    fn a_crowded_top_tab_shows_its_title_once_in_the_preview_card() {
+        let mut rt = frame(tabs_overflow_scene);
+        let tab = rect(&rt, &format!("tab-{}", rt.state.active));
+        let (x, y) = (tab[0] + 30.0, tab[1] + tab[3] / 2.0);
+        rt.pointer_move(x, y);
+        rt.frame(0.1);
+        for k in 1..30 {
+            rt.pointer_move(x, y + (k % 2) as f32 * 0.5);
+            rt.frame(0.1 + f64::from(k) * 0.1);
+        }
+        assert!(rt.presented("hover-card-title").is_some(), "the card shows the title");
+        assert_eq!(
+            rt.help_tooltip().map(|(tip, _)| tip.to_string()),
+            None,
+            "no tooltip repeats it"
+        );
+    }
+
+    #[test]
     fn the_top_tabs_fit_the_room_they_have() {
         use chrome::tabbar::{TAB_MIN, fit};
         assert_eq!(fit(3, 1, 1000.0), (0, 3, None), "all fit at their own width");

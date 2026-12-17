@@ -198,7 +198,7 @@ fn activity_mark(tab: &Tab) -> Option<El> {
 }
 
 /// The tab's label: an agent with its task as "claude · Fix login", else the tab's title.
-fn label(tab: &Tab) -> String {
+pub(crate) fn label(tab: &Tab) -> String {
     match &tab.activity().agent {
         Some(agent) => match &agent.title {
             Some(task) => format!("{} · {task}", agent.name),
@@ -240,10 +240,12 @@ pub fn hover_card(s: &State) -> Option<El> {
     let place = &tab.place;
     let a = tab.activity();
     let header = rune::row().gap(8.0).center_y().child(kind_icon(tab, 14.0, true)).child(
+        // The full title, wrapped: a crowded top tab shows only its start.
         text(label(tab))
+            .key("hover-card-title")
             .font(ui(12.5, 600.0))
             .color(color(p().fg))
-            .max_lines(1)
+            .max_lines(3)
             .shrink(),
     );
     let at = match &place.ssh {

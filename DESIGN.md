@@ -23,8 +23,9 @@
   tabs. A tab never gets narrower than its icon and a few characters of its title; when they no
   longer all fit, the run that fits around the active tab stays in view and a compact "+N" button
   lists every tab. Tabs never disappear. Only the active tab keeps room for its close button;
-  the others show it over the end of their title on hover, and crowded tabs show their full
-  title as a tooltip.
+  the others show it over the end of their title on hover (and it only closes the tab once it
+  shows). Crowded tabs cut their title short; the preview card under the tab carries the full
+  one, with no tooltip repeating it.
 - **Status bar** across the full width: folder, git branch with change counts and worktree,
   running containers on the left; IP address (Tailscale while connected), CPU, memory (used over
   installed, as "11.2/24G"), battery and clock on the right. Each part opens a panel for its tool (git, Docker, system); the address

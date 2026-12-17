@@ -137,13 +137,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             )
             .children(activity_mark(tab))
             .child(close);
-        if width.is_some() {
-            // Crowded tabs cut their titles short; the full one shows on hover.
-            tab_el = tab_el.help(title);
-        }
         if let Some(w) = width {
             tab_el = tab_el.w(w);
         }
+        // Crowded tabs cut their titles short; the preview card carries the full one, so the
+        // tab adds no tooltip that would repeat it.
         tab_el = hover_preview(tab_el, i);
         tab_el = if active {
             tab_el.fill(backdrop(surface))
