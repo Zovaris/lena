@@ -575,6 +575,13 @@ impl State {
         true
     }
 
+    /// Opens the settings, closing the help overlay or a picker first: one modal at a time.
+    pub fn open_settings(&mut self) {
+        self.help = None;
+        self.picker = None;
+        self.modal = true;
+    }
+
     /// [`Self::close`], quitting after the last tab.
     pub fn close_or_quit(&mut self, i: usize, tx: &mut Tx) {
         if !self.close(i) {
@@ -624,8 +631,12 @@ impl State {
                 self.focus = !self.focus;
                 self.hovered = None;
             }
-            Action::Settings => self.modal = true,
-            Action::Help => chrome::help::toggle(self),
+            Action::Settings => self.open_settings(),
+            Action::Help => {
+                self.modal = false;
+                self.picker = None;
+                chrome::help::toggle(self);
+            }
             Action::CheckUpdates => chrome::help::check_updates(self),
             Action::Find => find::open(tab.focused_mut()),
             Action::FindNext => find::step(tab.focused(), false),
@@ -659,6 +670,8 @@ impl State {
                 } else {
                     picker::Kind::Palette
                 };
+                self.modal = false;
+                self.help = None;
                 self.picker = match &self.picker {
                     Some(p) if p.kind == kind => None,
                     _ if kind == picker::Kind::Projects => Some(Picker::projects()),
@@ -944,7 +957,7 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 fn window_shortcut(s: &mut State, c: char, tx: &mut Tx) -> Option<bool> {
     match c {
         ',' if s.modal => chrome::settings::close(s, tx),
-        ',' => s.modal = true,
+        ',' => s.open_settings(),
         '=' | '+' => s.step_font_size(1.0),
         '-' | '_' => s.step_font_size(-1.0),
         '0' => s.set_font_size(theme::DEFAULT_SIZE),
@@ -1602,6 +1615,34 @@ mod tests {
         let mut s = rt.state;
         s.run(Action::Help);
         assert!(frame_with(s).presented("help").is_none());
+    }
+
+    #[test]
+    fn only_one_modal_is_open_at_a_time() {
+        let modals = |s: &State| (s.modal, s.help.is_some(), s.picker.is_some());
+        let mut rt = frame(chrome_scene);
+        rt.update(|s, tx| {
+            s.run(Action::Help);
+            assert_eq!(modals(s), (false, true, false));
+            let comma = KeyEvent {
+                key: Key::Command(','),
+                mods: rune::Mods {
+                    cmd: true,
+                    ..rune::Mods::default()
+                },
+            };
+            on_key(s, &comma, tx);
+            assert_eq!(modals(s), (true, false, false), "⌘, closes help, then opens settings");
+        });
+        let mut s = rt.state;
+        s.run(Action::Palette);
+        assert_eq!(modals(&s), (false, false, true));
+        s.run(Action::Settings);
+        assert_eq!(modals(&s), (true, false, false));
+        s.run(Action::Help);
+        assert_eq!(modals(&s), (false, true, false));
+        s.run(Action::Projects);
+        assert_eq!(modals(&s), (false, false, true));
     }
 
     #[test]

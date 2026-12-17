@@ -95,7 +95,7 @@ pub fn on_open_tool(s: &mut State, tool: Tool) {
 
 /// Opens the settings at the section last shown.
 pub fn on_open_settings(s: &mut State) {
-    s.modal = true;
+    s.open_settings();
 }
 
 fn ui(size: f32, weight: f32) -> TextStyle {

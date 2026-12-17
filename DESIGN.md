@@ -62,7 +62,8 @@
 
 - A settings modal (⌘, or the gear in the title bar) with sections for Layout, Theme, Font,
   Terminal and Shortcuts (every action, read from the same table as the help overlay); SSH hosts and Passwords are placeholders for now. Changes apply at
-  once and are written to the config file. Escape or a click outside closes it. Terminal holds
+  once and are written to the config file. Escape or a click outside closes it. Only one modal
+  is open at a time: opening the settings, the help overlay or a picker closes the others. Terminal holds
   the switch for the zsh shell integration, on by default.
 - Three layout presets:
   - **Minimal**: tabs on top only, no status bar.
