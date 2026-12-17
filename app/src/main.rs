@@ -73,7 +73,14 @@ const SCENES: &[Scene] = &[
     }),
     ("chrome", chrome_scene),
     ("ssh", ssh_scene),
+    ("flood", |s| scene(s, "seq -f '%.0f' 1 1000000; exec cat")),
+    ("flood-cat", |s| scene(s, FLOOD_CAT)),
 ];
+
+/// About 56 MB of long colored lines: a file printed twenty times with `cat`.
+const FLOOD_CAT: &str = r#"f=$(mktemp)
+awk 'BEGIN { for (i = 0; i < 20000; i++) printf "\033[3%dmline %06d\033[0m the quick brown fox jumps over the lazy dog %080d\n", i % 7 + 1, i, i }' >"$f"
+for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do cat "$f"; done; rm -f "$f"; exec cat"#;
 
 /// One tab running `script`, with no probe so the bars show the same on every machine.
 fn scene(s: &mut State, script: &str) {
