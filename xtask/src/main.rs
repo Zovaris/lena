@@ -5,6 +5,10 @@
 //! full-screen apps (vim, btop, lazygit, Zellij) into `snapshots/apps/`; they need those tools
 //! installed and their output changes from run to run, so they are recorded, not compared.
 //! `cargo xtask bench` prints frame cost for a screen of dense emoji and CJK.
+//! `cargo xtask bundle` builds the macOS app into `target/release/`, and `cargo xtask install`
+//! also copies it to `~/Applications`; see `docs/packaging.md`.
+
+mod bundle;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
@@ -114,9 +118,11 @@ fn main() -> ExitCode {
         Some("snapshot") => snapshot(args.iter().any(|a| a == "--update")),
         Some("compare") => compare_references(&args[1..]),
         Some("bench") => bench(),
+        Some("bundle") => bundle::report("bundle", bundle::bundle(&root())),
+        Some("install") => bundle::report("install", bundle::install(&root())),
         _ => {
             eprintln!(
-                "usage: cargo xtask snapshot [--update | --apps]\n       cargo xtask compare [app...] [--image <png>]\n       cargo xtask bench"
+                "usage: cargo xtask snapshot [--update | --apps]\n       cargo xtask compare [app...] [--image <png>]\n       cargo xtask bench\n       cargo xtask bundle | install"
             );
             ExitCode::FAILURE
         }
