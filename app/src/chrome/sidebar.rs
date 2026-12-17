@@ -1,6 +1,6 @@
 //! The sidebar: the tabs one per line, grouped by project. A tab on SSH joins its host's group, a
 //! tab in a git work tree joins that work tree's, and any other joins its folder's. Groups and
-//! the tabs in them keep the tabs' order. The top strip holds the window buttons and moves the
+//! the tabs in them keep the tabs' order; [`order`] is that order flattened. The top strip holds the window buttons and moves the
 //! window.
 
 use std::path::PathBuf;
@@ -72,6 +72,17 @@ pub fn groups(tabs: &[Tab]) -> Vec<Group> {
         }
     }
     out
+}
+
+/// The tabs' indices in the order the window shows them: group by group while tabs are grouped,
+/// else as they were opened. The sidebar and the top tabs both draw this order, and ⌘1–⌘9 and
+/// ⌘⇧[ ⌘⇧] step through it.
+pub fn order(tabs: &[Tab], grouped: bool) -> Vec<usize> {
+    if grouped {
+        groups(tabs).into_iter().flat_map(|g| g.tabs).collect()
+    } else {
+        (0..tabs.len()).collect()
+    }
 }
 
 pub fn view(s: &State) -> El {
@@ -275,5 +286,7 @@ mod tests {
         assert_eq!(groups[0].branch.as_deref(), Some("main"));
         assert_eq!(groups[3].worktree.as_deref(), Some("fix"));
         assert_eq!(groups[2].branch, None);
+        assert_eq!(order(&tabs, true), [0, 2, 1, 5, 3, 4]);
+        assert_eq!(order(&tabs, false), [0, 1, 2, 3, 4, 5]);
     }
 }

@@ -1,4 +1,5 @@
-//! The tab bar while the sidebar is closed: the tabs beside the macOS window buttons, then a
+//! The tab bar while the sidebar is closed: the tabs beside the macOS window buttons, in the
+//! sidebar's order, then a
 //! button for a new one, and the top row's buttons at the end. The whole bar moves the window;
 //! the tabs and buttons in it keep their presses.
 
@@ -14,7 +15,8 @@ const TAB_MAX: f32 = 200.0;
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let leading = cx.chrome_insets().leading + AFTER_LIGHTS;
     let surface = s.surface();
-    let tabs = s.tabs.iter().enumerate().map(|(i, tab)| {
+    let tabs = s.order().into_iter().map(|i| {
+        let tab = &s.tabs[i];
         let active = i == s.active;
         let title = label(tab);
         let close = el()

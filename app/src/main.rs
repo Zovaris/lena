@@ -410,6 +410,19 @@ impl State {
         self.changed(&["opacity"]);
     }
 
+    /// The tabs' indices in the order the sidebar and the top tabs show them.
+    fn order(&self) -> Vec<usize> {
+        chrome::sidebar::order(&self.tabs, self.settings.group_tabs)
+    }
+
+    /// Goes to the tab `by` places from the active one in the shown order, wrapping around.
+    fn step_tab(&mut self, by: isize) {
+        let order = self.order();
+        let n = order.len() as isize;
+        let at = order.iter().position(|&i| i == self.active).unwrap_or(0) as isize;
+        self.active = order[(at + by).rem_euclid(n) as usize];
+    }
+
     /// Opens a tab after the active one, in the active tab's folder, and switches to it.
     fn open_tab(&mut self) {
         let here = self.tabs.get(self.active).and_then(|t| t.place.cwd.clone());
@@ -483,10 +496,11 @@ impl State {
                 }
                 self.watch();
             }
-            Action::NextTab => self.active = (self.active + 1) % n,
-            Action::PrevTab => self.active = (self.active + n - 1) % n,
-            Action::GoToTab(i) => self.active = i.min(n - 1),
-            Action::LastTab => self.active = n - 1,
+            // Tabs go by the order the sidebar and the top tabs show them.
+            Action::NextTab => self.step_tab(1),
+            Action::PrevTab => self.step_tab(-1),
+            Action::GoToTab(i) => self.active = self.order()[i.min(n - 1)],
+            Action::LastTab => self.active = self.order()[n - 1],
             Action::ToggleSidebar => self.sidebar = !self.sidebar,
             Action::Settings => self.modal = true,
             Action::Find => find::open(tab.focused_mut()),
@@ -1307,6 +1321,51 @@ mod tests {
         assert_eq!(s.run(Action::ClosePane), Outcome::Done);
         assert_eq!((s.tabs.len(), s.active), (1, 0));
         assert_eq!(s.run(Action::ClosePane), Outcome::Quit);
+    }
+
+    /// The chrome scene with one more tab in the first repository, opened last: it shows third
+    /// of that group, before the other groups.
+    fn interleaved(s: &mut State) {
+        chrome_scene(s);
+        let mut tab = Tab::new(Vec::new(), None, grid_size(SIZE, true));
+        tab.place = s.tabs[1].place.clone();
+        s.tabs.push(tab);
+    }
+
+    #[test]
+    fn tab_shortcuts_follow_the_shown_order() {
+        let mut s = init();
+        interleaved(&mut s);
+        assert_eq!(s.order(), [0, 1, 2, 6, 3, 4, 5]);
+        s.run(Action::GoToTab(3));
+        assert_eq!(s.active, 6);
+        s.run(Action::NextTab);
+        assert_eq!(s.active, 3);
+        s.run(Action::PrevTab);
+        s.run(Action::PrevTab);
+        assert_eq!(s.active, 2);
+        s.run(Action::LastTab);
+        assert_eq!(s.active, 5);
+        s.run(Action::NextTab);
+        assert_eq!(s.active, 0);
+        s.settings.group_tabs = false;
+        s.run(Action::GoToTab(3));
+        assert_eq!(s.active, 3);
+    }
+
+    #[test]
+    fn the_top_tabs_show_the_sidebar_order() {
+        let open = frame(interleaved);
+        let closed = frame(|s| {
+            interleaved(s);
+            s.sidebar = false;
+        });
+        let order = open.state.order();
+        for pair in order.windows(2) {
+            let (a, b) = (format!("tab-{}", pair[0]), format!("tab-{}", pair[1]));
+            assert!(rect(&open, &a)[1] < rect(&open, &b)[1], "{a} above {b}");
+            assert!(rect(&closed, &a)[0] < rect(&closed, &b)[0], "{a} left of {b}");
+        }
     }
 
     #[test]
