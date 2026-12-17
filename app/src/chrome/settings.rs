@@ -81,6 +81,7 @@ pub const SHORTCUTS: &[(&str, &str)] = &[
     ("⌘1 – ⌘9", "Go to a tab (⌘9 the last)"),
     ("⌘⇧[  ⌘⇧]", "Previous and next tab"),
     ("⌘B", "Toggle the sidebar"),
+    ("⌘⇧B", "Toggle the context panel"),
     ("⌘.", "Focus mode: only the terminal"),
     ("⌘D  ⌘⇧D", "Split right and down"),
     ("⌘⌥ arrows", "Move focus between panes"),
@@ -303,7 +304,7 @@ fn layout(s: &State) -> El {
         let (name, about) = match preset {
             Layout::Minimal => ("Minimal", "Tabs on top only"),
             Layout::Balanced => ("Balanced", "Sidebar and status bar"),
-            Layout::Full => ("Full", "Plus network and date"),
+            Layout::Full => ("Full", "Plus the context panel"),
         };
         let block = |w: f32| el().w(w).h_full().radius(2.0).fill(color(p().hover));
         let top = el().w_full().h(6.0).radius(2.0).fill(color(p().hover));
@@ -360,6 +361,12 @@ fn layout(s: &State) -> El {
                 s.settings.status_bar = !s.settings.status_bar;
                 s.changed(&["status-bar"]);
             }))
+            .child(toggle(
+                "context-panel",
+                "Context panel",
+                s.settings.context_panel,
+                super::context::toggle,
+            ))
             .child(toggle(
                 "group-tabs",
                 "Group tabs by project",

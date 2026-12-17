@@ -25,6 +25,13 @@
   running containers on the left; IP address (Tailscale while connected), CPU, memory (used over
   installed, as "11.2/24G"), battery and clock on the right. Each part opens a panel for its tool (git, Docker, system); the address
   copies itself, and a setting masks it.
+- **Context panel** on the right, on in the Full layout and toggled with ⌘⇧B, its button or the
+  "Context panel" setting. It tells about the focused tab in sections: Location (folder, git
+  branch, worktree and changed/untracked counts, or the SSH host), Process (the program, or the
+  agent with its task and whether it waits for you), Docker (running containers), System (CPU,
+  memory, battery) and Network (local and Tailscale addresses, masked with the status bar's).
+  It shows only what the probe already sampled, so it adds no work of its own. Its header sits
+  level with the title bar, far from the window buttons.
 
 ## Visual language
 
@@ -46,8 +53,8 @@
 - Three layout presets:
   - **Minimal**: tabs on top only, no status bar.
   - **Balanced** (default): the A2 layout, sidebar and status bar.
-  - **Full**: Balanced plus a context panel on the right. Until the panel exists, Full adds the
-    status bar's extra readings (both IP addresses and the date).
+  - **Full**: Balanced plus the context panel on the right, and the status bar's extra readings
+    (both IP addresses and the date).
 - Themes: Graphite (default), Graphite Light, Rosé Pine and Ayu. A theme colors the chrome and
   the terminal's ANSI colors together.
 - The window background can be translucent (opacity 0.5–1, 0.95 by default) over a blur of the

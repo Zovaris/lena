@@ -554,6 +554,7 @@ impl State {
             Action::GoToTab(i) => self.active = self.order()[i.min(n - 1)],
             Action::LastTab => self.active = self.order()[n - 1],
             Action::ToggleSidebar => self.sidebar = !self.sidebar,
+            Action::ContextPanel => chrome::context::toggle(self),
             Action::FocusMode => {
                 self.focus = !self.focus;
                 self.hovered = None;
@@ -1462,6 +1463,41 @@ mod tests {
         let (card, tab) = (rect(&rt, "hover-card"), rect(&rt, "tab-2"));
         assert!(card[1] >= tab[1] + tab[3], "under the tab at {card:?}");
         assert!(rt.presented("hover-card-waiting").is_some());
+    }
+
+    #[test]
+    fn the_context_panel_sits_right_of_the_grid_and_toggles() {
+        let mut rt = frame(context_scene);
+        let (panel, grid, status) = (rect(&rt, "context"), rect(&rt, "grid-0"), rect(&rt, "statusbar"));
+        assert_eq!(panel[0] + panel[2], SIZE.0, "flush with the right edge");
+        assert_eq!(panel[2], chrome::context::CONTEXT_W);
+        assert!(grid[0] < panel[0]);
+        let (cols, _) = rt.state.tabs[2].focused().requested.get();
+        assert_eq!(
+            cols,
+            panes::cells(body_area(SIZE, true, true, true)).0,
+            "the grid asks for the room left of the panel"
+        );
+        assert!(
+            chrome::grid_origin(true).0 + f32::from(cols) * cell_w() <= panel[0],
+            "the grid ends before the panel"
+        );
+        assert!(panel[1] + panel[3] <= status[1], "the panel ends above the status bar");
+        assert!(rt.presented("context-agent").is_some());
+        assert!(rt.presented("context-state").is_some());
+        rt.update(|s, _| assert_eq!(s.run(Action::ContextPanel), Outcome::Done));
+        rt.frame(0.1);
+        rt.frame(0.2);
+        assert!(rt.presented("context").is_none());
+        assert_eq!(
+            rt.state.tabs[2].focused().requested.get(),
+            panes::cells(body_area(SIZE, true, true, false)),
+            "the terminal takes the room back"
+        );
+        rt.update(|s, _| s.set_layout(settings::Layout::Balanced));
+        assert!(!rt.state.settings.context_panel);
+        rt.update(|s, _| s.set_layout(settings::Layout::Full));
+        assert!(rt.state.settings.context_panel);
     }
 
     #[test]
