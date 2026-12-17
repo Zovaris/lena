@@ -3,7 +3,7 @@
 
 use rune::{El, el, row, text};
 
-use super::{TOP, icon_button, icons, on_open_settings, ui};
+use super::{TOP, icon_button, icons, keycap, on_open_settings, ui};
 use crate::State;
 use crate::tab::{Tab, tilde};
 use crate::theme::{backdrop, color, p};
@@ -34,6 +34,27 @@ pub fn view(s: &State) -> El {
         .children(place)
         .child(el().grow(1.0))
         .child(buttons(true))
+}
+
+/// The only chrome in focus mode: what runs and where, centred over the terminal in the
+/// terminal's own background, with the shortcut that leaves. It moves the window, and keeps the
+/// top row's height so the window buttons stay where they were.
+pub fn focus_strip(s: &State) -> El {
+    let (program, place) = heading(&s.tabs[s.active]);
+    let line = match place {
+        Some(place) => format!("{program} · {place}"),
+        None => program,
+    };
+    row()
+        .key("focus-strip")
+        .w_full()
+        .h(TOP)
+        .fill(backdrop(s.surface()))
+        .window_drag()
+        .center()
+        .gap(8.0)
+        .child(text(line).font(ui(12.0, 400.0)).color(color(p().faint)).max_lines(1))
+        .child(keycap("⌘."))
 }
 
 /// The buttons at the end of the top row: the sidebar toggle, search (with the sidebar open)

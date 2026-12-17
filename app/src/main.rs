@@ -95,6 +95,10 @@ const SCENES: &[Scene] = &[
         s.sidebar = false;
     }),
     ("ssh", ssh_scene),
+    ("focus", |s| {
+        chrome_scene(s);
+        s.focus = true;
+    }),
     ("hover", hover_scene),
     ("settings", |s| {
         chrome_scene(s);
@@ -362,6 +366,9 @@ pub struct State {
     channels: Vec<Box<dyn notify::Channel>>,
     /// Whether the sidebar is open; closed, the tabs run along the top.
     sidebar: bool,
+    /// Focus mode (⌘.): no sidebar, top row or status bar, only the terminal under a thin
+    /// title strip.
+    focus: bool,
     /// The tab whose preview card is open, while the pointer rests on its row.
     hovered: Option<usize>,
     /// Whether the settings modal is open, and the section it shows.
@@ -426,6 +433,16 @@ impl State {
         let opacity = ((self.settings.opacity + by) * 100.0).round() / 100.0;
         self.settings.opacity = opacity.clamp(0.5, 1.0);
         self.changed(&["opacity"]);
+    }
+
+    /// Whether the sidebar shows: open, and not in focus mode.
+    fn sidebar_shown(&self) -> bool {
+        self.sidebar && !self.focus
+    }
+
+    /// Whether the status bar shows: on in the settings, and not in focus mode.
+    fn status_bar_shown(&self) -> bool {
+        self.settings.status_bar && !self.focus
     }
 
     /// The tabs' indices in the order the sidebar and the top tabs show them.
@@ -522,6 +539,10 @@ impl State {
             Action::GoToTab(i) => self.active = self.order()[i.min(n - 1)],
             Action::LastTab => self.active = self.order()[n - 1],
             Action::ToggleSidebar => self.sidebar = !self.sidebar,
+            Action::FocusMode => {
+                self.focus = !self.focus;
+                self.hovered = None;
+            }
             Action::Settings => self.modal = true,
             Action::Find => find::open(tab.focused_mut()),
             Action::FindNext => find::step(tab.focused(), false),
@@ -660,6 +681,7 @@ fn init() -> State {
         title: String::new(),
         channels: Vec::new(),
         sidebar: true,
+        focus: false,
         hovered: None,
         modal: false,
         section: chrome::settings::Section::default(),
@@ -988,7 +1010,7 @@ fn on_drag(tab: &mut Pane, d: &Drag) {
 
 fn view(s: &State, cx: &mut Cx<State>) -> El {
     let tab = &s.tabs[s.active];
-    let area = body_area(cx.window_size(), s.sidebar, s.settings.status_bar);
+    let area = body_area(cx.window_size(), s.sidebar_shown(), s.status_bar_shown());
     tab.fit(area, cx.env().scale);
     let (rects, dividers) = tab.layout.layout(area);
     let surface = s.surface();
@@ -1004,14 +1026,14 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     for &(id, rect) in &rects {
         let Some(pane) = tab.pane(id) else { continue };
         body = body.child(pane_view(pane, rect, (dim && id != focus).then_some(surface)));
-        bars.extend(scrollbar(pane, grid_origin(s.sidebar, rect)));
+        bars.extend(scrollbar(pane, grid_origin(s.sidebar_shown(), rect)));
     }
     for d in dividers {
         body = body.children(divider(d));
     }
     let pane = tab.focused();
     let rect = rects.iter().find(|(id, _)| *id == focus).map_or(area, |(_, r)| *r);
-    let origin = grid_origin(s.sidebar, rect);
+    let origin = grid_origin(s.sidebar_shown(), rect);
     let w = f32::from(pane.cols) * cell_w();
     // Each part of the window fills its own background, so a translucent window shows the
     // desktop through all of them evenly; the text over them stays opaque.
@@ -1420,6 +1442,35 @@ mod tests {
         let (card, tab) = (rect(&rt, "hover-card"), rect(&rt, "tab-2"));
         assert!(card[1] >= tab[1] + tab[3], "under the tab at {card:?}");
         assert!(rt.presented("hover-card-waiting").is_some());
+    }
+
+    #[test]
+    fn focus_mode_leaves_only_the_terminal_and_restores_the_chrome() {
+        let mut rt = frame(chrome_scene);
+        rt.update(|s, _| assert_eq!(s.run(Action::FocusMode), Outcome::Done));
+        rt.frame(0.1);
+        rt.frame(0.2);
+        assert!(rt.state.focus);
+        for gone in ["sidebar", "titlebar", "tabbar", "statusbar"] {
+            assert!(rt.presented(gone).is_none(), "{gone} hides in focus mode");
+        }
+        let strip = rect(&rt, "focus-strip");
+        let grid = rect(&rt, "grid-0");
+        assert_eq!(grid[0], chrome::PAD);
+        assert!(grid[1] >= strip[1] + strip[3]);
+        assert_eq!(
+            rt.state.tabs[0].focused().requested.get(),
+            panes::cells(body_area(SIZE, false, false)),
+            "the terminal takes the room"
+        );
+        rt.update(|s, _| {
+            s.run(Action::FocusMode);
+        });
+        rt.frame(0.3);
+        rt.frame(0.4);
+        assert!(!rt.state.focus && rt.state.sidebar);
+        rect(&rt, "sidebar");
+        rect(&rt, "statusbar");
     }
 
     #[test]

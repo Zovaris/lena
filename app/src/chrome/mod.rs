@@ -2,7 +2,8 @@
 //! project, with the macOS window buttons in its top strip, and a title bar sits over the
 //! terminal; with it closed (⌘B) the tabs move up beside the window buttons. The status bar runs
 //! along the bottom in both, unless the settings hide it. The terminal grid fills what they
-//! leave. The settings modal opens over all of it.
+//! leave. Focus mode (⌘.) hides all of it but a thin title strip. The settings modal opens over
+//! all of it.
 
 pub mod icons;
 pub mod settings;
@@ -38,6 +39,14 @@ pub fn titlebar() -> Titlebar {
 
 /// The window: sidebar or top tabs, the title bar, `body` (the terminal) and the status bar.
 pub fn view(s: &State, cx: &mut Cx<State>, body: El) -> El {
+    if s.focus {
+        return rune::col()
+            .key("chrome")
+            .w_full()
+            .grow(1.0)
+            .child(titlebar::focus_strip(s))
+            .child(body);
+    }
     let main = if s.sidebar {
         rune::col().grow(1.0).h_full().child(titlebar::view(s)).child(body)
     } else {
@@ -219,7 +228,9 @@ fn hover_preview(el: El, i: usize) -> El {
 /// tab, so it never reaches the window buttons. It shows the tab's label, its folder and
 /// branch (or host), what an agent waits for, and the last lines of its screen.
 pub fn hover_card(s: &State) -> Option<El> {
-    let i = s.hovered.filter(|&i| i < s.tabs.len() && !s.modal && s.picker.is_none())?;
+    let i = s
+        .hovered
+        .filter(|&i| i < s.tabs.len() && !s.modal && !s.focus && s.picker.is_none())?;
     let tab = &s.tabs[i];
     let place = &tab.place;
     let a = tab.activity();

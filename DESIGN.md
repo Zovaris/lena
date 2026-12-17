@@ -52,4 +52,5 @@
   the terminal's ANSI colors together.
 - The window background can be translucent (opacity 0.5–1, 0.95 by default) over a blur of the
   desktop; text always stays opaque.
-- **Focus mode** hides all chrome but a thin title line and leaves only the terminal.
+- **Focus mode** (⌘.) hides the sidebar, title bar and status bar and leaves only the terminal
+  under a thin centred title line (program and folder, and ⌘. to leave). ⌘. again restores them.

@@ -81,6 +81,7 @@ pub const SHORTCUTS: &[(&str, &str)] = &[
     ("⌘1 – ⌘9", "Go to a tab (⌘9 the last)"),
     ("⌘⇧[  ⌘⇧]", "Previous and next tab"),
     ("⌘B", "Toggle the sidebar"),
+    ("⌘.", "Focus mode: only the terminal"),
     ("⌘D  ⌘⇧D", "Split right and down"),
     ("⌘⌥ arrows", "Move focus between panes"),
     ("⌘⌃ arrows", "Resize the pane"),

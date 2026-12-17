@@ -18,6 +18,8 @@ pub enum Action {
     GoToTab(usize),
     LastTab,
     ToggleSidebar,
+    /// Hides the sidebar, title bar and status bar, leaving the terminal; again restores them.
+    FocusMode,
     Settings,
     Find,
     FindNext,
@@ -211,6 +213,7 @@ pub const ACTIONS: &[Entry] = &[
         Chord::cmd(Char('m')).shift(),
     ),
     entry(A::ToggleSidebar, "Toggle sidebar", Chord::cmd(Char('b'))),
+    entry(A::FocusMode, "Toggle focus mode", Chord::cmd(Char('.'))),
     entry(A::Settings, "Settings", Chord::cmd(Char(','))),
     entry(A::Find, "Find", Chord::cmd(Char('f'))),
     entry(A::FindNext, "Find next", Chord::cmd(Char('g'))),
@@ -306,6 +309,7 @@ mod tests {
         assert_eq!(press(Key::Command(']'), true, true, false, false), Some(A::NextTab));
         assert_eq!(cmd(Key::Command('3')), Some(A::GoToTab(2)));
         assert_eq!(cmd(Key::Command('9')), Some(A::LastTab));
+        assert_eq!(cmd(Key::Command('.')), Some(A::FocusMode));
         assert_eq!(cmd(Key::Command('p')), Some(A::Projects));
         assert_eq!(cmd(Key::Command('P')), Some(A::Palette));
         assert_eq!(cmd(Key::Command('j')), Some(A::Drawer));
