@@ -165,6 +165,9 @@ pub struct KeyInput {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MouseInput {
     pub action: mouse::Action,
+    /// The button pressed, released or held through a motion; `None` for a motion with no
+    /// button down, which only any-motion tracking (1003) reports.
+    pub button: Option<mouse::Button>,
     pub x: f32,
     pub y: f32,
     pub mods: key::Mods,
@@ -580,10 +583,9 @@ fn report(
     let (cols, rows) = (u32::from(term.cols()?), u32::from(term.rows()?));
     let (cell_w, cell_h) = cell_px(scale);
     let mut event = mouse::Event::new()?;
-    let button = (input.action != mouse::Action::Motion).then_some(mouse::Button::Left);
     event
         .set_action(input.action)
-        .set_button(button)
+        .set_button(input.button)
         .set_mods(input.mods)
         .set_position(mouse::Position {
             x: input.x * scale,
@@ -602,7 +604,7 @@ fn report(
             padding_right: 0,
             padding_left: 0,
         })
-        .set_any_button_pressed(input.action == mouse::Action::Motion)
+        .set_any_button_pressed(input.action == mouse::Action::Motion && input.button.is_some())
         .encode_to_vec(&event, &mut out)?;
     Ok(out)
 }
@@ -1428,6 +1430,7 @@ mod tests {
         let mut encoder = mouse::Encoder::new().unwrap();
         let press = MouseInput {
             action: mouse::Action::Press,
+            button: Some(mouse::Button::Left),
             x: cell_w() * 2.5,
             y: cell_h() * 1.5,
             mods: key::Mods::empty(),
@@ -1502,6 +1505,47 @@ mod tests {
         assert_eq!(screen.block_text(BlockText::Output, None).as_deref(), Some("hi"));
         let batch = screen.changed().unwrap();
         assert!(batch.blocks.iter().any(|b| b.bottom - b.top == 2 && b.exit == Some(0)));
+    }
+
+    #[test]
+    fn mouse_reports_cover_x10_button_and_any_motion_modes() {
+        let mut screen = Screen::new(10, 4, 100).unwrap();
+        let mut encoder = mouse::Encoder::new().unwrap();
+        let at = |action, button| MouseInput {
+            action,
+            button,
+            x: cell_w() * 2.5,
+            y: cell_h() * 1.5,
+            mods: key::Mods::empty(),
+        };
+        let press = at(mouse::Action::Press, Some(mouse::Button::Left));
+        let drag = at(mouse::Action::Motion, Some(mouse::Button::Left));
+        let hover = at(mouse::Action::Motion, None);
+        screen.term.vt_write(b"\x1b[?1000h");
+        assert_eq!(
+            report(&mut encoder, &screen.term, &press, 2.0).unwrap(),
+            b"\x1b[M #\"",
+            "clicks only, in the X10 byte encoding"
+        );
+        assert_eq!(report(&mut encoder, &screen.term, &drag, 2.0).unwrap(), b"");
+        screen.term.vt_write(b"\x1b[?1006h\x1b[?1002h");
+        assert_eq!(
+            report(&mut encoder, &screen.term, &drag, 2.0).unwrap(),
+            b"\x1b[<32;3;2M",
+            "drags with a button down"
+        );
+        assert_eq!(report(&mut encoder, &screen.term, &hover, 2.0).unwrap(), b"");
+        screen.term.vt_write(b"\x1b[?1003h");
+        assert_eq!(
+            report(&mut encoder, &screen.term, &hover, 2.0).unwrap(),
+            b"\x1b[<35;3;2M",
+            "any motion, even with no button down"
+        );
+        let right = at(mouse::Action::Press, Some(mouse::Button::Right));
+        assert_eq!(
+            report(&mut encoder, &screen.term, &right, 2.0).unwrap(),
+            b"\x1b[<2;3;2M"
+        );
     }
 
     #[test]

@@ -31,7 +31,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use ghostty_vt::key::Mods as VMods;
-use ghostty_vt::mouse::Action as MouseAction;
+use ghostty_vt::mouse::{Action as MouseAction, Button as MouseButton};
 use rune::{
     Align, App, AppSpec, Cursor, Cx, Drag, El, Ime, ImePurpose, Key, KeyEvent, MaterialParams, OptionAsAlt, Phase,
     Side, SystemMaterial, Tx, Waker, WheelEvent, col, grid,
@@ -1001,6 +1001,12 @@ fn cell_at(tab: &Pane, x: f32, y: f32) -> Point {
     (col.min(tab.cols.saturating_sub(1)), row.min(last_row))
 }
 
+/// Whether a press goes to the app as a mouse report: only while the app asked for reports,
+/// and never with Shift held, which always selects locally.
+fn reports_to_app(shift: bool, tracking: bool) -> bool {
+    tracking && !shift
+}
+
 /// A press and drag on the grid, in the grid's own points: reported to the app when it asked
 /// for mouse reports and Shift is up, otherwise a selection by cells, words (double click) or
 /// lines (triple click).
@@ -1017,7 +1023,7 @@ fn on_drag(tab: &mut Pane, d: &Drag) {
         }
     }
     if d.phase == Phase::Down {
-        tab.reporting = !mods.shift && tab.term.as_ref().is_some_and(Handle::mouse_tracking);
+        tab.reporting = reports_to_app(mods.shift, tab.term.as_ref().is_some_and(Handle::mouse_tracking));
         tab.selection = (!tab.reporting).then(|| Selection::new(at, Unit::from_clicks(d.clicks)));
     }
     if tab.reporting {
@@ -1032,6 +1038,7 @@ fn on_drag(tab: &mut Pane, d: &Drag) {
         if let Some(term) = &tab.term {
             term.mouse(MouseInput {
                 action,
+                button: Some(MouseButton::Left),
                 x: d.x,
                 y: d.y,
                 mods: vmods,
@@ -1662,6 +1669,13 @@ mod tests {
             rt.state.tabs[0].selection, None,
             "a click without a drag clears the selection"
         );
+    }
+
+    #[test]
+    fn shift_keeps_a_press_for_local_selection_while_the_app_reports_the_mouse() {
+        assert!(reports_to_app(false, true));
+        assert!(!reports_to_app(true, true), "Shift bypasses mouse reports");
+        assert!(!reports_to_app(false, false));
     }
 
     #[test]
