@@ -216,8 +216,10 @@ impl DerefMut for Tab {
 /// The drawer's share of the tab's height.
 const DRAWER: f32 = 0.3;
 
+/// The user's home folder: `$HOME`, else the account's, read once.
 pub fn home() -> Option<PathBuf> {
-    std::env::var_os("HOME").map(PathBuf::from)
+    static HOME: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    HOME.get_or_init(|| std::env::home_dir().filter(|h| h.is_absolute())).clone()
 }
 
 /// `path` with the home folder written as `~`.
@@ -375,6 +377,16 @@ mod tests {
         tab.close_pane(drawer);
         tab.toggle_drawer(None);
         assert_eq!((tab.panes(), tab.layout.focus), (3, 3), "a closed drawer opens anew");
+    }
+
+    #[test]
+    fn the_home_folder_reads_as_a_tilde() {
+        let home = home().expect("a home folder");
+        assert_eq!(tilde(&home), "~");
+        assert_eq!(tilde(&home.join("Codes/terminal")), "~/Codes/terminal");
+        let sibling = PathBuf::from(format!("{}-other", home.display()));
+        assert_eq!(tilde(&sibling), sibling.display().to_string());
+        assert_eq!(tilde(Path::new("/tmp")), "/tmp");
     }
 
     #[test]

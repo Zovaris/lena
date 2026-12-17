@@ -179,8 +179,11 @@ fn chrome_scene(s: &mut State) {
         ssh: None,
         git,
     };
-    let repo = "/Users/me/Codes/terminal";
-    let tree = "/Users/me/Codes/terminal-fix";
+    // Under the real home folder, so the chrome shows it as `~` on every machine.
+    let home = tab::home().unwrap_or_else(|| PathBuf::from("/Users/me"));
+    let at = |rel: &str| home.join(rel).display().to_string();
+    let (repo, tree) = (at("Codes/terminal"), at("Codes/terminal-fix"));
+    let (repo, tree) = (repo.as_str(), tree.as_str());
     s.tabs = vec![
         fixed(
             sh(PROMPT),
@@ -202,11 +205,11 @@ fn chrome_scene(s: &mut State) {
             sh(IDLE),
             place(tree, Some("cargo"), git(tree, "fix/scroll", 0, 0, Some("fix"))),
         ),
-        fixed(sh(IDLE), place("/Users/me/Downloads", Some("docker"), None)),
+        fixed(sh(IDLE), place(&at("Downloads"), Some("docker"), None)),
         fixed(
             sh(IDLE),
             Place {
-                cwd: Some(PathBuf::from("/Users/me")),
+                cwd: Some(home.clone()),
                 program: Some("ssh".into()),
                 command: Some("ssh mini".into()),
                 ssh: Some("mini".into()),
