@@ -61,7 +61,7 @@
 ## Settings and modes
 
 - A settings modal (⌘, or the gear in the title bar) with sections for Layout, Theme, Font,
-  Terminal and Shortcuts; SSH hosts and Passwords are placeholders for now. Changes apply at
+  Terminal and Shortcuts (every action, read from the same table as the help overlay); SSH hosts and Passwords are placeholders for now. Changes apply at
   once and are written to the config file. Escape or a click outside closes it. Terminal holds
   the switch for the zsh shell integration, on by default.
 - Three layout presets:

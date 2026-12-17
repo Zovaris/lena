@@ -162,7 +162,7 @@ pub fn view(s: &State) -> Option<El> {
                 .w_full()
                 .gap(12.0)
                 .pr(6.0)
-                .children(groups.into_iter().map(|(c, rows)| group(c, rows)))
+                .children(groups.into_iter().map(|(c, rows)| group("help-group", c, rows)))
                 .children(empty),
         );
     let panel = rune::col()
@@ -194,9 +194,11 @@ pub fn view(s: &State) -> Option<El> {
     )
 }
 
-fn group(c: Category, rows: Vec<&'static Entry>) -> El {
+/// One category's rows, keyed `{prefix}-{category}`; the settings' Shortcuts section draws them
+/// too.
+pub(super) fn group(prefix: &str, c: Category, rows: Vec<&'static Entry>) -> El {
     rune::col()
-        .key(format!("help-group-{}", c.title().to_lowercase().replace(' ', "-")))
+        .key(format!("{prefix}-{}", c.title().to_lowercase().replace(' ', "-")))
         .w_full()
         .child(text(c.title()).font(ui(11.0, 600.0)).color(color(p().faint)).pb(4.0))
         .children(rows.into_iter().map(|e| {

@@ -4,7 +4,7 @@
 
 use rune::{El, Icon, el, icon, row, text};
 
-use super::{icons, keycap, mono, ui};
+use super::{icons, mono, ui};
 use crate::State;
 use crate::settings::{Layout, Tint};
 use crate::theme::{Font, Rgb, Theme, color, p};
@@ -73,27 +73,6 @@ impl Section {
         }
     }
 }
-
-/// The window's shortcuts as the Shortcuts section lists them.
-pub const SHORTCUTS: &[(&str, &str)] = &[
-    ("⌘T", "New tab"),
-    ("⌘W", "Close the pane, or the tab with its last one"),
-    ("⌘1 – ⌘9", "Go to a tab (⌘9 the last)"),
-    ("⌘⇧[  ⌘⇧]", "Previous and next tab"),
-    ("⌘B", "Toggle the sidebar"),
-    ("⌘⇧B", "Toggle the context panel"),
-    ("⌘.", "Focus mode: only the terminal"),
-    ("⌘D  ⌘⇧D", "Split right and down"),
-    ("⌘⌥ arrows", "Move focus between panes"),
-    ("⌘⌃ arrows", "Resize the pane"),
-    ("⌘⇧↩", "Zoom the pane"),
-    ("⌘⇧L  ⌘⇧O  ⌘⇧M", "Git, Docker and system panels"),
-    ("⌘F", "Find"),
-    ("⌘G  ⌘⇧G", "Next and previous match"),
-    ("⌘C  ⌘V", "Copy and paste"),
-    ("⌘+  ⌘−  ⌘0", "Bigger, smaller and default font size"),
-    ("⌘,", "Settings"),
-];
 
 /// Closes the modal; the terminal takes the keyboard again.
 pub fn close(s: &mut State, tx: &mut rune::Tx) {
@@ -541,19 +520,19 @@ fn terminal(s: &State) -> El {
         ))
 }
 
+/// Every action and its shortcut, from the same table the keys, the palette and the help
+/// overlay read, grouped as the help overlay groups them.
 fn shortcuts() -> El {
     rune::col()
         .key("shortcut-list")
         .w_full()
-        .children(SHORTCUTS.iter().map(|(keys, what)| {
-            row()
-                .w_full()
-                .h(25.0)
-                .center_y()
-                .border_sides([0.0, 0.0, 1.0, 0.0], color(p().line))
-                .child(text(*what).font(ui(12.0, 400.0)).color(color(p().fg)).grow(1.0))
-                .child(keycap(keys))
-        }))
+        .gap(12.0)
+        .children(
+            super::help::groups("")
+                .into_iter()
+                .map(|(c, rows)| super::help::group("shortcut-group", c, rows)),
+        )
+        .child(hint("⌘+, ⌘− and ⌘0 make the font bigger, smaller or the default size."))
 }
 
 fn soon(about: &str) -> El {
@@ -574,5 +553,18 @@ mod tests {
         let mut keys: Vec<&str> = Section::ALL.iter().map(|s| s.key()).collect();
         keys.dedup();
         assert_eq!(keys.len(), Section::ALL.len());
+    }
+
+    #[test]
+    fn the_shortcuts_section_lists_every_action() {
+        let mut s = crate::init();
+        s.modal = true;
+        s.section = Section::Shortcuts;
+        let mut rt = rune::Runtime::new(s, crate::view, (1200.0, 800.0), rune::Env::new(true, 1.0));
+        rt.frame(0.0);
+        for c in crate::actions::Category::ALL {
+            let key = format!("shortcut-group-{}", c.title().to_lowercase().replace(' ', "-"));
+            assert!(rt.presented(&key).is_some(), "{key}");
+        }
     }
 }
