@@ -41,8 +41,8 @@ pub struct PlainRow {
     pub spans: Vec<TextSpan>,
     /// Column ranges with a background other than the default.
     pub fills: Vec<(u16, u16, Rgb)>,
-    /// Wide or multi-codepoint cells drawn on their own: column, text, color.
-    pub pinned: Vec<(u16, String, Rgb)>,
+    /// Wide or multi-codepoint cells drawn on their own: column, width in columns, text, color.
+    pub pinned: Vec<(u16, u16, String, Rgb)>,
     /// Column ranges of OSC 8 hyperlinks and their URIs.
     pub links: Vec<(u16, u16, String)>,
 }
@@ -841,7 +841,7 @@ pub fn plain_row(y: u16, cells: &[Cell]) -> PlainRow {
     for (x, c) in cells.iter().enumerate() {
         starts.push(text.len());
         if c.wide || c.text.chars().count() > 1 {
-            pinned.push((x as u16, c.text.clone(), c.fg));
+            pinned.push((x as u16, if c.wide { 2 } else { 1 }, c.text.clone(), c.fg));
             text.push(' ');
         } else if c.text.is_empty() {
             text.push(' ');
@@ -941,7 +941,7 @@ mod tests {
         assert_eq!(row.text, "ab   ");
         assert_eq!(row.spans, vec![span(1, 2, red)]);
         assert_eq!(row.fills, vec![(2, 3, red)]);
-        assert_eq!(row.pinned, vec![(3, "字".into(), FG)]);
+        assert_eq!(row.pinned, vec![(3, 2, "字".into(), FG)]);
     }
 
     #[test]

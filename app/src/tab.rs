@@ -13,7 +13,7 @@ use rune::{GridRow, TextStyle, Waker};
 use crate::find::{self, FindBar};
 use crate::links::{self, Link};
 use crate::probe::Place;
-use crate::selection::{HIGHLIGHT, Selection};
+use crate::selection::{self, HIGHLIGHT, Selection};
 use crate::settings::DEFAULT_SCROLLBACK;
 use crate::theme::{CELL_H, FG, FONT_SIZE, MONO_FAMILIES, Rgb, color};
 use crate::vt::{self, Found, Handle, PlainRow, Scroll, Viewport};
@@ -299,12 +299,17 @@ impl Shaped {
     }
 }
 
-/// Each column's character, the first of a pinned cell's text in its column.
+/// Each column's character: the first of a pinned cell's text in its column, and
+/// [`selection::SPACER`] in the columns after it that a wide cell covers.
 fn chars(p: &PlainRow) -> Vec<char> {
     let mut line: Vec<char> = p.text.chars().collect();
-    for (x, text, _) in &p.pinned {
-        if let (Some(slot), Some(c)) = (line.get_mut(usize::from(*x)), text.chars().next()) {
+    for (x, width, text, _) in &p.pinned {
+        let x = usize::from(*x);
+        if let (Some(slot), Some(c)) = (line.get_mut(x), text.chars().next()) {
             *slot = c;
+        }
+        for slot in line.iter_mut().skip(x + 1).take(usize::from(*width).saturating_sub(1)) {
+            *slot = selection::SPACER;
         }
     }
     line
@@ -342,8 +347,8 @@ fn grid_row(p: &PlainRow, lit: &[(u16, u16, Rgb)], underline: Option<(u16, u16)>
     for &(a, b, c) in lit {
         row = row.fill(a, b, color(c));
     }
-    for (x, text, c) in &p.pinned {
-        row = row.cell(*x, 2, text.clone(), style(), color(*c));
+    for (x, width, text, c) in &p.pinned {
+        row = row.cell(*x, *width, text.clone(), style(), color(*c));
     }
     row
 }

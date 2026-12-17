@@ -5,6 +5,10 @@ use crate::theme::Rgb;
 /// Background drawn under selected cells.
 pub const HIGHLIGHT: Rgb = [0x3e, 0x51, 0x62];
 
+/// Stands in `lines` for the columns a wide character covers after its first: copied as
+/// nothing, so a wide character copies without a space after it.
+pub const SPACER: char = '\0';
+
 /// A cell position: column, row.
 pub type Point = (u16, u16);
 
@@ -91,7 +95,10 @@ impl Selection {
             let Some((start, end)) = self.columns(lines, y, line.len() as u16) else {
                 continue;
             };
-            let row: String = line[usize::from(start)..usize::from(end)].iter().collect();
+            let row: String = line[usize::from(start)..usize::from(end)]
+                .iter()
+                .filter(|&&c| c != SPACER)
+                .collect();
             if y > y0 {
                 out.push('\n');
             }
@@ -111,7 +118,7 @@ fn word(line: &[char], x: u16) -> (u16, u16) {
     let class = |c: char| {
         if c.is_whitespace() {
             0
-        } else if c.is_alphanumeric() || "_-./~:@+%#=".contains(c) {
+        } else if c == SPACER || c.is_alphanumeric() || "_-./~:@+%#=".contains(c) {
             1
         } else {
             2
@@ -179,6 +186,18 @@ mod tests {
             unit: Unit::Word,
         };
         assert_eq!(s.text(&l), "two three");
+    }
+
+    #[test]
+    fn wide_characters_copy_without_a_space_after_them() {
+        let l = vec![vec!['字', SPACER, 'a', '日', SPACER, '本', SPACER, ' ']];
+        let all = Selection {
+            anchor: (0, 0),
+            head: (7, 0),
+            unit: Unit::Cell,
+        };
+        assert_eq!(all.text(&l), "字a日本");
+        assert_eq!(Selection::new((3, 0), Unit::Word).text(&l), "字a日本");
     }
 
     #[test]
