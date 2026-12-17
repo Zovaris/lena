@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use rune::text::Span;
 use rune::{GridRow, TextStyle, Waker};
 
+use crate::activity::{Activity, Notice, Tracker};
 use crate::find::{self, FindBar};
 use crate::links::{self, Link};
 use crate::probe::Place;
@@ -56,6 +57,8 @@ pub struct Tab {
     pub found: Option<Found>,
     /// Wheel travel in points not yet turned into whole rows.
     wheel: f32,
+    /// What the tab is doing, for the tab bar and notifications.
+    tracker: Tracker,
 }
 
 impl Tab {
@@ -82,6 +85,7 @@ impl Tab {
             find: None,
             found: None,
             wheel: 0.0,
+            tracker: Tracker::default(),
         }
     }
 
@@ -109,6 +113,7 @@ impl Tab {
             }
             self.viewport = batch.viewport;
             self.found = batch.found;
+            self.tracker.queue(batch.signals);
             let rows = usize::from(batch.rows);
             self.rows.resize_with(rows, || Rc::new(empty_row()));
             self.plain.resize_with(rows, PlainRow::default);
@@ -212,6 +217,37 @@ impl Tab {
             self.requested.set(size);
             self.scale.set(scale);
         }
+    }
+
+    /// What the tab is doing: a running command, an agent and its task, a bell waiting for you.
+    pub fn activity(&self) -> &Activity {
+        self.tracker.activity()
+    }
+
+    /// Brings [`Self::activity`] up to date with the output and the probe's latest place;
+    /// `active` is whether the tab is the one on screen, which clears what it flagged. Returns
+    /// the notifications the tab asks for.
+    pub fn track(&mut self, active: bool, now: std::time::Instant) -> Vec<Notice> {
+        self.tracker.update(&self.place, active, now)
+    }
+
+    /// The last `n` rows of the screen with text on them, oldest first and without trailing
+    /// blanks, for a live preview of the tab.
+    #[allow(dead_code, reason = "read by the tab bar's hover preview")]
+    pub fn preview_lines(&self, n: usize) -> Vec<String> {
+        let mut out: Vec<String> = self
+            .lines
+            .iter()
+            .rev()
+            .map(|l| {
+                let s: String = l.iter().filter(|c| **c != selection::SPACER).collect();
+                s.trim_end().to_string()
+            })
+            .filter(|l| !l.is_empty())
+            .take(n)
+            .collect();
+        out.reverse();
+        out
     }
 
     pub fn exited(&self) -> bool {
@@ -365,6 +401,18 @@ mod tests {
     }
 
     #[test]
+    fn previews_keep_the_last_rows_with_text() {
+        let mut tab = tab(Place::default());
+        tab.lines = ["$ cargo build", "", "  Compiling app   ", "", ""]
+            .iter()
+            .map(|l| l.chars().collect())
+            .collect();
+        tab.lines[3] = vec!['日', selection::SPACER, '本'];
+        assert_eq!(tab.preview_lines(2), vec!["  Compiling app", "日本"]);
+        assert_eq!(tab.preview_lines(9).len(), 3);
+    }
+
+    #[test]
     fn a_row_that_scrolls_keeps_its_built_row() {
         let mut shaped = Shaped::default();
         let row = |y, text: &str| PlainRow {
@@ -408,7 +456,7 @@ mod tests {
                 cwd,
                 program,
                 ssh,
-                git: None
+                ..Place::default()
             })
             .title(),
             "ssh web-1"

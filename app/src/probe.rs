@@ -19,6 +19,8 @@ pub struct Place {
     pub cwd: Option<PathBuf>,
     /// The foreground program when it isn't the shell itself.
     pub program: Option<String>,
+    /// The foreground program's whole command line, when it isn't the shell itself.
+    pub command: Option<String>,
     /// The host the foreground `ssh` connects to.
     pub ssh: Option<String>,
     pub git: Option<Git>,
@@ -167,6 +169,7 @@ fn places(shells: &[u32]) -> BTreeMap<u32, Place> {
                 git: cwd.as_deref().and_then(|c| gits.get(c).cloned().flatten()),
                 cwd,
                 program: command.and_then(|c| program(c)),
+                command: command.cloned(),
                 ssh: command.and_then(|c| ssh_host(c)),
             };
             (*pid, place)

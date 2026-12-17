@@ -4,6 +4,7 @@
 //! --snap out.png --scene basics --realtime --settle` renders a scene headless; see `cargo xtask
 //! snapshot`. `cargo run --release -- --bench` measures frame cost; see `bench`.
 
+mod activity;
 mod bench;
 mod chrome;
 mod find;
@@ -100,6 +101,7 @@ fn chrome_scene(s: &mut State) {
     let place = |cwd: &str, program: Option<&str>, git: Option<(&str, bool)>| Place {
         cwd: Some(PathBuf::from(cwd)),
         program: program.map(Into::into),
+        command: program.map(Into::into),
         ssh: None,
         git: git.map(|(branch, dirty)| Git {
             branch: branch.into(),
@@ -136,6 +138,7 @@ fn ssh_scene(s: &mut State) {
     s.tabs[1].place = Place {
         cwd: Some(PathBuf::from("/Users/me")),
         program: Some("ssh".into()),
+        command: Some("ssh 10.0.4.12".into()),
         ssh: Some("10.0.4.12".into()),
         git: None,
     };
@@ -330,10 +333,23 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
         s.system = report.system;
         changed = true;
     }
+    changed |= track(s);
     let title = s.tabs[s.active].title();
     if title != s.title {
         tx.set_title(title.clone());
         s.title = title;
+    }
+    changed
+}
+
+/// Updates each tab's activity; true when any changed.
+fn track(s: &mut State) -> bool {
+    let now = std::time::Instant::now();
+    let mut changed = false;
+    for (i, tab) in s.tabs.iter_mut().enumerate() {
+        let before = tab.activity().clone();
+        tab.track(i == s.active, now);
+        changed |= *tab.activity() != before;
     }
     changed
 }

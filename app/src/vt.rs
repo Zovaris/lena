@@ -20,6 +20,7 @@ use ghostty_vt::{RenderState, Terminal, TerminalOptions};
 use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
 use rune::Waker;
 
+use crate::activity::{OscScanner, Signal};
 use crate::theme::{ANSI, BG, CELL_H, CELL_W, CURSOR, FG, Rgb};
 
 /// Pixels per point assumed for the PTY's pixel size until the UI reports the display's.
@@ -70,6 +71,8 @@ pub struct Batch {
     pub viewport: Viewport,
     /// The search results, while a search is open.
     pub found: Option<Found>,
+    /// What the output said about the tab's activity since the last batch.
+    pub signals: Vec<Signal>,
 }
 
 /// The visible rows' place in the scrollback, in rows: `offset` from the top of `total`, `len`
@@ -366,14 +369,20 @@ fn run(
     let mut scale = DEFAULT_SCALE;
     let mut dirty = true;
     let mut eof = false;
+    let mut osc = OscScanner::default();
+    let mut signals = Vec::new();
     while !eof {
         match bytes.recv_timeout(PARSE_BUDGET) {
             Ok(b) => {
+                osc.feed(&b, &mut signals);
                 screen.term.vt_write(&b);
                 let start = Instant::now();
                 while start.elapsed() < PARSE_BUDGET {
                     match bytes.try_recv() {
-                        Ok(b) => screen.term.vt_write(&b),
+                        Ok(b) => {
+                            osc.feed(&b, &mut signals);
+                            screen.term.vt_write(&b);
+                        }
                         Err(_) => break,
                     }
                 }
@@ -389,10 +398,16 @@ fn run(
             Err(RecvTimeoutError::Timeout) => {}
         }
         for event in screen.term.events() {
-            if let ghostty_vt::terminal::Event::PtyWrite(reply) = event {
-                writer.write_all(&reply)?;
+            use ghostty_vt::terminal::Event;
+            match event {
+                Event::PtyWrite(reply) => writer.write_all(&reply)?,
+                Event::Bell => signals.push(Signal::Bell),
+                Event::TitleChanged(title) => signals.push(Signal::Title(title)),
+                Event::DesktopNotification { title, body } => signals.push(Signal::Notify { title, body }),
+                _ => {}
             }
         }
+        dirty |= !signals.is_empty();
         loop {
             let msg = match control.try_recv() {
                 Ok(msg) => msg,
@@ -434,7 +449,8 @@ fn run(
         writer.flush()?;
         dirty |= screen.search_step()?;
         if (dirty || eof) && shared.ready.swap(false, Ordering::AcqRel) {
-            let batch = screen.changed()?;
+            let mut batch = screen.changed()?;
+            batch.signals = std::mem::take(&mut signals);
             if shared.batches.send(batch).is_err() {
                 return Ok(());
             }
@@ -752,6 +768,7 @@ impl Screen {
             cursor,
             viewport,
             found,
+            signals: Vec::new(),
         })
     }
 }
