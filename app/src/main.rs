@@ -20,6 +20,7 @@ mod probe;
 mod quick;
 mod selection;
 mod settings;
+mod shell;
 mod tab;
 mod theme;
 mod vt;
@@ -537,6 +538,13 @@ impl State {
                 if pane.quick.take().is_none() {
                     copymode::close(pane);
                     quick::open(pane);
+                }
+            }
+            Action::PrevPrompt | Action::NextPrompt => {
+                let pane = tab.focused_mut();
+                if let Some(term) = pane.term.as_ref().filter(|t| t.scrollable()) {
+                    let n = if action == Action::PrevPrompt { -1 } else { 1 };
+                    term.scroll(vt::Scroll::Prompts(n));
                 }
             }
             Action::Clear => {

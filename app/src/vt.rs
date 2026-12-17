@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use ghostty_vt::key::{self, Encoder};
 use ghostty_vt::mouse;
 use ghostty_vt::render::{CellIterator, Dirty, RowIterator};
-use ghostty_vt::screen::{CellWide, Screen as Buffer};
+use ghostty_vt::screen::{CellWide, RowSemanticPrompt, Screen as Buffer};
 use ghostty_vt::search::{Search, Status};
 use ghostty_vt::selection::Selection;
 use ghostty_vt::style::{Palette, RgbColor, StyleColor, Underline};
@@ -121,6 +121,9 @@ pub enum Scroll {
     Lines(isize),
     /// Screens up (negative) or down, keeping one row of the last screen.
     Pages(isize),
+    /// To the previous prompt (negative) or the next one, the prompt at the top; past the last
+    /// prompt, to the bottom. Needs a shell that marks its prompts with OSC 133.
+    Prompts(isize),
 }
 
 /// A request to the search.
@@ -285,7 +288,11 @@ pub fn spawn(
             cmd.args(args);
             cmd
         }
-        None => CommandBuilder::new_default_prog(),
+        None => {
+            let mut cmd = CommandBuilder::new_default_prog();
+            crate::shell::integrate(&mut cmd);
+            cmd
+        }
     };
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
@@ -635,8 +642,32 @@ impl Screen {
         self.term.scroll_viewport(match scroll {
             Scroll::Lines(n) => ScrollViewport::Delta(n),
             Scroll::Pages(n) => ScrollViewport::Delta(n * page),
+            Scroll::Prompts(n) => match self.prompt(n)? {
+                Some(row) => ScrollViewport::Row(row as usize),
+                None if n > 0 => ScrollViewport::Bottom,
+                None => return Ok(()),
+            },
         });
         Ok(())
+    }
+
+    /// The screen row of the `n`th prompt above (negative) or below the top of the viewport.
+    fn prompt(&self, n: isize) -> ghostty_vt::error::Result<Option<u32>> {
+        let Some(top) = self.top()? else { return Ok(None) };
+        let total = self.term.total_rows()? as u32;
+        let marked = |y: u32| -> bool {
+            self.term
+                .grid_ref(Point::Screen(PointCoordinate { x: 0, y }))
+                .and_then(|r| r.row()?.semantic_prompt())
+                .is_ok_and(|p| p == RowSemanticPrompt::Prompt)
+        };
+        let starts = |y: &u32| marked(*y) && (*y == 0 || !marked(*y - 1));
+        let found = if n < 0 {
+            (0..top).rev().filter(starts).nth(n.unsigned_abs() - 1)
+        } else {
+            (top + 1..total).filter(starts).nth(n.unsigned_abs().saturating_sub(1))
+        };
+        Ok(found)
     }
 
     fn find(&mut self, find: Find) -> ghostty_vt::error::Result<()> {
@@ -1235,6 +1266,49 @@ mod tests {
         assert_eq!(
             report(&mut encoder, &screen.term, &release, 2.0).unwrap(),
             b"\x1b[<0;3;2m"
+        );
+    }
+
+    #[test]
+    fn prompt_jumps_follow_the_shell_marks() {
+        let mut screen = Screen::new(20, 4, 1000).unwrap();
+        for cmd in 0..3 {
+            screen
+                .term
+                .vt_write(format!("\x1b]133;A\x07$ \x1b]133;B\x07cmd{cmd}\r\n\x1b]133;C\x07").as_bytes());
+            for i in 0..6 {
+                screen.term.vt_write(format!("out {cmd}.{i}\r\n").as_bytes());
+            }
+            screen.term.vt_write(b"\x1b]133;D;0\x07");
+        }
+        screen.term.vt_write(b"\x1b]133;A\x07$ ");
+        let top_text = |screen: &mut Screen| {
+            let batch = screen.changed().unwrap();
+            batch
+                .changed
+                .iter()
+                .find(|r| r.y == 0)
+                .map(|r| r.text.trim_end().to_string())
+        };
+        screen.changed().unwrap();
+        screen.scroll(Scroll::Prompts(-1)).unwrap();
+        assert_eq!(top_text(&mut screen).as_deref(), Some("$ cmd2"));
+        screen.scroll(Scroll::Prompts(-1)).unwrap();
+        assert_eq!(top_text(&mut screen).as_deref(), Some("$ cmd1"));
+        screen.scroll(Scroll::Prompts(-1)).unwrap();
+        screen.scroll(Scroll::Prompts(-1)).unwrap();
+        assert_eq!(
+            top_text(&mut screen).as_deref(),
+            Some("$ cmd0"),
+            "the first prompt stays"
+        );
+        screen.scroll(Scroll::Prompts(1)).unwrap();
+        assert_eq!(top_text(&mut screen).as_deref(), Some("$ cmd1"));
+        screen.scroll(Scroll::Prompts(1)).unwrap();
+        screen.scroll(Scroll::Prompts(1)).unwrap();
+        assert!(
+            screen.term.is_viewport_active().unwrap(),
+            "past the last prompt is the bottom"
         );
     }
 

@@ -34,6 +34,8 @@ pub enum Action {
     Drawer,
     CopyMode,
     QuickSelect,
+    PrevPrompt,
+    NextPrompt,
     /// Clears the screen and the scrollback, and asks the shell to draw its prompt again.
     Clear,
     /// Sends these bytes to the program, as the line-editing shortcuts do.
@@ -217,6 +219,8 @@ pub const ACTIONS: &[Entry] = &[
     entry(A::Paste, "Paste", Chord::cmd(Char('v'))),
     entry(A::CopyMode, "Copy mode", Chord::cmd(Char('c')).shift()),
     entry(A::QuickSelect, "Quick select", Chord::cmd(Char(' ')).shift()),
+    entry(A::PrevPrompt, "Scroll to previous prompt", Chord::cmd(Up)),
+    entry(A::NextPrompt, "Scroll to next prompt", Chord::cmd(Down)),
     entry(A::Clear, "Clear screen and scrollback", Chord::cmd(Char('k'))),
     entry(A::Send("\x01"), "Go to start of line", Chord::cmd(Left)),
     entry(A::Send("\x05"), "Go to end of line", Chord::cmd(Right)),
@@ -308,6 +312,8 @@ mod tests {
         assert_eq!(cmd(Key::Command('k')), Some(A::Clear));
         assert_eq!(cmd(Key::Command('C')), Some(A::CopyMode));
         assert_eq!(cmd(Key::Command('c')), Some(A::Copy));
+        assert_eq!(cmd(Key::Up), Some(A::PrevPrompt));
+        assert_eq!(cmd(Key::Down), Some(A::NextPrompt));
     }
 
     #[test]

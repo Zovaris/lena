@@ -1,0 +1,81 @@
+//! Shell integration shipped with the app. When the login shell is zsh, the terminal writes
+//! `shell/zsh/.zshenv` and `shell/terminal.zsh` to its cache folder and starts zsh with
+//! `ZDOTDIR` pointing there: that `.zshenv` puts the user's `ZDOTDIR` back (zsh then reads their
+//! own startup files as usual), loads their `.zshenv`, and sources `terminal.zsh`, which marks
+//! prompts and commands with OSC 133 and reports the folder with OSC 7. `TERMINAL_SHELL_INTEGRATION`
+//! names the script, so a shell started another way can source it from `~/.zshrc`.
+
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+use portable_pty::CommandBuilder;
+
+const ZSHENV: &str = include_str!("../shell/zsh/.zshenv");
+const SCRIPT: &str = include_str!("../shell/terminal.zsh");
+
+/// Writes the scripts under `dir`; the folder to use as `ZDOTDIR` and the script's path.
+pub fn install(dir: &Path) -> std::io::Result<(PathBuf, PathBuf)> {
+    let zdotdir = dir.join("zsh");
+    std::fs::create_dir_all(&zdotdir)?;
+    std::fs::write(zdotdir.join(".zshenv"), ZSHENV)?;
+    let script = dir.join("terminal.zsh");
+    std::fs::write(&script, SCRIPT)?;
+    Ok((zdotdir, script))
+}
+
+/// The scripts in the cache folder, written once per run; `None` when they cannot be.
+fn installed() -> Option<&'static (PathBuf, PathBuf)> {
+    static DIRS: OnceLock<Option<(PathBuf, PathBuf)>> = OnceLock::new();
+    DIRS.get_or_init(|| {
+        let dir = crate::tab::home()?.join("Library/Caches/terminal/shell");
+        install(&dir)
+            .map_err(|e| eprintln!("terminal: cannot write the shell integration: {e}"))
+            .ok()
+    })
+    .as_ref()
+}
+
+/// Points a login zsh at the integration; other shells start untouched.
+pub fn integrate(cmd: &mut CommandBuilder) {
+    let zsh = std::env::var("SHELL").is_ok_and(|s| s.rsplit('/').next() == Some("zsh"));
+    let Some((zdotdir, script)) = installed().filter(|_| zsh) else {
+        return;
+    };
+    if let Some(user) = std::env::var_os("ZDOTDIR") {
+        cmd.env("TERMINAL_ZDOTDIR", user);
+    }
+    cmd.env("ZDOTDIR", zdotdir);
+    cmd.env("TERMINAL_SHELL_INTEGRATION", script);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zsh_loads_the_user_zshenv_then_the_integration() {
+        if !Path::new("/bin/zsh").exists() {
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("terminal-shell-{}", std::process::id()));
+        let home = root.join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(home.join(".zshenv"), "export FROM_ZSHENV=yes\n").unwrap();
+        let (zdotdir, script) = install(&root.join("shell")).unwrap();
+        let out = std::process::Command::new("/bin/zsh")
+            .args([
+                "-i",
+                "-c",
+                r#"print -r -- "$FROM_ZSHENV ${ZDOTDIR-unset} $precmd_functions""#,
+            ])
+            .env("HOME", &home)
+            .env("ZDOTDIR", &zdotdir)
+            .env_remove("TERMINAL_ZDOTDIR")
+            .env("TERMINAL_SHELL_INTEGRATION", &script)
+            .output()
+            .unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        let out = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(out.lines().last(), Some("yes unset _terminal_precmd"), "{out}");
+    }
+}
