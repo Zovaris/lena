@@ -192,10 +192,12 @@ fn grid_row(p: &PlainRow, selected: Option<(u16, u16)>) -> GridRow {
     let spans = p
         .spans
         .iter()
-        .map(|&(a, b, c, bold)| {
-            let mut s = Span::new(a, b);
-            s.color = Some(color(c));
-            if bold { s.bold() } else { s }
+        .map(|t| {
+            let mut s = Span::new(t.start, t.end);
+            s.color = Some(color(t.fg));
+            s.italic = t.italic;
+            s.underline = t.underline.map(color);
+            if t.bold { s.bold() } else { s }
         })
         .collect();
     let mut row = GridRow::new(p.text.clone(), spans, style()).byte_order(true);
