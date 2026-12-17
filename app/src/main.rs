@@ -25,8 +25,8 @@ use std::time::Duration;
 use ghostty_vt::key::Mods as VMods;
 use ghostty_vt::mouse::Action;
 use rune::{
-    Align, App, AppSpec, Cursor, Cx, Drag, El, Ime, ImePurpose, Key, KeyEvent, OptionAsAlt, Phase, Side, Tx, Waker,
-    WheelEvent, col, grid,
+    Align, App, AppSpec, Cursor, Cx, Drag, El, Ime, ImePurpose, Key, KeyEvent, MaterialParams, OptionAsAlt, Phase,
+    Side, SystemMaterial, Tx, Waker, WheelEvent, col, grid,
 };
 
 use activity::{Activity, Agent};
@@ -36,8 +36,11 @@ use probe::{Battery, Git, Place, Probe, System};
 use selection::{Point, Selection, Unit};
 use settings::Settings;
 use tab::{Tab, style};
-use theme::{Rgb, cell_h, cell_w, color, p};
+use theme::{Rgb, backdrop, cell_h, cell_w, color, p};
 use vt::{Handle, MouseInput};
+
+/// Blur radius behind a translucent window, in points.
+const BLUR: f32 = 30.0;
 
 /// Window size in points.
 const SIZE: (f32, f32) = (960.0, 600.0);
@@ -88,6 +91,10 @@ const SCENES: &[Scene] = &[
     ("settings", |s| {
         chrome_scene(s);
         s.modal = true;
+    }),
+    ("translucent", |s| {
+        chrome_scene(s);
+        s.settings.opacity = 0.93;
     }),
     ("light", |s| {
         chrome_scene(s);
@@ -797,7 +804,12 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let surface = s.surface();
     let focus = tab.layout.focus;
     let dim = rects.len() > 1;
-    let mut body = rune::el().key("body").w_full().grow(1.0).clip_rounded(0.0);
+    let mut body = rune::el()
+        .key("body")
+        .w_full()
+        .grow(1.0)
+        .clip_rounded(0.0)
+        .fill(backdrop(surface));
     let mut bars = Vec::new();
     for &(id, rect) in &rects {
         let Some(pane) = tab.pane(id) else { continue };
@@ -811,16 +823,31 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let rect = rects.iter().find(|(id, _)| *id == focus).map_or(area, |(_, r)| *r);
     let origin = grid_origin(s.sidebar, rect);
     let w = f32::from(pane.cols) * cell_w();
+    // Each part of the window fills its own background, so a translucent window shows the
+    // desktop through all of them evenly; the text over them stays opaque.
     col()
         .key("root")
         .w_full()
         .h_full()
-        .fill(color(surface))
+        .children(vibrancy())
         .child(chrome::view(s, cx, body))
         .child(caret(pane, origin, surface))
         .children(find::view(pane, origin, w))
         .children(bars)
         .children(chrome::settings::view(s))
+}
+
+/// A blur of the desktop behind the window while it is translucent, as WezTerm's
+/// `macos_window_background_blur`.
+fn vibrancy() -> Option<El> {
+    (theme::opacity() < 1.0).then(|| {
+        rune::el()
+            .key("vibrancy")
+            .absolute(0.0, 0.0)
+            .w_full()
+            .h_full()
+            .system_material_with(SystemMaterial::Backdrop, MaterialParams::new().blur(BLUR))
+    })
 }
 
 /// Where the grid of a pane laid out at `rect` in the body sits in the window.
@@ -962,6 +989,7 @@ fn main() {
     };
     App::new(spec)
         .titlebar(chrome::titlebar())
+        .transparent(true)
         .on_ime(on_ime)
         .settle_ready(Duration::from_secs(5), |s: &State| {
             s.tabs[s.active]

@@ -6,7 +6,7 @@ use rune::{Cx, El, el, icon, row, text};
 
 use super::{AFTER_LIGHTS, TOP, activity_mark, icons, kind_icon, label, preview, titlebar, ui};
 use crate::State;
-use crate::theme::{color, p};
+use crate::theme::{backdrop, color, p};
 
 const TAB_H: f32 = 28.0;
 const TAB_MAX: f32 = 200.0;
@@ -56,7 +56,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             tab_el = tab_el.help(lines);
         }
         tab_el = if active {
-            tab_el.fill(color(surface))
+            tab_el.fill(backdrop(surface))
         } else {
             tab_el.hover(color(p().hover))
         };
@@ -78,7 +78,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .key("tabbar")
         .w_full()
         .h(TOP)
-        .fill(color(p().bar))
+        .fill(backdrop(p().bar))
         .border_sides([0.0, 0.0, 1.0, 0.0], color(p().line))
         .window_drag()
         .center_y()

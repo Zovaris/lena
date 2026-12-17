@@ -50,6 +50,10 @@ const SCENES: &[Scene] = &[
     },
     Scene { name: "light", at: 2.5 },
     Scene {
+        name: "translucent",
+        at: 2.5,
+    },
+    Scene {
         name: "scrollback",
         at: 3.5,
     },

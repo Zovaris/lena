@@ -9,7 +9,7 @@ use super::{BOTTOM, Tool, icons, mono, on_open_tool};
 use crate::State;
 use crate::probe::Battery;
 use crate::tab::tilde;
-use crate::theme::{Rgb, color, p};
+use crate::theme::{Rgb, backdrop, color, p};
 
 /// Below this a discharging battery shows in the warning color.
 const LOW_BATTERY: u8 = 20;
@@ -67,7 +67,7 @@ pub fn view(s: &State) -> El {
         .key("statusbar")
         .w_full()
         .h(BOTTOM)
-        .fill(color(p().bar))
+        .fill(backdrop(p().bar))
         .border_sides([1.0, 0.0, 0.0, 0.0], color(p().line))
         .center_y()
         .px(8.0)

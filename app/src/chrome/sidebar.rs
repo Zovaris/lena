@@ -10,7 +10,7 @@ use rune::{El, el, icon, row, text};
 use super::{SIDEBAR_W, TOP, activity_mark, icons, keycap, kind_icon, label, mono, preview, ui};
 use crate::State;
 use crate::tab::{Tab, home};
-use crate::theme::{color, p};
+use crate::theme::{backdrop, color, p};
 
 const ROW_H: f32 = 28.0;
 
@@ -108,7 +108,7 @@ pub fn view(s: &State) -> El {
         .key("sidebar")
         .w(SIDEBAR_W)
         .h_full()
-        .fill(color(p().bar))
+        .fill(backdrop(p().bar))
         .border_sides([0.0, 1.0, 0.0, 0.0], color(p().line))
         .child(strip)
         .children(groups)
@@ -219,7 +219,7 @@ fn tab_row(s: &State, i: usize) -> El {
         tab_row = tab_row.help(lines);
     }
     tab_row = if active {
-        tab_row.fill(color(s.surface()))
+        tab_row.fill(backdrop(s.surface()))
     } else {
         tab_row.hover(color(p().hover))
     };

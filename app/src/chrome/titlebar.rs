@@ -6,7 +6,7 @@ use rune::{El, el, row, text};
 use super::{TOP, icon_button, icons, on_open_settings, ui};
 use crate::State;
 use crate::tab::{Tab, tilde};
-use crate::theme::{color, p};
+use crate::theme::{backdrop, color, p};
 
 pub fn view(s: &State) -> El {
     let tab = &s.tabs[s.active];
@@ -23,7 +23,7 @@ pub fn view(s: &State) -> El {
         .key("titlebar")
         .w_full()
         .h(TOP)
-        .fill(color(p().bar))
+        .fill(backdrop(p().bar))
         .border_sides([0.0, 0.0, 1.0, 0.0], color(p().line))
         .window_drag()
         .center_y()
