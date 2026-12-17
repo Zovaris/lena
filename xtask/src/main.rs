@@ -29,6 +29,7 @@ const SCENES: &[Scene] = &[
         name: "selection",
         at: 2.5,
     },
+    Scene { name: "links", at: 2.5 },
     Scene {
         name: "attributes",
         at: 2.5,
