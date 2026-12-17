@@ -1,0 +1,44 @@
+# Design
+
+## Product
+
+- Terminal first. The grid is the product; the chrome around it only says where you are and what
+  needs you, and gets out of the way.
+- Opinionated, with few settings. Good defaults beat options; a setting has to earn its place.
+
+## Layout (A2)
+
+- **Sidebar** on the left, open by default, toggled with ⌘B or the panel button in the title bar.
+  It lists the tabs vertically, grouped by project: the git work tree (header: repository name,
+  branch, and the worktree name when the folder is a linked worktree), the SSH host for SSH tabs,
+  otherwise the folder. Each tab is one line: an icon for what runs (shell, editor, agent,
+  Docker, or a server for SSH), its title, and only when needed the split count, a spinner while a
+  command runs, and the attention dots. A "New tab ⌘T" row closes the list.
+- The macOS window buttons sit in the sidebar's top strip. Nothing overlaps them in any state.
+- **Title bar** over the terminal: the program in front and its folder (or host), then buttons
+  for the sidebar, search and settings.
+- **Sidebar closed**: the tabs move up into the top row beside the window buttons, as horizontal
+  tabs. Tabs never disappear.
+- **Status bar** across the full width: folder, git branch with change counts and worktree,
+  running containers on the left; CPU, memory, battery and clock on the right. Each part opens a
+  panel for its tool (git, Docker, system).
+
+## Visual language
+
+- Chrome icons are flat Lucide SVGs, never ASCII or emoji. The Nerd Font is only for what runs
+  inside the terminal.
+- Graphite palette. Color is reserved for attention and for host identity:
+  - cyan dot: output you have not seen,
+  - amber dot: an agent waiting for you (and warnings such as a low battery),
+  - SSH red: a remote host, on its icon, group and status bar.
+  Everything else stays in greys.
+- UI text uses the system font; terminal content stays JetBrains Mono. Numbers in the status bar
+  use the mono font so they do not jump.
+
+## Settings and modes
+
+- A settings modal with three presets:
+  - **Minimal**: tabs on top only.
+  - **Balanced** (default): the A2 layout, sidebar and status bar.
+  - **Full**: Balanced plus a context panel on the right.
+- **Focus mode** hides all chrome but a thin title line and leaves only the terminal.
