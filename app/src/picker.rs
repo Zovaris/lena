@@ -384,4 +384,13 @@ mod tests {
         let find = p.matches().into_iter().find(|i| i.title == "Find").unwrap().clone();
         assert_eq!(find.detail, "⌘F");
     }
+
+    #[test]
+    fn the_palette_lists_actions_without_a_shortcut() {
+        let mut p = Picker::palette();
+        p.type_text("check for updates");
+        let item = p.matches()[0].clone();
+        assert_eq!(item.pick, Pick::Run(Action::CheckUpdates));
+        assert_eq!(item.detail, "", "no keycap for an action without a shortcut");
+    }
 }

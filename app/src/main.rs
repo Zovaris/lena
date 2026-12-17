@@ -626,6 +626,7 @@ impl State {
             }
             Action::Settings => self.modal = true,
             Action::Help => chrome::help::toggle(self),
+            Action::CheckUpdates => chrome::help::check_updates(self),
             Action::Find => find::open(tab.focused_mut()),
             Action::FindNext => find::step(tab.focused(), false),
             Action::FindPrev => find::step(tab.focused(), true),

@@ -25,6 +25,8 @@ pub enum Action {
     Settings,
     /// Opens the keyboard shortcuts and about overlay, or closes it.
     Help,
+    /// Asks GitHub whether a newer release is out.
+    CheckUpdates,
     Find,
     FindNext,
     FindPrev,
@@ -244,6 +246,7 @@ pub const ACTIONS: &[Entry] = &[
     entry(A::FocusMode, "Toggle focus mode", Chord::cmd(Char('.'))),
     entry(A::Settings, "Settings", Chord::cmd(Char(','))),
     entry(A::Help, "Keyboard shortcuts and help", Chord::cmd(Char('/'))),
+    unbound(A::CheckUpdates, "Check for updates"),
     entry(A::Find, "Find", Chord::cmd(Char('f'))),
     entry(A::FindNext, "Find next", Chord::cmd(Char('g'))),
     entry(A::FindPrev, "Find previous", Chord::cmd(Char('g')).shift()),
@@ -317,7 +320,7 @@ impl Category {
 pub fn category(action: Action) -> Category {
     use Category as C;
     match action {
-        A::Palette | A::Projects | A::Settings | A::Help => C::General,
+        A::Palette | A::Projects | A::Settings | A::Help | A::CheckUpdates => C::General,
         A::NewTab | A::NextTab | A::PrevTab | A::GoToTab(_) | A::LastTab => C::Tabs,
         A::ClosePane | A::Split(_) | A::Focus(_) | A::Resize(_) | A::Zoom | A::Drawer | A::Tool(_) => C::Panes,
         A::ToggleSidebar | A::ContextPanel | A::FocusMode => C::Window,
