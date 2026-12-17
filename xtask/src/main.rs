@@ -39,6 +39,10 @@ const SCENES: &[Scene] = &[
         at: 2.5,
     },
     Scene { name: "ssh", at: 2.5 },
+    Scene {
+        name: "scrollback",
+        at: 3.5,
+    },
 ];
 
 /// Full-screen apps, recorded into `snapshots/apps/` and compared with `references/`.

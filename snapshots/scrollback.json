@@ -1,0 +1,10 @@
+[
+  {"t": 1.0, "type": "key", "name": "f", "cmd": true},
+  {"t": 1.2, "type": "type", "text": "row 2"},
+  {"t": 1.6, "type": "key", "name": "Enter"},
+  {"t": 1.8, "type": "key", "name": "Enter"},
+  {"t": 2.2, "type": "wheel", "x": 400, "y": 300, "dy": 48, "phase": "began"},
+  {"t": 2.25, "type": "wheel", "x": 400, "y": 300, "dy": 120, "phase": "moved"},
+  {"t": 2.3, "type": "wheel", "x": 400, "y": 300, "dy": 0, "phase": "ended"},
+  {"t": 2.6, "type": "key", "name": "PageUp", "shift": true}
+]
