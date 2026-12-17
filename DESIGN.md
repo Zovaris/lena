@@ -61,10 +61,11 @@
 ## Settings and modes
 
 - A settings modal (⌘, or the gear in the title bar) with sections for Layout, Theme, Font,
-  Terminal and Shortcuts (every action, read from the same table as the help overlay); SSH hosts and Passwords are placeholders for now. Changes apply at
-  once and are written to the config file. Escape or a click outside closes it. Only one modal
-  is open at a time: opening the settings, the help overlay or a picker closes the others. Terminal holds
-  the switch for the zsh shell integration, on by default.
+  Terminal and Shortcuts (every action, read from the same table as the help overlay); SSH hosts
+  and Passwords are placeholders for now. Changes apply at once and are written to the config
+  file. Escape or a click outside closes it. Only one modal is open at a time: opening the
+  settings, the help overlay or a picker closes the others. Terminal holds the switch for the zsh
+  shell integration, on by default.
 - Three layout presets:
   - **Minimal**: tabs on top only, no status bar.
   - **Balanced** (default): the A2 layout, sidebar and status bar.
@@ -74,10 +75,10 @@
   the terminal's ANSI colors together.
 - The window background can be translucent (opacity 0.5–1, 0.95 by default) over a blur of the
   desktop; text always stays opaque.
-- **Help** (⌘/, or "Keyboard shortcuts and help" in the palette): every action and its
-  shortcut, read from the same table the keys and the palette use (a few, such as "Check for
-  updates", have no shortcut and run from the palette), grouped by category and filtered as you type,
-  then the running version and "Check for updates", which asks GitHub for the latest release
-  in the background and says so when there is none yet or it cannot reach it.
+- **Help** (⌘/, or "Keyboard shortcuts and help" in the palette): every action and its shortcut,
+  read from the same table the keys and the palette use (a few, such as "Check for updates", have
+  no shortcut and run from the palette), grouped by category and filtered as you type, then the
+  running version and "Check for updates", which asks GitHub for the latest release in the
+  background and says so when there is none yet or it cannot reach it.
 - **Focus mode** (⌘.) hides the sidebar, title bar and status bar and leaves only the terminal
   under a thin centred title line (program and folder, and ⌘. to leave). ⌘. again restores them.
