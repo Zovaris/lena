@@ -9,10 +9,12 @@ mod activity;
 mod bench;
 mod chrome;
 mod find;
+mod fuzzy;
 mod keys;
 mod links;
 mod notify;
 mod panes;
+mod picker;
 mod probe;
 mod selection;
 mod settings;
@@ -33,6 +35,7 @@ use rune::{
 use actions::Action;
 use activity::{Activity, Agent};
 use panes::{Pane, Rect, Split, Tool};
+use picker::{Picker, Response};
 use probe::{Battery, Git, Place, Probe, System};
 use selection::{Point, Selection, Unit};
 use settings::Settings;
@@ -110,6 +113,13 @@ const SCENES: &[Scene] = &[
     ("flood", |s| scene(s, "seq -f '%.0f' 1 1000000; exec cat")),
     ("flood-cat", |s| scene(s, FLOOD_CAT)),
     ("split", split_scene),
+    ("palette", |s| {
+        scene(s, PROMPT);
+        s.picker = Some(Picker::palette());
+        if let Some(p) = &mut s.picker {
+            p.type_text("split");
+        }
+    }),
 ];
 
 /// Three panes: the basics on the left, a prompt over an idle shell on the right, the top one
@@ -324,6 +334,8 @@ pub struct State {
     section: chrome::settings::Section,
     /// The config file the settings modal writes to; `None` in scenes and tests.
     config: Option<PathBuf>,
+    /// The projects picker or the command palette, while one is open.
+    picker: Option<Picker>,
 }
 
 impl State {
@@ -384,6 +396,12 @@ impl State {
     /// Opens a tab after the active one, in the active tab's folder, and switches to it.
     fn open_tab(&mut self) {
         let here = self.tabs.get(self.active).and_then(|t| t.place.cwd.clone());
+        self.open_tab_in(here);
+    }
+
+    /// Opens a tab after the active one in `here` (the app's folder when `None`) and switches
+    /// to it.
+    fn open_tab_in(&mut self, here: Option<PathBuf>) {
         let mut tab = Tab::new(Vec::new(), here, self.tabs[self.active].requested.get());
         tab.scrollback = self.settings.scrollback;
         if let Some(wake) = &self.wake {
@@ -479,6 +497,18 @@ impl State {
                 tab.layout.toggle_zoom();
             }
             Action::Tool(tool) => self.open_tool(tool, Split::Right),
+            Action::Projects | Action::Palette => {
+                let kind = if action == Action::Projects {
+                    picker::Kind::Projects
+                } else {
+                    picker::Kind::Palette
+                };
+                self.picker = match &self.picker {
+                    Some(p) if p.kind == kind => None,
+                    _ if kind == picker::Kind::Projects => Some(Picker::projects()),
+                    _ => Some(Picker::palette()),
+                };
+            }
             Action::Clear => {
                 let pane = tab.focused_mut();
                 pane.selection = None;
@@ -555,6 +585,7 @@ fn init() -> State {
         modal: false,
         section: chrome::settings::Section::default(),
         config: None,
+        picker: None,
     }
 }
 
@@ -660,6 +691,9 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.modal {
         return false;
     }
+    if s.picker.is_some() {
+        return on_picker_key(s, ev, tx);
+    }
     let tab = s.tabs[s.active].focused_mut();
     if ev.mods.shift && !ev.mods.ctrl && !ev.mods.alt && !ev.mods.cmd {
         let pages = match ev.key {
@@ -702,6 +736,29 @@ fn window_shortcut(s: &mut State, c: char, tx: &mut Tx) -> Option<bool> {
     Some(true)
 }
 
+/// A key while a picker is open: ⌘P and ⌘⇧P switch or close it, any other key stays in it.
+/// Picking a project opens it in a new tab; picking an action closes the picker and runs it.
+fn on_picker_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if let Some(action @ (Action::Projects | Action::Palette)) = actions::of(ev) {
+        return perform(s, action, tx);
+    }
+    let Some(picker) = &mut s.picker else { return false };
+    match picker.on_key(ev) {
+        Response::Keep => {}
+        Response::Close => s.picker = None,
+        Response::Pick(pick) => {
+            s.picker = None;
+            match pick {
+                picker::Pick::Open(dir) => s.open_tab_in(Some(dir)),
+                picker::Pick::Run(action) => {
+                    perform(s, action, tx);
+                }
+            }
+        }
+    }
+    true
+}
+
 /// Runs `action` and does what it leaves for the window; false when it did not apply.
 fn perform(s: &mut State, action: Action, tx: &mut Tx) -> bool {
     match s.run(action) {
@@ -739,7 +796,9 @@ fn on_ime(s: &mut State, ev: &Ime, _: &mut Tx) -> bool {
         Ime::Preedit(text, ..) => tab.preedit.clone_from(text),
         Ime::Commit(text) => {
             tab.preedit.clear();
-            if tab.find.is_some() {
+            if let Some(picker) = &mut s.picker {
+                picker.type_text(text);
+            } else if tab.find.is_some() {
                 find::type_text(tab, text);
             } else if let Some(term) = &tab.term {
                 term.text(text.clone());
@@ -865,6 +924,13 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(caret(pane, origin, surface))
         .children(find::view(pane, origin, w))
         .children(bars)
+        .children(
+            s.picker
+                .as_ref()
+                .map(|p| picker::view(p, cx.window_size(), chrome::left(s.sidebar)))
+                .into_iter()
+                .flatten(),
+        )
         .children(chrome::settings::view(s))
 }
 
@@ -1170,6 +1236,28 @@ mod tests {
         assert_eq!(s.settings.font_size, theme::MIN_SIZE);
         s.step_opacity(-1.0);
         assert_eq!(s.settings.opacity, 0.5);
+    }
+
+    #[test]
+    fn the_palette_toggles_and_runs_what_is_picked() {
+        let mut s = init();
+        s.run(Action::Palette);
+        assert_eq!(s.picker.as_ref().map(|p| p.kind), Some(picker::Kind::Palette));
+        s.run(Action::Projects);
+        assert_eq!(s.picker.as_ref().map(|p| p.kind), Some(picker::Kind::Projects));
+        s.run(Action::Projects);
+        assert!(s.picker.is_none(), "the same shortcut closes it");
+
+        s.run(Action::Palette);
+        let mut rt = frame_with(s);
+        rt.frame(0.016);
+        assert!(rt.presented("picker").is_some());
+        assert!(rt.presented("picker-item-0").is_some());
+        rt.pointer_down(20.0, 300.0);
+        rt.frame(0.032);
+        rt.pointer_up(20.0, 300.0);
+        rt.frame(0.048);
+        assert!(rt.state.picker.is_none(), "a press outside closes it");
     }
 
     #[test]

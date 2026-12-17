@@ -29,6 +29,8 @@ pub enum Action {
     Resize(Dir),
     Zoom,
     Tool(Tool),
+    Projects,
+    Palette,
     /// Clears the screen and the scrollback, and asks the shell to draw its prompt again.
     Clear,
     /// Sends these bytes to the program, as the line-editing shortcuts do.
@@ -125,6 +127,27 @@ impl Chord {
             ctrl: m.ctrl,
         })
     }
+
+    /// The chord as macOS menus write it, such as `⌘⇧P` or `⌥←`.
+    pub fn label(&self) -> String {
+        let mut out = String::new();
+        for (on, glyph) in [(self.ctrl, '⌃'), (self.alt, '⌥'), (self.shift, '⇧'), (self.cmd, '⌘')] {
+            if on {
+                out.push(glyph);
+            }
+        }
+        match self.key {
+            K::Char(' ') => out.push_str("Space"),
+            K::Char(c) => out.push(c.to_ascii_uppercase()),
+            K::Left => out.push('←'),
+            K::Right => out.push('→'),
+            K::Up => out.push('↑'),
+            K::Down => out.push('↓'),
+            K::Enter => out.push('↩'),
+            K::Backspace => out.push('⌫'),
+        }
+        out
+    }
 }
 
 /// An action, what the palette calls it and its shortcut.
@@ -144,6 +167,8 @@ use K::{Backspace, Char, Down, Enter, Left, Right, Up};
 
 /// Every action, in the order the palette lists them with an empty query.
 pub const ACTIONS: &[Entry] = &[
+    entry(A::Palette, "Command palette", Chord::cmd(Char('p')).shift()),
+    entry(A::Projects, "Open project", Chord::cmd(Char('p'))),
     entry(A::NewTab, "New tab", Chord::cmd(Char('t'))),
     entry(A::ClosePane, "Close pane", Chord::cmd(Char('w'))),
     entry(A::NextTab, "Next tab", Chord::cmd(Char(']')).shift()),
@@ -233,7 +258,14 @@ mod tests {
     fn every_chord_is_bound_once() {
         for (i, a) in ACTIONS.iter().enumerate() {
             for b in &ACTIONS[i + 1..] {
-                assert_ne!(a.chord, b.chord, "{} and {} share a chord", a.title, b.title);
+                assert_ne!(
+                    a.chord,
+                    b.chord,
+                    "{} and {} share {}",
+                    a.title,
+                    b.title,
+                    a.chord.label()
+                );
                 assert_ne!(a.action, b.action, "{} is listed twice", a.title);
             }
         }
@@ -264,6 +296,8 @@ mod tests {
         assert_eq!(press(Key::Command(']'), true, true, false, false), Some(A::NextTab));
         assert_eq!(cmd(Key::Command('3')), Some(A::GoToTab(2)));
         assert_eq!(cmd(Key::Command('9')), Some(A::LastTab));
+        assert_eq!(cmd(Key::Command('p')), Some(A::Projects));
+        assert_eq!(cmd(Key::Command('P')), Some(A::Palette));
         assert_eq!(cmd(Key::Command('k')), Some(A::Clear));
         assert_eq!(cmd(Key::Command('c')), Some(A::Copy));
     }
@@ -294,5 +328,15 @@ mod tests {
         for c in ['+', '=', '-', '0'] {
             assert_eq!(cmd(Key::Command(c)), None, "⌘{c}");
         }
+    }
+
+    #[test]
+    fn labels_read_as_macos_menus_write_them() {
+        let label = |a| ACTIONS.iter().find(|e| e.action == a).unwrap().chord.label();
+        assert_eq!(label(A::Palette), "⇧⌘P");
+        assert_eq!(label(A::Send("\x1bb")), "⌥←");
+        assert_eq!(label(A::Resize(Dir::Up)), "⌃⌘↑");
+        assert_eq!(label(A::Zoom), "⇧⌘↩");
+        assert_eq!(label(A::Send("\x15")), "⌘⌫");
     }
 }

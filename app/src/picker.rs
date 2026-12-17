@@ -1,0 +1,387 @@
+//! The pickers: a fuzzy list over the top of the window. ⌘P lists the project folders in
+//! `$CODES` and opens the chosen one in a new tab; ⌘⇧P, the command palette, lists every action
+//! with its shortcut and runs the chosen one. Typing filters, Up and Down move, Return picks and
+//! Escape closes.
+
+use std::path::{Path, PathBuf};
+
+use rune::{Align, El, Family, Icon, Key, KeyEvent, Side, TextStyle, col, el, icon, row, text};
+
+use crate::State;
+use crate::actions::{ACTIONS, Action};
+use crate::chrome::icons;
+use crate::fuzzy;
+use crate::tab::{home, tilde};
+use crate::theme::{color, p};
+
+/// Width of the list.
+const W: f32 = 560.0;
+/// Height of a row.
+const ROW_H: f32 = 30.0;
+/// The most rows shown at once; the list scrolls to keep the selected one in view.
+const ROWS: usize = 10;
+/// The interface font, as the chrome uses it.
+const UI_FAMILY: &str = "System Font, .SF NS, Helvetica Neue";
+
+/// What a picker lists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Projects,
+    Palette,
+}
+
+/// What picking an item does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Pick {
+    /// Open a new tab in this folder.
+    Open(PathBuf),
+    Run(Action),
+}
+
+/// One line of a picker: what it is called, what it shows on the right, and what picking it
+/// does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Item {
+    pub title: String,
+    pub detail: String,
+    pub pick: Pick,
+}
+
+/// An open picker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Picker {
+    pub kind: Kind,
+    pub query: String,
+    /// The selected line among [`Self::matches`].
+    pub selected: usize,
+    items: Vec<Item>,
+}
+
+/// What a key did to a picker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Response {
+    Keep,
+    Close,
+    Pick(Pick),
+}
+
+impl Picker {
+    pub fn new(kind: Kind, items: Vec<Item>) -> Self {
+        Picker {
+            kind,
+            query: String::new(),
+            selected: 0,
+            items,
+        }
+    }
+
+    /// The project folders in `$CODES`.
+    pub fn projects() -> Self {
+        let items = project_dirs(&codes_dir())
+            .into_iter()
+            .map(|dir| Item {
+                title: dir
+                    .file_name()
+                    .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
+                detail: tilde(&dir),
+                pick: Pick::Open(dir),
+            })
+            .collect();
+        Picker::new(Kind::Projects, items)
+    }
+
+    /// Every action but the palette itself, with its shortcut.
+    pub fn palette() -> Self {
+        let items = ACTIONS
+            .iter()
+            .filter(|e| e.action != Action::Palette)
+            .map(|e| Item {
+                title: e.title.into(),
+                detail: e.chord.label(),
+                pick: Pick::Run(e.action),
+            })
+            .collect();
+        Picker::new(Kind::Palette, items)
+    }
+
+    /// The items that match the query, best first.
+    pub fn matches(&self) -> Vec<&Item> {
+        fuzzy::filter(&self.query, &self.items, |i| i.title.as_str())
+    }
+
+    /// Adds `text` to the query and selects the best match.
+    pub fn type_text(&mut self, text: &str) {
+        self.query.extend(text.chars().filter(|c| !c.is_control()));
+        self.selected = 0;
+    }
+
+    pub fn on_key(&mut self, ev: &KeyEvent) -> Response {
+        let count = self.matches().len();
+        match &ev.key {
+            Key::Escape => return Response::Close,
+            Key::Enter => {
+                return match self.matches().get(self.selected) {
+                    Some(item) => Response::Pick(item.pick.clone()),
+                    None => Response::Keep,
+                };
+            }
+            Key::Up => self.selected = self.selected.checked_sub(1).unwrap_or(count.saturating_sub(1)),
+            Key::Down | Key::Tab => {
+                self.selected = if self.selected + 1 >= count {
+                    0
+                } else {
+                    self.selected + 1
+                }
+            }
+            Key::Backspace if ev.mods.cmd || ev.mods.alt => {
+                self.query.clear();
+                self.selected = 0;
+            }
+            Key::Backspace => {
+                self.query.pop();
+                self.selected = 0;
+            }
+            Key::Text(t) if !ev.mods.ctrl && !ev.mods.cmd => self.type_text(t),
+            _ => {}
+        }
+        Response::Keep
+    }
+}
+
+/// The projects folder: `CODES` as `~/.zshenv.local` exports it (the app started from the Dock
+/// does not see shell variables), else the `CODES` the app was started with, else `~/Codes`.
+pub fn codes_dir() -> PathBuf {
+    let home = home().unwrap_or_else(|| PathBuf::from("/"));
+    std::fs::read_to_string(home.join(".zshenv.local"))
+        .ok()
+        .and_then(|zshenv| codes_from(&zshenv, &home))
+        .or_else(|| std::env::var_os("CODES").map(PathBuf::from))
+        .unwrap_or_else(|| home.join("Codes"))
+}
+
+/// The folder an `export CODES=...` line in `zshenv` names, with `~` and `$HOME` expanded.
+pub fn codes_from(zshenv: &str, home: &Path) -> Option<PathBuf> {
+    let value = zshenv
+        .lines()
+        .rev()
+        .find_map(|line| line.trim().strip_prefix("export CODES="))?;
+    let value = value.trim().trim_matches(|c| c == '"' || c == '\'');
+    if value.is_empty() {
+        return None;
+    }
+    let home = home.to_string_lossy();
+    let value = match value.strip_prefix('~') {
+        Some(rest) => format!("{home}{rest}"),
+        None => value.replace("${HOME}", &home).replace("$HOME", &home),
+    };
+    Some(PathBuf::from(value))
+}
+
+/// The folders in `dir` that are not hidden, by name.
+pub fn project_dirs(dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut out: Vec<PathBuf> = entries
+        .flatten()
+        .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
+        .map(|e| e.path())
+        .filter(|p| p.is_dir())
+        .collect();
+    out.sort_by_key(|p| p.file_name().map(|n| n.to_string_lossy().to_lowercase()));
+    out
+}
+
+fn ui(size: f32, weight: f32) -> TextStyle {
+    TextStyle::new(size, weight).family(Family::Named(UI_FAMILY))
+}
+
+/// The picker over a window `size` points big, centred over the terminal right of `left`, with a clear layer under the top row behind it
+/// that closes it when pressed (the window buttons stay clear).
+pub fn view(picker: &Picker, size: (f32, f32), left: f32) -> [El; 2] {
+    let scrim = el()
+        .key("picker-scrim")
+        .anchored_rect([0.0, crate::chrome::TOP, 0.0, 0.0], Side::Right, Align::Start, 0.0)
+        .size(size.0, (size.1 - crate::chrome::TOP).max(0.0))
+        .on_press(|s: &mut State| s.picker = None);
+    let (placeholder, glyph): (&str, &'static Icon) = match picker.kind {
+        Kind::Projects => ("Open a project", &icons::FOLDER),
+        Kind::Palette => ("Run a command", &icons::SEARCH),
+    };
+    let query = if picker.query.is_empty() {
+        text(placeholder).font(ui(14.0, 400.0)).color(color(p().faint))
+    } else {
+        text(picker.query.as_str()).font(ui(14.0, 400.0)).color(color(p().fg))
+    };
+    let field = row()
+        .key("picker-query")
+        .h(40.0)
+        .px(14.0)
+        .gap(10.0)
+        .center_y()
+        .border_sides([0.0, 0.0, 1.0, 0.0], color(p().line))
+        .child(
+            icon(&icons::SEARCH, 15.0)
+                .color(color(p().faint))
+                .icon_stroke_scale(0.875),
+        )
+        .child(
+            row()
+                .center_y()
+                .child(query)
+                .child(el().size(1.0, 16.0).fill(color(p().fg))),
+        );
+    let matches = picker.matches();
+    let first = picker.selected.saturating_sub(ROWS - 1);
+    let mut list = col().key("picker-list").padding(4.0);
+    for (i, item) in matches.iter().enumerate().skip(first).take(ROWS) {
+        list = list.child(line(i, item, i == picker.selected, picker.kind, glyph));
+    }
+    if matches.is_empty() {
+        list = list.child(
+            row().h(ROW_H).px(10.0).center_y().child(
+                text(if picker.kind == Kind::Projects && picker.items.is_empty() {
+                    format!("No folders in {}", tilde(&codes_dir()))
+                } else {
+                    "No matches".into()
+                })
+                .font(ui(13.0, 400.0))
+                .color(color(p().faint)),
+            ),
+        );
+    }
+    let room = size.0 - left;
+    let x = left + ((room - W) / 2.0).max(8.0);
+    let panel = col()
+        .key("picker")
+        .anchored_rect([x, crate::chrome::TOP + 48.0, 0.0, 0.0], Side::Right, Align::Start, 0.0)
+        .w(W.min(room - 16.0))
+        .radius(10.0)
+        .fill(color(p().bar))
+        .border(1.0, color(p().line))
+        .shadow(8.0, 32.0, color([0, 0, 0]).alpha(0.45))
+        .clip_rounded(10.0)
+        .child(field)
+        .child(list);
+    [scrim, panel]
+}
+
+/// Line `i` of the list: an icon for projects, the title, and the path or shortcut on the right.
+/// A press picks it.
+fn line(i: usize, item: &Item, selected: bool, kind: Kind, glyph: &'static Icon) -> El {
+    let ink = if selected { p().fg } else { p().dim };
+    let lead = (kind == Kind::Projects).then(|| icon(glyph, 14.0).color(color(p().faint)).icon_stroke_scale(0.875));
+    let detail = match kind {
+        Kind::Projects => text(item.detail.as_str())
+            .font(ui(12.0, 400.0))
+            .color(color(p().faint))
+            .max_lines(1)
+            .elide_head()
+            .shrink(),
+        Kind::Palette => text(item.detail.as_str()).font(ui(12.0, 400.0)).color(color(p().faint)),
+    };
+    let mut line = row()
+        .key(format!("picker-item-{i}"))
+        .h(ROW_H)
+        .px(10.0)
+        .gap(10.0)
+        .center_y()
+        .radius(6.0)
+        .hover(color(p().hover))
+        .children(lead)
+        .child(
+            text(item.title.as_str())
+                .font(ui(13.0, 400.0))
+                .color(color(ink))
+                .max_lines(1),
+        )
+        .child(el().grow(1.0))
+        .child(detail)
+        .on_press(move |s: &mut State, tx: &mut rune::Tx| {
+            if let Some(picker) = &mut s.picker {
+                picker.selected = i;
+                let ev = KeyEvent {
+                    key: Key::Enter,
+                    mods: rune::Mods::default(),
+                };
+                crate::on_picker_key(s, &ev, tx);
+            }
+        });
+    if selected {
+        line = line.fill(color(p().hover));
+    }
+    line
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rune::Mods;
+
+    fn key(key: Key) -> KeyEvent {
+        KeyEvent {
+            key,
+            mods: Mods::default(),
+        }
+    }
+
+    #[test]
+    fn codes_comes_from_the_export_line() {
+        let home = Path::new("/Users/me");
+        assert_eq!(
+            codes_from("export PATH=x\nexport CODES=\"$HOME/src\"\n", home),
+            Some(PathBuf::from("/Users/me/src"))
+        );
+        assert_eq!(
+            codes_from("export CODES=~/Work", home),
+            Some(PathBuf::from("/Users/me/Work"))
+        );
+        assert_eq!(
+            codes_from("export CODES='/opt/code'", home),
+            Some(PathBuf::from("/opt/code"))
+        );
+        assert_eq!(codes_from("# nothing here", home), None);
+    }
+
+    #[test]
+    fn project_folders_skip_files_and_hidden_ones() {
+        let dir = std::env::temp_dir().join(format!("terminal-projects-{}", std::process::id()));
+        for d in ["beta", "Alpha", ".hidden"] {
+            std::fs::create_dir_all(dir.join(d)).unwrap();
+        }
+        std::fs::write(dir.join("notes.txt"), "").unwrap();
+        let names: Vec<String> = project_dirs(&dir)
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(names, ["Alpha", "beta"]);
+    }
+
+    #[test]
+    fn typing_filters_and_return_picks_the_selected_match() {
+        let mut p = Picker::palette();
+        assert!(p.matches().iter().all(|i| i.pick != Pick::Run(Action::Palette)));
+        p.type_text("splt dwn");
+        assert_eq!(p.matches()[0].title, "Split down");
+        assert_eq!(
+            p.on_key(&key(Key::Enter)),
+            Response::Pick(Pick::Run(Action::Split(crate::panes::Split::Down)))
+        );
+        p.on_key(&key(Key::Backspace));
+        p.on_key(&key(Key::Up));
+        assert_eq!(p.selected, p.matches().len() - 1, "Up from the first wraps to the last");
+        p.on_key(&key(Key::Down));
+        assert_eq!(p.selected, 0);
+        p.type_text("zzzz");
+        assert_eq!(p.on_key(&key(Key::Enter)), Response::Keep);
+        assert_eq!(p.on_key(&key(Key::Escape)), Response::Close);
+    }
+
+    #[test]
+    fn the_palette_shows_each_shortcut() {
+        let p = Picker::palette();
+        let find = p.matches().into_iter().find(|i| i.title == "Find").unwrap().clone();
+        assert_eq!(find.detail, "⌘F");
+    }
+}
