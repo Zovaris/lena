@@ -19,7 +19,7 @@ use crate::selection::{self, Selection};
 use crate::settings::DEFAULT_SCROLLBACK;
 use crate::tab::{Shaped, chars, empty_row, grid_row, home};
 use crate::theme::{Rgb, cell_h, cell_w, p};
-use crate::vt::{self, Found, Handle, PlainRow, Scroll, Viewport};
+use crate::vt::{self, Found, Handle, PlainRow, Scroll, Viewport, WheelInput};
 
 /// A pane's id, unique within its tab.
 pub type PaneId = u32;
@@ -706,17 +706,24 @@ impl Pane {
     }
 
     /// Scrolls through history for a wheel or trackpad move of `dy` points (positive pulls the
-    /// content down, toward older rows); false when the screen does not scroll, so the event
-    /// goes on.
-    pub fn wheel(&mut self, dy: f32) -> bool {
-        let Some(term) = self.term.as_ref().filter(|t| t.scrollable()) else {
-            return false;
-        };
+    /// content down, toward older rows) at `x`, `y` in the grid's points. On a screen that does
+    /// not scroll through history the travel goes to the app as wheel reports or arrow keys.
+    /// False before the shell starts, so the event goes on.
+    pub fn wheel(&mut self, dy: f32, x: f32, y: f32) -> bool {
+        let Some(term) = &self.term else { return false };
         self.wheel += dy;
         let rows = (self.wheel / cell_h()).trunc();
         if rows != 0.0 {
             self.wheel -= rows * cell_h();
-            term.scroll(Scroll::Lines(-(rows as isize)));
+            if term.scrollable() {
+                term.scroll(Scroll::Lines(-(rows as isize)));
+            } else {
+                term.wheel(WheelInput {
+                    lines: -(rows as i32),
+                    x,
+                    y,
+                });
+            }
         }
         true
     }

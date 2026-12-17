@@ -173,6 +173,15 @@ pub struct MouseInput {
     pub mods: key::Mods,
 }
 
+/// Wheel travel on a screen that does not scroll through history, at a position in points:
+/// `lines` up (negative) or down.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WheelInput {
+    pub lines: i32,
+    pub x: f32,
+    pub y: f32,
+}
+
 enum ToVt {
     /// Columns, rows and the display's pixels per point.
     Resize(u16, u16, f32),
@@ -180,6 +189,7 @@ enum ToVt {
     Text(String),
     Paste(String),
     Mouse(MouseInput),
+    Wheel(WheelInput),
     Scroll(Scroll),
     Find(Find),
     /// Apply the current palette and send every row again.
@@ -246,6 +256,11 @@ impl Handle {
     /// Reports a mouse event to the app on the screen.
     pub fn mouse(&self, input: MouseInput) {
         let _ = self.control.send(ToVt::Mouse(input));
+    }
+
+    /// Sends wheel travel to the app on a screen that does not scroll through history.
+    pub fn wheel(&self, input: WheelInput) {
+        let _ = self.control.send(ToVt::Wheel(input));
     }
 
     /// Whether the app on the screen asked for mouse reports, so a drag goes to it rather than
@@ -523,6 +538,9 @@ fn run(
                     }
                 }
                 ToVt::Mouse(input) => writer.write_all(&report(&mut mice, &screen.term, &input, scale)?)?,
+                ToVt::Wheel(input) => {
+                    writer.write_all(&wheel(&mut mice, &mut encoder, &screen.term, &input, scale)?)?;
+                }
             }
         }
         writer.flush()?;
@@ -606,6 +624,44 @@ fn report(
         })
         .set_any_button_pressed(input.action == mouse::Action::Motion && input.button.is_some())
         .encode_to_vec(&event, &mut out)?;
+    Ok(out)
+}
+
+/// The bytes for wheel travel: wheel button reports (4 up, 5 down) when the app asked for
+/// mouse reports, otherwise arrow keys on the alternate screen as xterm's alternate scroll
+/// does, so pagers and editors without mouse support still scroll; nothing on the primary
+/// screen.
+fn wheel(
+    mice: &mut mouse::Encoder,
+    keys: &mut Encoder,
+    term: &Terminal,
+    input: &WheelInput,
+    scale: f32,
+) -> ghostty_vt::error::Result<Vec<u8>> {
+    let mut out = Vec::new();
+    let up = input.lines < 0;
+    if term.is_mouse_tracking()? {
+        let press = MouseInput {
+            action: mouse::Action::Press,
+            button: Some(if up { mouse::Button::Four } else { mouse::Button::Five }),
+            x: input.x,
+            y: input.y,
+            mods: key::Mods::empty(),
+        };
+        for _ in 0..input.lines.unsigned_abs() {
+            out.extend(report(mice, term, &press, scale)?);
+        }
+    } else if term.active_screen()? == Buffer::Alternate {
+        let arrow = KeyInput {
+            key: if up { key::Key::ArrowUp } else { key::Key::ArrowDown },
+            text: None,
+            unshifted: '\0',
+            mods: key::Mods::empty(),
+        };
+        for _ in 0..input.lines.unsigned_abs() {
+            out.extend(encode(keys, term, &arrow)?);
+        }
+    }
     Ok(out)
 }
 
@@ -1546,6 +1602,28 @@ mod tests {
             report(&mut encoder, &screen.term, &right, 2.0).unwrap(),
             b"\x1b[<2;3;2M"
         );
+    }
+
+    #[test]
+    fn the_wheel_reports_buttons_or_sends_arrows_on_the_alternate_screen() {
+        let mut screen = Screen::new(10, 4, 100).unwrap();
+        let mut mice = mouse::Encoder::new().unwrap();
+        let mut keys = Encoder::new().unwrap();
+        let input = |lines| WheelInput {
+            lines,
+            x: cell_w() * 2.5,
+            y: cell_h() * 1.5,
+        };
+        let mut run = |screen: &Screen, lines| wheel(&mut mice, &mut keys, &screen.term, &input(lines), 2.0).unwrap();
+        assert_eq!(run(&screen, -2), b"", "the primary screen scrolls history instead");
+        screen.term.vt_write(b"\x1b[?1049h");
+        assert_eq!(run(&screen, -2), b"\x1b[A\x1b[A");
+        assert_eq!(run(&screen, 1), b"\x1b[B");
+        screen.term.vt_write(b"\x1b[?1h");
+        assert_eq!(run(&screen, 1), b"\x1bOB", "arrows follow the cursor key mode");
+        screen.term.vt_write(b"\x1b[?1000h\x1b[?1006h");
+        assert_eq!(run(&screen, -1), b"\x1b[<64;3;2M");
+        assert_eq!(run(&screen, 2), b"\x1b[<65;3;2M\x1b[<65;3;2M");
     }
 
     #[test]

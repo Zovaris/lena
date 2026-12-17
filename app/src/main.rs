@@ -1167,7 +1167,9 @@ fn pane_view(pane: &Pane, rect: Rect, dim: Option<Rgb>) -> El {
             }
         })
         .on_wheel(move |s: &mut State, ev: WheelEvent, _: &mut Tx| {
-            s.tabs[s.active].pane_mut(id).is_some_and(|p| p.wheel(ev.dy))
+            s.tabs[s.active]
+                .pane_mut(id)
+                .is_some_and(|p| p.wheel(ev.dy, ev.x, ev.y))
         });
     let el = rune::el()
         .key(format!("pane-{id}"))
