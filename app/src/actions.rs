@@ -32,6 +32,8 @@ pub enum Action {
     Projects,
     Palette,
     Drawer,
+    CopyMode,
+    QuickSelect,
     /// Clears the screen and the scrollback, and asks the shell to draw its prompt again.
     Clear,
     /// Sends these bytes to the program, as the line-editing shortcuts do.
@@ -213,6 +215,8 @@ pub const ACTIONS: &[Entry] = &[
     entry(A::FindPrev, "Find previous", Chord::cmd(Char('g')).shift()),
     entry(A::Copy, "Copy", Chord::cmd(Char('c'))),
     entry(A::Paste, "Paste", Chord::cmd(Char('v'))),
+    entry(A::CopyMode, "Copy mode", Chord::cmd(Char('c')).shift()),
+    entry(A::QuickSelect, "Quick select", Chord::cmd(Char(' ')).shift()),
     entry(A::Clear, "Clear screen and scrollback", Chord::cmd(Char('k'))),
     entry(A::Send("\x01"), "Go to start of line", Chord::cmd(Left)),
     entry(A::Send("\x05"), "Go to end of line", Chord::cmd(Right)),
@@ -302,7 +306,18 @@ mod tests {
         assert_eq!(cmd(Key::Command('P')), Some(A::Palette));
         assert_eq!(cmd(Key::Command('j')), Some(A::Drawer));
         assert_eq!(cmd(Key::Command('k')), Some(A::Clear));
+        assert_eq!(cmd(Key::Command('C')), Some(A::CopyMode));
         assert_eq!(cmd(Key::Command('c')), Some(A::Copy));
+    }
+
+    #[test]
+    fn cmd_shift_space_arrives_either_way() {
+        assert_eq!(
+            press(Key::Text(" ".into()), true, true, false, false),
+            Some(A::QuickSelect)
+        );
+        assert_eq!(press(Key::Command(' '), true, true, false, false), Some(A::QuickSelect));
+        assert_eq!(press(Key::Text(" ".into()), false, true, false, false), None);
     }
 
     #[test]
@@ -337,6 +352,7 @@ mod tests {
     fn labels_read_as_macos_menus_write_them() {
         let label = |a| ACTIONS.iter().find(|e| e.action == a).unwrap().chord.label();
         assert_eq!(label(A::Palette), "⇧⌘P");
+        assert_eq!(label(A::QuickSelect), "⇧⌘Space");
         assert_eq!(label(A::Send("\x1bb")), "⌥←");
         assert_eq!(label(A::Resize(Dir::Up)), "⌃⌘↑");
         assert_eq!(label(A::Zoom), "⇧⌘↩");

@@ -8,6 +8,7 @@ mod actions;
 mod activity;
 mod bench;
 mod chrome;
+mod copymode;
 mod find;
 mod fuzzy;
 mod keys;
@@ -16,6 +17,7 @@ mod notify;
 mod panes;
 mod picker;
 mod probe;
+mod quick;
 mod selection;
 mod settings;
 mod tab;
@@ -113,6 +115,7 @@ const SCENES: &[Scene] = &[
     ("flood", |s| scene(s, "seq -f '%.0f' 1 1000000; exec cat")),
     ("flood-cat", |s| scene(s, FLOOD_CAT)),
     ("split", split_scene),
+    ("quick-select", |s| scene(s, QUICK)),
     ("palette", |s| {
         scene(s, PROMPT);
         s.picker = Some(Picker::palette());
@@ -302,6 +305,13 @@ exec cat"#;
 /// An OSC 8 hyperlink and URLs in plain text; the scene hovers the first one with Cmd held.
 const LINKS: &str = r#"printf 'see \033]8;;https://example.com/docs\033\\the docs\033]8;;\033\\ or \033[34mhttps://example.com/a?b=1\033[0m.\r\n'
 printf 'mail mailto:me@example.com, file:///tmp/notes.txt (http://x.org/wiki/A_(b))\r\n'
+exec cat"#;
+
+/// A commit, a URL, paths, an address and references to pick with quick select; its script
+/// presses ⌘⇧Space.
+const QUICK: &str = r#"printf '\033[1m$\033[0m git log --oneline -2\r\n\033[33m4be1d59\033[0m test: snapshot a tab split into three panes\r\n\033[33m3e7262e\033[0m feat(app): split a tab into panes (ABC-42)\r\n'
+printf '\033[1m$\033[0m cargo run\r\n   Compiling terminal v0.0.0 (/Users/me/Codes/terminal/app)\r\nerror: see app/src/main.rs:120 and https://doc.rust-lang.org/error-index.html\r\n'
+printf 'listening on 127.0.0.1:8080, fixes Zovaris/terminal#12\r\n\033[1m$\033[0m '
 exec cat"#;
 
 /// Colors, attributes, wide glyphs and box drawing, then `cat` to echo scripted input.
@@ -513,6 +523,22 @@ impl State {
                     _ => Some(Picker::palette()),
                 };
             }
+            Action::CopyMode => {
+                let pane = tab.focused_mut();
+                if pane.copy.is_some() {
+                    copymode::close(pane);
+                } else {
+                    pane.quick = None;
+                    copymode::open(pane);
+                }
+            }
+            Action::QuickSelect => {
+                let pane = tab.focused_mut();
+                if pane.quick.take().is_none() {
+                    copymode::close(pane);
+                    quick::open(pane);
+                }
+            }
             Action::Clear => {
                 let pane = tab.focused_mut();
                 pane.selection = None;
@@ -699,6 +725,27 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return on_picker_key(s, ev, tx);
     }
     let tab = s.tabs[s.active].focused_mut();
+    if let Some(hits) = tab.quick.take() {
+        if let Key::Text(t) = &ev.key
+            && !ev.mods.cmd
+            && let Some((text, paste)) = quick::pick(&hits, t)
+        {
+            if paste && let Some(term) = &tab.term {
+                term.paste(text.clone());
+            }
+            tx.copy(text);
+            return true;
+        }
+        if actions::of(ev) == Some(Action::QuickSelect) {
+            return true;
+        }
+    }
+    if tab.copy.is_some() && !ev.mods.cmd {
+        if let copymode::Outcome::Copy(text) = copymode::on_key(tab, ev) {
+            tx.copy(text);
+        }
+        return true;
+    }
     if ev.mods.shift && !ev.mods.ctrl && !ev.mods.alt && !ev.mods.cmd {
         let pages = match ev.key {
             Key::PageUp => -1,
@@ -927,6 +974,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(chrome::view(s, cx, body))
         .child(caret(pane, origin, surface))
         .children(find::view(pane, origin, w))
+        .children(copymode::view(pane, origin, w))
+        .children(quick::view(pane, origin))
         .children(bars)
         .children(
             s.picker

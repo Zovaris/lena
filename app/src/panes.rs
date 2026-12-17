@@ -10,9 +10,11 @@ use std::rc::Rc;
 use rune::{GridRow, Waker};
 
 use crate::activity::{Activity, Notice, Tracker};
+use crate::copymode::CopyMode;
 use crate::find::{self, FindBar};
 use crate::links::{self, Link};
 use crate::probe::Place;
+use crate::quick::Hit;
 use crate::selection::{self, Selection};
 use crate::settings::DEFAULT_SCROLLBACK;
 use crate::tab::{Shaped, chars, empty_row, grid_row, home};
@@ -532,6 +534,10 @@ pub struct Pane {
     pub find: Option<FindBar>,
     /// What the search last found.
     pub found: Option<Found>,
+    /// Copy mode's cursor, while it is on.
+    pub copy: Option<CopyMode>,
+    /// Quick select's matches, while it is on.
+    pub quick: Option<Vec<Hit>>,
     /// Wheel travel in points not yet turned into whole rows.
     wheel: f32,
     /// What the pane is doing, for the tab list and notifications.
@@ -569,6 +575,8 @@ impl Pane {
             viewport: Viewport::default(),
             find: None,
             found: None,
+            copy: None,
+            quick: None,
             wheel: 0.0,
             tracker: Tracker::default(),
         }
@@ -646,12 +654,14 @@ impl Pane {
         links::at(row, line, x).map(|link| (y, link))
     }
 
-    /// The rows to draw, with the selection and the search matches highlighted and the hovered
-    /// link underlined. Only rows with a highlight are built again; the rest are the cached rows.
+    /// The rows to draw, with the selection, the search matches, quick select's matches and the
+    /// copy-mode cursor highlighted and the hovered link underlined. Only rows with a highlight
+    /// are built again; the rest are the cached rows.
     pub fn visible_rows(&self) -> Vec<Rc<GridRow>> {
         let hovered = self.hovered();
         let marks = self.found.as_ref().map_or(&[][..], |f| &f.marks[..]);
-        if self.selection.is_none() && hovered.is_none() && marks.is_empty() {
+        let hits = self.quick.as_deref().unwrap_or(&[]);
+        if self.selection.is_none() && hovered.is_none() && marks.is_empty() && hits.is_empty() && self.copy.is_none() {
             return self.rows.clone();
         }
         let mut lit: Vec<(u16, u16, Rgb)> = Vec::new();
@@ -659,8 +669,18 @@ impl Pane {
             .map(|y| {
                 lit.clear();
                 lit.extend(marks.iter().filter(|m| usize::from(m.y) == y).map(find::fill));
+                lit.extend(
+                    hits.iter()
+                        .filter(|h| usize::from(h.y) == y)
+                        .map(|h| (h.start, h.end, p().found)),
+                );
                 if let Some(cols) = self.selection.and_then(|s| s.columns(&self.lines, y as u16, self.cols)) {
                     lit.push((cols.0, cols.1, p().selection));
+                }
+                if let Some(CopyMode { cursor: (x, cy) }) = self.copy
+                    && usize::from(cy) == y
+                {
+                    lit.push((x, x + 1, p().accent));
                 }
                 let link = hovered
                     .as_ref()

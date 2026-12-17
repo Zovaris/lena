@@ -1,0 +1,223 @@
+//! Quick select, ⌘⇧Space: the URLs, git hashes, paths, IP addresses and references on the screen
+//! light up with a letter each; pressing a letter copies that text, and with Shift also pastes
+//! it. Any other key leaves. The nearest the bottom get the first letters.
+
+use rune::{Align, El, Side, text};
+
+use crate::links;
+use crate::panes::Pane;
+use crate::selection::SPACER;
+use crate::theme::{cell_h, cell_w, color, p};
+
+/// The letters handed out, easiest to reach first.
+const ALPHABET: &str = "asdfqwerzxcvjklmiuopghtybn";
+
+/// A match on screen: row, columns `start..end`, its text and its letter.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Hit {
+    pub y: u16,
+    pub start: u16,
+    pub end: u16,
+    pub text: String,
+    pub label: char,
+}
+
+/// What the matches on one row are: columns `start..end`.
+fn spans(line: &[char]) -> Vec<(usize, usize)> {
+    let mut out: Vec<(usize, usize)> = links::detect(line)
+        .into_iter()
+        .map(|l| (usize::from(l.start), usize::from(l.end)))
+        .collect();
+    let stop = |c: char| c.is_whitespace() || c == SPACER || "\"'`()[]{}<>│,;|".contains(c);
+    let mut x = 0;
+    while x < line.len() {
+        if stop(line[x]) {
+            x += 1;
+            continue;
+        }
+        let start = x;
+        while x < line.len() && !stop(line[x]) {
+            x += 1;
+        }
+        let mut end = x;
+        while end > start && matches!(line[end - 1], '.' | ':' | '!' | '?') {
+            end -= 1;
+        }
+        let taken = out.iter().any(|&(a, b)| start < b && end > a);
+        let token: String = line[start..end].iter().collect();
+        if !taken && end > start && (ip(&token) || hash(&token) || path(&token)) {
+            out.push((start, end));
+        }
+    }
+    out
+}
+
+/// An IPv4 address, with a port or not.
+pub fn ip(token: &str) -> bool {
+    let (addr, port) = token.split_once(':').unwrap_or((token, "0"));
+    let octets: Vec<&str> = addr.split('.').collect();
+    octets.len() == 4
+        && octets.iter().all(|o| {
+            (1..=3).contains(&o.len())
+                && o.bytes().all(|b| b.is_ascii_digit())
+                && o.parse::<u16>().is_ok_and(|n| n <= 255)
+        })
+        && !port.is_empty()
+        && port.len() <= 5
+        && port.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// A git hash: 7 to 40 lowercase hex digits, not all of them decimal.
+pub fn hash(token: &str) -> bool {
+    (7..=40).contains(&token.len())
+        && token.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        && token.bytes().any(|b| b.is_ascii_alphabetic())
+}
+
+/// A path: something with a slash in it made of the characters file names use, more than a
+/// lone slash.
+pub fn path(token: &str) -> bool {
+    token.contains('/')
+        && token.chars().any(|c| c.is_alphanumeric())
+        && token.chars().all(|c| c.is_alphanumeric() || "/._-~+@%=:#".contains(c))
+        && !token.contains("//")
+}
+
+/// The matches on screen with their letters: the bottom row first, and the same text keeps the
+/// same letter. Matches past the alphabet's letters are left out.
+pub fn find(lines: &[Vec<char>]) -> Vec<Hit> {
+    let mut hits: Vec<Hit> = Vec::new();
+    let mut letters = ALPHABET.chars();
+    for (y, line) in lines.iter().enumerate().rev() {
+        for (start, end) in spans(line) {
+            let text: String = line[start..end].iter().filter(|&&c| c != SPACER).collect();
+            let label = match hits.iter().find(|h| h.text == text) {
+                Some(h) => h.label,
+                None => match letters.next() {
+                    Some(c) => c,
+                    None => continue,
+                },
+            };
+            hits.push(Hit {
+                y: y as u16,
+                start: start as u16,
+                end: end as u16,
+                text,
+                label,
+            });
+        }
+    }
+    hits
+}
+
+/// Starts quick select on `pane`; false when nothing on screen matches.
+pub fn open(pane: &mut Pane) -> bool {
+    let hits = find(&pane.lines);
+    if hits.is_empty() {
+        return false;
+    }
+    pane.selection = None;
+    pane.quick = Some(hits);
+    true
+}
+
+/// The text a typed letter picks, and whether to paste it too (the letter in uppercase).
+pub fn pick(hits: &[Hit], typed: &str) -> Option<(String, bool)> {
+    let mut chars = typed.chars();
+    let (Some(c), None) = (chars.next(), chars.next()) else {
+        return None;
+    };
+    let paste = c.is_uppercase();
+    let c = c.to_ascii_lowercase();
+    hits.iter().find(|h| h.label == c).map(|h| (h.text.clone(), paste))
+}
+
+/// The letters over each match of the focused pane, its grid at `origin`.
+pub fn view(pane: &Pane, origin: (f32, f32)) -> Vec<El> {
+    let Some(hits) = &pane.quick else { return Vec::new() };
+    hits.iter()
+        .enumerate()
+        .map(|(i, h)| {
+            let x = origin.0 + f32::from(h.start) * cell_w();
+            let y = origin.1 + f32::from(h.y) * cell_h();
+            rune::el()
+                .key(format!("quick-{i}"))
+                .anchored_rect([x, y, 0.0, 0.0], Side::Right, Align::Start, 0.0)
+                .size(cell_w(), cell_h())
+                .fill(color(p().warn))
+                .child(
+                    text(h.label.to_string())
+                        .font({
+                            let mut bold = crate::tab::style();
+                            bold.weight = 700.0;
+                            bold
+                        })
+                        .color(color(p().bg)),
+                )
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn texts(line: &str) -> Vec<String> {
+        find(&[line.chars().collect()]).into_iter().map(|h| h.text).collect()
+    }
+
+    #[test]
+    fn urls_hashes_paths_and_addresses_are_found() {
+        assert_eq!(
+            texts("commit 3e7262e on https://example.com/a?b=1 at ~/Codes/app/src/main.rs:12."),
+            ["https://example.com/a?b=1", "3e7262e", "~/Codes/app/src/main.rs:12"]
+        );
+        assert_eq!(
+            texts("ping 10.0.4.1 or 192.168.1.20:8080"),
+            ["10.0.4.1", "192.168.1.20:8080"]
+        );
+        assert_eq!(texts("(./target/debug) ../up"), ["./target/debug", "../up"]);
+        assert_eq!(
+            texts("see ABC-123 and Zovaris/terminal#4"),
+            ["ABC-123", "Zovaris/terminal#4"]
+        );
+    }
+
+    #[test]
+    fn near_misses_are_left_alone() {
+        assert!(
+            texts("1234567 deadbee 999.1.1.1 1.2.3 / // a b").len() == 1,
+            "{:?}",
+            texts("1234567 deadbee 999.1.1.1 1.2.3 / // a b")
+        );
+        assert!(!hash("DEADBEEF1"));
+        assert!(!hash("abc12"));
+        assert!(hash("deadbee"));
+        assert!(!ip("256.1.1.1"));
+        assert!(!ip("1.2.3.4:"));
+        assert!(ip("127.0.0.1:3000"));
+        assert!(!path("/"));
+        assert!(!path("a b/c"));
+    }
+
+    #[test]
+    fn the_bottom_row_gets_the_first_letter_and_repeats_share_one() {
+        let lines: Vec<Vec<char>> = ["old 3e7262e", "new 4be1d59 and 3e7262e"]
+            .iter()
+            .map(|l| l.chars().collect())
+            .collect();
+        let hits = find(&lines);
+        let labels: Vec<(String, char)> = hits.iter().map(|h| (h.text.clone(), h.label)).collect();
+        assert_eq!(
+            labels,
+            [
+                ("4be1d59".into(), 'a'),
+                ("3e7262e".into(), 's'),
+                ("3e7262e".into(), 's')
+            ]
+        );
+        assert_eq!(pick(&hits, "s"), Some(("3e7262e".into(), false)));
+        assert_eq!(pick(&hits, "A"), Some(("4be1d59".into(), true)));
+        assert_eq!(pick(&hits, "z"), None);
+    }
+}
