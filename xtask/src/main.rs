@@ -63,6 +63,10 @@ const SCENES: &[Scene] = &[
         name: "palette",
         at: 2.5,
     },
+    Scene {
+        name: "quick-select",
+        at: 2.5,
+    },
 ];
 
 /// Full-screen apps, recorded into `snapshots/apps/` and compared with `references/`.
