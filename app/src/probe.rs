@@ -54,8 +54,8 @@ pub struct Battery {
 pub struct System {
     /// Share of all cores in use, in percent.
     pub cpu: Option<u8>,
-    /// Share of memory in use, in percent.
-    pub ram: Option<u8>,
+    /// Memory in use and installed.
+    pub ram: Option<Memory>,
     /// `None` on machines without one.
     pub battery: Option<Battery>,
     /// Local time as `HH:MM`.
@@ -65,6 +65,28 @@ pub struct System {
     /// The date as `Wed 16 Dec`.
     pub date: String,
     pub network: Network,
+}
+
+/// Memory in use (active, wired and compressed) and installed, in bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Memory {
+    pub used: u64,
+    pub total: u64,
+}
+
+impl Memory {
+    /// Used over installed in GiB, as `11.2/24G`: one decimal for what is used, none for a
+    /// whole total.
+    pub fn label(self) -> String {
+        const GIB: f64 = (1u64 << 30) as f64;
+        let used = self.used as f64 / GIB;
+        let total = self.total as f64 / GIB;
+        if (total - total.round()).abs() < 0.05 {
+            format!("{used:.1}/{total:.0}G")
+        } else {
+            format!("{used:.1}/{total:.1}G")
+        }
+    }
 }
 
 /// The machine's IPv4 addresses.
@@ -143,7 +165,7 @@ fn system() -> System {
     let memsize = run("sysctl", &["-n", "hw.memsize"]).and_then(|s| s.trim().parse::<u64>().ok());
     let ram = run("vm_stat", &[])
         .zip(memsize)
-        .and_then(|(vm, total)| ram_percent(&vm, total));
+        .and_then(|(vm, total)| memory(&vm, total));
     let battery = run("pmset", &["-g", "batt"]).and_then(|s| battery(&s));
     let now = chrono::Local::now();
     let clock = now.format("%H:%M").to_string();
@@ -389,8 +411,8 @@ fn cpu_percent(ps: &str, cores: f32) -> u8 {
     (total / cores.max(1.0)).round().clamp(0.0, 100.0) as u8
 }
 
-/// Active, wired and compressed pages from `vm_stat`, as a share of `total` bytes.
-fn ram_percent(vm_stat: &str, total: u64) -> Option<u8> {
+/// Active, wired and compressed pages from `vm_stat`, out of `total` bytes installed.
+fn memory(vm_stat: &str, total: u64) -> Option<Memory> {
     let page: u64 = vm_stat
         .split("page size of ")
         .nth(1)?
@@ -403,7 +425,10 @@ fn ram_percent(vm_stat: &str, total: u64) -> Option<u8> {
         line.rsplit(':').next()?.trim().trim_end_matches('.').parse().ok()
     };
     let used = pages("Pages active")? + pages("Pages wired down")? + pages("Pages occupied by compressor")?;
-    Some((used * page * 100 / total.max(1)).min(100) as u8)
+    Some(Memory {
+        used: (used * page).min(total),
+        total,
+    })
 }
 
 /// The internal battery from `pmset -g batt`, if there is one.
@@ -493,7 +518,12 @@ utun4: flags=8051<UP> mtu 1280\n\tinet 100.101.7.42 --> 100.101.7.42 netmask 0xf
     fn machine_readings_parse() {
         assert_eq!(cpu_percent(" 50.0\n 30.0\n 0.0\n", 8.0), 10);
         let vm = "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free: 1.\nPages active: 100.\nPages wired down: 50.\nPages occupied by compressor: 50.\n";
-        assert_eq!(ram_percent(vm, 200 * 16384 * 2), Some(50));
+        let ram = memory(vm, 200 * 16384 * 2).unwrap();
+        assert_eq!((ram.used, ram.total), (200 * 16384, 400 * 16384));
+        let gib = 1u64 << 30;
+        let label = |used, total| Memory { used, total }.label();
+        assert_eq!(label(gib * 112 / 10, 24 * gib), "11.2/24G");
+        assert_eq!(label(gib / 2, gib * 3 / 2), "0.5/1.5G");
         let batt = "Now drawing from 'Battery Power'\n -InternalBattery-0 (id=123)\t15%; discharging; 1:02 remaining present: true\n";
         assert_eq!(
             battery(batt),

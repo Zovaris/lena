@@ -235,7 +235,10 @@ fn chrome_scene(s: &mut State) {
     });
     s.system = System {
         cpu: Some(12),
-        ram: Some(61),
+        ram: Some(probe::Memory {
+            used: (112 << 30) / 10,
+            total: 24 << 30,
+        }),
         battery: Some(Battery {
             percent: 84,
             charging: false,

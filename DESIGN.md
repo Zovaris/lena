@@ -20,8 +20,8 @@
 - **Sidebar closed**: the tabs move up into the top row beside the window buttons, as horizontal
   tabs. Tabs never disappear.
 - **Status bar** across the full width: folder, git branch with change counts and worktree,
-  running containers on the left; IP address (Tailscale while connected), CPU, memory, battery
-  and clock on the right. Each part opens a panel for its tool (git, Docker, system); the address
+  running containers on the left; IP address (Tailscale while connected), CPU, memory (used over
+  installed, as "11.2/24G"), battery and clock on the right. Each part opens a panel for its tool (git, Docker, system); the address
   copies itself, and a setting masks it.
 
 ## Visual language

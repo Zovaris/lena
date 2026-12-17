@@ -1,8 +1,8 @@
 //! The status bar across the window's foot: where the active tab is on the left (the SSH host,
 //! or the folder, git branch with its changes and worktree, which describe the local machine and
-//! so hide on SSH) and running containers, the machine on the right (IP address, CPU, memory,
-//! battery, clock). Each part opens its panel, but the address, which a press copies. Only SSH,
-//! changes and a low battery take color. The Full layout adds the local address beside the
+//! so hide on SSH) and running containers, the machine on the right (IP address, CPU, memory as
+//! used/installed, battery, clock). Each part opens its panel, but the address, which a press
+//! copies. Only SSH, changes and a low battery take color. The Full layout adds the local address beside the
 //! Tailscale one, and the date.
 
 use rune::{El, Icon, el, icon, row, text};
@@ -56,6 +56,9 @@ pub fn view(s: &State) -> El {
     let percent = |key, glyph, v: Option<u8>| {
         v.map(|v| segment(key, glyph, Tool::System, p().faint).child(value(&format!("{v}%"), p().faint)))
     };
+    let ram = system
+        .ram
+        .map(|m| segment("ram", &icons::MEMORY_STICK, Tool::System, p().faint).child(value(&m.label(), p().faint)));
     let battery = system.battery.map(|Battery { percent, charging }| {
         let ink = if percent < LOW_BATTERY && !charging {
             p().warn
@@ -89,7 +92,7 @@ pub fn view(s: &State) -> El {
         .child(el().grow(1.0))
         .children(ip)
         .children(percent("cpu", &icons::CPU, system.cpu))
-        .children(percent("ram", &icons::MEMORY_STICK, system.ram))
+        .children(ram)
         .children(battery)
         .children(clock)
 }
