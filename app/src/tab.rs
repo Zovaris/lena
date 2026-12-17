@@ -55,9 +55,16 @@ impl Tab {
         self.panes.iter_mut().find(|p| p.id == id)
     }
 
-    /// How many panes the tab is split into, for the sidebar.
+    /// How many panes the tab holds, the drawer included.
+    #[cfg(test)]
     pub fn panes(&self) -> usize {
         self.panes.len()
+    }
+
+    /// How many panes the sidebar counts as the tab's split: all but the drawer.
+    pub fn splits(&self) -> usize {
+        let drawer = self.drawer.map(|(id, _)| id).filter(|id| self.pane(*id).is_some());
+        self.panes.len() - usize::from(drawer.is_some())
     }
 
     /// The focused pane's folder, for the chrome.
@@ -219,7 +226,8 @@ const DRAWER: f32 = 0.3;
 /// The user's home folder: `$HOME`, else the account's, read once.
 pub fn home() -> Option<PathBuf> {
     static HOME: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
-    HOME.get_or_init(|| std::env::home_dir().filter(|h| h.is_absolute())).clone()
+    HOME.get_or_init(|| std::env::home_dir().filter(|h| h.is_absolute()))
+        .clone()
 }
 
 /// `path` with the home folder written as `~`.
@@ -361,6 +369,7 @@ mod tests {
         tab.toggle_drawer(None);
         let drawer = tab.layout.focus;
         assert_eq!((tab.panes(), drawer), (3, 2));
+        assert_eq!(tab.splits(), 2, "the drawer is not a split");
         tab.toggle_drawer(None);
         assert_eq!(tab.layout.hidden, Some(drawer));
         assert_eq!(tab.layout.focus, 1, "focus goes back to the pane it came from");

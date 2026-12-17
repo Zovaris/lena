@@ -184,7 +184,7 @@ fn tab_row(s: &State, i: usize) -> El {
     let tab = &s.tabs[i];
     let active = i == s.active;
     let title = label(tab);
-    let panes = tab.panes();
+    let panes = tab.splits();
     let split = (panes > 1).then(|| {
         row()
             .gap(4.0)
