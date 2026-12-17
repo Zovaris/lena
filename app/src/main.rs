@@ -714,6 +714,7 @@ fn apply(settings: &Settings) {
     theme::set_font(settings.font, settings.font_size);
     theme::set_opacity(settings.opacity);
     tab::LIGATURES.store(settings.ligatures, std::sync::atomic::Ordering::Relaxed);
+    shell::ENABLED.store(settings.shell_integration, std::sync::atomic::Ordering::Relaxed);
 }
 
 fn init() -> State {

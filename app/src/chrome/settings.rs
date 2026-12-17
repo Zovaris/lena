@@ -519,8 +519,20 @@ fn terminal(s: &State) -> El {
                         s.settings.show_ip = !s.settings.show_ip;
                         s.changed(&["show-ip"]);
                     },
+                ))
+                .child(toggle(
+                    "shell-integration",
+                    "Shell integration",
+                    s.settings.shell_integration,
+                    |s| {
+                        s.settings.shell_integration = !s.settings.shell_integration;
+                        s.changed(&["shell-integration"]);
+                    },
                 )),
         )
+        .child(hint(
+            "Marks zsh prompts and commands for ⌘↑ ⌘↓ and command blocks. New panes follow a change.",
+        ))
         .child(group(
             "Scrollback",
             hint(&format!(

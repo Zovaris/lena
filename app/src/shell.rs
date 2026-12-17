@@ -8,6 +8,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use portable_pty::CommandBuilder;
 
@@ -46,8 +47,15 @@ fn bundled(dir: &Path) -> Option<(PathBuf, PathBuf)> {
     (zdotdir.join(".zshenv").is_file() && script.is_file()).then_some((zdotdir, script))
 }
 
-/// Points a login zsh at the integration; other shells start untouched.
+/// Whether new shells get the integration: the `shell-integration` setting.
+pub static ENABLED: AtomicBool = AtomicBool::new(true);
+
+/// Points a login zsh at the integration, unless the setting turns it off; other shells start
+/// untouched.
 pub fn integrate(cmd: &mut CommandBuilder) {
+    if !ENABLED.load(Ordering::Relaxed) {
+        return;
+    }
     let zsh = std::env::var("SHELL").is_ok_and(|s| s.rsplit('/').next() == Some("zsh"));
     let Some((zdotdir, script)) = installed().filter(|_| zsh) else {
         return;
@@ -62,6 +70,16 @@ pub fn integrate(cmd: &mut CommandBuilder) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_setting_turns_the_integration_off() {
+        ENABLED.store(false, Ordering::Relaxed);
+        let mut cmd = CommandBuilder::new("zsh");
+        integrate(&mut cmd);
+        ENABLED.store(true, Ordering::Relaxed);
+        assert_eq!(cmd.get_env("ZDOTDIR"), std::env::var_os("ZDOTDIR").as_deref());
+        assert!(cmd.get_env("TERMINAL_SHELL_INTEGRATION").is_none());
+    }
 
     #[test]
     fn zsh_loads_the_user_zshenv_then_the_integration() {

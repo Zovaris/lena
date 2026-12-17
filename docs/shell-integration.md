@@ -17,6 +17,13 @@ When the login shell (`$SHELL`) is zsh, the app writes `app/shell/zsh/.zshenv` a
 
 Tool panels and commands the app runs itself start without it.
 
+## Turning it off
+
+`shell-integration = off` in `~/.config/terminal/config`, or the "Shell integration" switch in
+Settings → Terminal, starts zsh with your own `ZDOTDIR` and environment, as if the app were not
+there. ⌘↑ and ⌘↓ and the command blocks then have no marks to work with, unless you load the
+script by hand as below. A change applies to panes opened after it.
+
 ## Loading it by hand
 
 A shell the app did not start (another login shell, `exec zsh`, a remote host with a copy of

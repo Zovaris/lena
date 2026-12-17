@@ -19,6 +19,8 @@
 //!   normal background, `theme` (default) takes the theme's tint.
 //! - `scrollback = 10000` is how many rows of history each tab keeps; `0` keeps none. A change
 //!   applies to tabs opened after it.
+//! - `shell-integration = off` starts zsh untouched, without the prompt and command marks the
+//!   app injects through `ZDOTDIR`; on by default. A change applies to panes opened after it.
 
 use std::path::{Path, PathBuf};
 
@@ -93,6 +95,8 @@ pub struct Settings {
     pub ssh_tint: Tint,
     /// Rows of history each tab keeps.
     pub scrollback: usize,
+    /// Whether a login zsh starts with the app's prompt and command marks.
+    pub shell_integration: bool,
 }
 
 impl Default for Settings {
@@ -110,6 +114,7 @@ impl Default for Settings {
             show_ip: true,
             ssh_tint: Tint::Theme,
             scrollback: DEFAULT_SCROLLBACK,
+            shell_integration: true,
         }
     }
 }
@@ -157,6 +162,7 @@ impl Settings {
                 ("status-bar", v) => on_off(v, &mut s.status_bar, &mut bad),
                 ("group-tabs", v) => on_off(v, &mut s.group_tabs, &mut bad),
                 ("show-ip", v) => on_off(v, &mut s.show_ip, &mut bad),
+                ("shell-integration", v) => on_off(v, &mut s.shell_integration, &mut bad),
                 ("context-panel", v) => match flag(v) {
                     Some(on) => context_panel = Some(on),
                     None => bad("`on` or `off`"),
@@ -214,6 +220,7 @@ impl Settings {
             "group-tabs" => on(self.group_tabs),
             "show-ip" => on(self.show_ip),
             "context-panel" => on(self.context_panel),
+            "shell-integration" => on(self.shell_integration),
             "opacity" => trim(self.opacity),
             _ => return None,
         })
@@ -364,9 +371,11 @@ mod tests {
             group_tabs: false,
             opacity: 0.85,
             show_ip: false,
+            shell_integration: false,
             ..Settings::default()
         };
         let keys = [
+            "shell-integration",
             "layout",
             "theme",
             "font",
@@ -394,6 +403,14 @@ mod tests {
             ..Settings::default()
         };
         assert_eq!(on.value("context-panel").as_deref(), Some("on"));
+    }
+
+    #[test]
+    fn shell_integration_turns_off() {
+        assert!(parse("").0.shell_integration);
+        assert!(!parse("shell-integration = off").0.shell_integration);
+        let (s, warned) = parse("shell-integration = later");
+        assert_eq!((s.shell_integration, warned), (true, vec![1]));
     }
 
     #[test]
