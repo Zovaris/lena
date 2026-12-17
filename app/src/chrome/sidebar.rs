@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use rune::{El, el, icon, row, text};
 
-use super::{SIDEBAR_W, TOP, activity_mark, icons, keycap, kind_icon, label, mono, preview, ui};
+use super::{SIDEBAR_W, TOP, activity_mark, hover_preview, icons, keycap, kind_icon, label, mono, ui};
 use crate::State;
 use crate::tab::{Tab, home};
 use crate::theme::{backdrop, color, p};
@@ -226,9 +226,7 @@ fn tab_row(s: &State, i: usize) -> El {
         .children(split)
         .children(activity_mark(tab))
         .child(close);
-    if let Some(lines) = preview(tab) {
-        tab_row = tab_row.help(lines);
-    }
+    tab_row = hover_preview(tab_row, i);
     tab_row = if active {
         tab_row.fill(backdrop(s.surface()))
     } else {

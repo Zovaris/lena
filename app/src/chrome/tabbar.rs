@@ -5,7 +5,7 @@
 
 use rune::{Cx, El, el, icon, row, text};
 
-use super::{AFTER_LIGHTS, TOP, activity_mark, icons, kind_icon, label, preview, titlebar, ui};
+use super::{AFTER_LIGHTS, TOP, activity_mark, hover_preview, icons, kind_icon, label, titlebar, ui};
 use crate::State;
 use crate::theme::{backdrop, color, p};
 
@@ -54,9 +54,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             )
             .children(activity_mark(tab))
             .child(close);
-        if let Some(lines) = preview(tab) {
-            tab_el = tab_el.help(lines);
-        }
+        tab_el = hover_preview(tab_el, i);
         tab_el = if active {
             tab_el.fill(backdrop(surface))
         } else {

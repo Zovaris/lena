@@ -41,6 +41,9 @@ pub struct Activity {
     pub agent: Option<Agent>,
     /// Something rang the bell while the tab was in the background: an agent waits for you.
     pub waiting: bool,
+    /// What the agent said it waits for in its last notification ("Claude needs your
+    /// permission to use Bash"), until the tab is seen.
+    pub reason: Option<String>,
     /// The host the foreground `ssh` connects to.
     pub ssh_host: Option<String>,
     /// The exit status of the last command, when the shell reported it.
@@ -142,6 +145,7 @@ impl Tracker {
         }
         if active {
             self.activity.waiting = false;
+            self.activity.reason = None;
             self.activity.unseen_output = false;
         }
         out
@@ -163,6 +167,7 @@ impl Tracker {
             (slot, None) => {
                 if slot.take().is_some() {
                     self.activity.waiting = false;
+                    self.activity.reason = None;
                 }
             }
         }
@@ -225,6 +230,10 @@ impl Tracker {
                 self.finish(None, active, now)
             }
             Signal::Notify { title, body } => {
+                if self.activity.agent.is_some() && !active {
+                    let said = if body.is_empty() { &title } else { &body };
+                    self.activity.reason = (!said.is_empty()).then(|| said.clone());
+                }
                 let title = match (title.is_empty(), &self.activity.agent) {
                     (false, _) => title,
                     (true, Some(agent)) => agent.name.clone(),
@@ -537,6 +546,25 @@ mod tests {
         );
         t.update(&place(None), true, now);
         assert_eq!(t.activity().agent, None);
+    }
+
+    #[test]
+    fn an_agent_notification_says_why_it_waits_until_seen() {
+        let mut t = Tracker::default();
+        let now = Instant::now();
+        let claude = place(Some("claude"));
+        t.update(&claude, false, now);
+        t.queue(vec![Signal::Notify {
+            title: String::new(),
+            body: "Claude needs your permission to use Bash".into(),
+        }]);
+        t.update(&claude, false, now);
+        assert_eq!(
+            t.activity().reason.as_deref(),
+            Some("Claude needs your permission to use Bash")
+        );
+        t.update(&claude, true, now);
+        assert_eq!(t.activity().reason, None);
     }
 
     #[test]

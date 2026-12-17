@@ -95,6 +95,7 @@ const SCENES: &[Scene] = &[
         s.sidebar = false;
     }),
     ("ssh", ssh_scene),
+    ("hover", hover_scene),
     ("settings", |s| {
         chrome_scene(s);
         s.modal = true;
@@ -254,6 +255,21 @@ fn chrome_scene(s: &mut State) {
     s.probing = false;
 }
 
+/// The chrome scene with the pointer resting on the waiting agent's row, its preview card open.
+fn hover_scene(s: &mut State) {
+    chrome_scene(s);
+    s.tabs[2].argv = sh(AGENT);
+    let mut activity = s.tabs[2].activity().clone();
+    activity.reason = Some("Claude needs your permission to run cargo test".into());
+    s.tabs[2].set_activity(activity);
+    s.hovered = Some(2);
+}
+
+/// An agent's last lines, asking for permission, then `cat` to stay open.
+const AGENT: &str = r#"printf '\342\217\272 Update(app/src/tab.rs)\r\n  Added 12 lines, removed 3\r\n\r\n'
+printf 'Bash command: cargo test --workspace\r\nDo you want to proceed? 1. Yes  2. No\r\n'
+exec cat"#;
+
 /// The chrome scene with the active tab on SSH and a low battery.
 fn ssh_scene(s: &mut State) {
     chrome_scene(s);
@@ -346,6 +362,8 @@ pub struct State {
     channels: Vec<Box<dyn notify::Channel>>,
     /// Whether the sidebar is open; closed, the tabs run along the top.
     sidebar: bool,
+    /// The tab whose preview card is open, while the pointer rests on its row.
+    hovered: Option<usize>,
     /// Whether the settings modal is open, and the section it shows.
     modal: bool,
     section: chrome::settings::Section,
@@ -439,6 +457,7 @@ impl State {
         }
         self.active += 1;
         self.tabs.insert(self.active, tab);
+        self.hovered = None;
         self.watch();
     }
 
@@ -450,6 +469,7 @@ impl State {
         }
         if i < self.tabs.len() {
             self.tabs.remove(i);
+            self.hovered = None;
             if self.active > i || self.active == self.tabs.len() {
                 self.active -= 1;
             }
@@ -640,6 +660,7 @@ fn init() -> State {
         title: String::new(),
         channels: Vec::new(),
         sidebar: true,
+        hovered: None,
         modal: false,
         section: chrome::settings::Section::default(),
         config: None,
@@ -1005,6 +1026,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(copymode::view(pane, origin, w))
         .children(quick::view(pane, origin))
         .children(bars)
+        .children(chrome::hover_card(s))
         .children(
             s.picker
                 .as_ref()
@@ -1366,6 +1388,38 @@ mod tests {
             assert!(rect(&open, &a)[1] < rect(&open, &b)[1], "{a} above {b}");
             assert!(rect(&closed, &a)[0] < rect(&closed, &b)[0], "{a} left of {b}");
         }
+    }
+
+    #[test]
+    fn resting_on_a_tab_opens_its_preview_card_beside_the_sidebar() {
+        let mut rt = frame(chrome_scene);
+        let row = rect(&rt, "tab-2");
+        let (x, y) = (row[0] + row[2] / 2.0, row[1] + row[3] / 2.0);
+        rt.pointer_move(x, y);
+        rt.frame(0.1);
+        assert!(rt.presented("hover-card").is_none(), "not before the delay");
+        rt.pointer_move(x + 1.0, y);
+        rt.frame(0.2);
+        rt.frame(0.45);
+        rt.frame(0.5);
+        let card = rect(&rt, "hover-card");
+        assert!(card[0] >= chrome::SIDEBAR_W, "beside the sidebar at {card:?}");
+        assert_eq!(rt.state.hovered, Some(2));
+        rt.pointer_move(chrome::SIDEBAR_W + 300.0, 500.0);
+        rt.frame(0.6);
+        rt.frame(0.7);
+        assert!(rt.presented("hover-card").is_none(), "closed on leave");
+    }
+
+    #[test]
+    fn the_preview_card_sits_under_a_top_tab() {
+        let rt = frame(|s| {
+            hover_scene(s);
+            s.sidebar = false;
+        });
+        let (card, tab) = (rect(&rt, "hover-card"), rect(&rt, "tab-2"));
+        assert!(card[1] >= tab[1] + tab[3], "under the tab at {card:?}");
+        assert!(rt.presented("hover-card-waiting").is_some());
     }
 
     #[test]

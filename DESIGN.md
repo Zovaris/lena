@@ -13,7 +13,9 @@
   branch, and the worktree name when the folder is a linked worktree), the SSH host for SSH tabs,
   otherwise the folder. Each tab is one line: an icon for what runs (shell, editor, agent,
   Docker, or a server for SSH), its title, and only when needed the split count, a spinner while a
-  command runs, and the attention dots. A "New tab ⌘T" row closes the list.
+  command runs, and the attention dots. A "New tab ⌘T" row closes the list. Resting the pointer
+  on a tab for a moment opens a preview card beside it: its title, folder and branch (or host),
+  what a waiting agent asked for, and the last four lines of its screen.
 - The macOS window buttons sit in the sidebar's top strip. Nothing overlaps them in any state.
 - **Title bar** over the terminal: the program in front and its folder (or host), then buttons
   for the sidebar, search and settings.

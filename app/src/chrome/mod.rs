@@ -194,10 +194,108 @@ fn label(tab: &Tab) -> String {
     }
 }
 
-/// The last lines of the tab's screen, shown when the pointer rests on it.
-fn preview(tab: &Tab) -> Option<String> {
-    let lines = tab.preview_lines(4);
-    (!lines.is_empty()).then(|| lines.join("\n"))
+/// How long the pointer rests on a tab before its preview card opens.
+const HOVER_DELAY: std::time::Duration = std::time::Duration::from_millis(250);
+/// Width of the preview card.
+const CARD_W: f32 = 320.0;
+/// Rows of the tab's screen the preview card shows.
+const CARD_LINES: usize = 4;
+
+/// Makes `el`, tab `i`'s row or top tab, open its preview card once the pointer rests on it,
+/// and close it when the pointer leaves.
+fn hover_preview(el: El, i: usize) -> El {
+    el.hover_delays(HOVER_DELAY, std::time::Duration::ZERO).on_hover_change(
+        move |s: &mut State, inside, _: &mut rune::Tx| {
+            if inside {
+                s.hovered = Some(i);
+            } else if s.hovered == Some(i) {
+                s.hovered = None;
+            }
+        },
+    )
+}
+
+/// The preview card of the tab the pointer rests on: beside its sidebar row, or under its top
+/// tab, so it never reaches the window buttons. It shows the tab's label, its folder and
+/// branch (or host), what an agent waits for, and the last lines of its screen.
+pub fn hover_card(s: &State) -> Option<El> {
+    let i = s.hovered.filter(|&i| i < s.tabs.len() && !s.modal && s.picker.is_none())?;
+    let tab = &s.tabs[i];
+    let place = &tab.place;
+    let a = tab.activity();
+    let header = rune::row().gap(8.0).center_y().child(kind_icon(tab, 14.0, true)).child(
+        text(label(tab))
+            .font(ui(12.5, 600.0))
+            .color(color(p().fg))
+            .max_lines(1)
+            .shrink(),
+    );
+    let at = match &place.ssh {
+        Some(host) => Some((host.clone(), p().ssh)),
+        None => tab.cwd().map(|cwd| {
+            let mut at = crate::tab::tilde(cwd);
+            if let Some(git) = &place.git {
+                at = format!("{at} · {}", git.branch);
+            }
+            (at, p().faint)
+        }),
+    };
+    let at = at.map(|(at, ink)| {
+        text(at)
+            .font(mono(11.0, 400.0))
+            .color(color(ink))
+            .max_lines(1)
+            .elide_head()
+    });
+    let waiting = (a.agent.is_some() && (a.waiting || a.reason.is_some())).then(|| {
+        let reason = a.reason.clone().unwrap_or_else(|| "Waiting for you".into());
+        rune::row()
+            .key("hover-card-waiting")
+            .gap(6.0)
+            .center_y()
+            .child(el().w(6.0).h(6.0).radius(3.0).fill(color(p().warn)))
+            .child(
+                text(reason)
+                    .font(ui(11.5, 500.0))
+                    .color(color(p().warn))
+                    .max_lines(2)
+                    .shrink(),
+            )
+    });
+    let lines = tab.preview_lines(CARD_LINES);
+    let screen = (!lines.is_empty()).then(|| {
+        rune::col()
+            .key("hover-card-lines")
+            .w_full()
+            .padding(8.0)
+            .radius(6.0)
+            .fill(color(s.surface()))
+            .children(
+                lines
+                    .into_iter()
+                    .map(|line| text(line).font(mono(11.0, 400.0)).color(color(p().dim)).max_lines(1)),
+            )
+    });
+    let side = if s.sidebar {
+        rune::Side::Right
+    } else {
+        rune::Side::Bottom
+    };
+    Some(
+        rune::col()
+            .key("hover-card")
+            .anchored(format!("tab-{i}"), side, rune::Align::Start, 8.0)
+            .w(CARD_W)
+            .padding(10.0)
+            .gap(6.0)
+            .radius(8.0)
+            .fill(color(p().bar))
+            .border(1.0, color(p().line))
+            .child(header)
+            .children(at)
+            .children(waiting)
+            .children(screen),
+    )
 }
 
 /// A keyboard shortcut drawn as a small keycap.
