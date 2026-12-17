@@ -31,8 +31,10 @@ pub const FAMILY: &str = "JetBrains Mono";
 /// The grid's families: JetBrains Mono, then the bundled Nerd Font symbols for the icons
 /// prompts and file managers draw from the Private Use Area.
 pub const MONO_FAMILIES: &str = "JetBrains Mono, Symbols Nerd Font Mono";
-pub const FONT_SIZE: f32 = 13.0;
-pub const CELL_W: f32 = FONT_SIZE * 0.6;
+/// A cell is 8 points wide, a whole number of pixels at 1×, 1.5× and 2×, so every glyph lands on
+/// the same pixel phase and rasterises as sharply in each column. JetBrains Mono advances 0.6 em.
+pub const CELL_W: f32 = 8.0;
+pub const FONT_SIZE: f32 = CELL_W / 0.6;
 pub const CELL_H: f32 = 16.0;
 
 /// Background of the top and bottom bars.

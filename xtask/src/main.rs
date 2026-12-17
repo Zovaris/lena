@@ -52,7 +52,7 @@ const APPS: &[Scene] = &[
 
 /// Window size in points for app scenes: 100×30 cells, as the reference screenshots, plus the
 /// tab bar, the status bar and the padding around the grid.
-const APP_SIZE: &str = "792x554";
+const APP_SIZE: &str = "812x554";
 
 /// A channel may differ by this much before the pixel counts as changed.
 const CHANNEL_TOLERANCE: u8 = 8;
