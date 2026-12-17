@@ -59,6 +59,10 @@ const SCENES: &[Scene] = &[
         at: 3.5,
     },
     Scene { name: "split", at: 2.5 },
+    Scene {
+        name: "palette",
+        at: 2.5,
+    },
 ];
 
 /// Full-screen apps, recorded into `snapshots/apps/` and compared with `references/`.
