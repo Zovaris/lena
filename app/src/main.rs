@@ -442,6 +442,9 @@ pub struct State {
     focus: bool,
     /// The tab whose preview card is open, while the pointer rests on its row.
     hovered: Option<usize>,
+    /// The top tab whose close button the pointer is on; an inactive tab's button only shows
+    /// then, so only then does it close the tab.
+    over_close: Option<usize>,
     /// Whether the settings modal is open, and the section it shows.
     modal: bool,
     section: chrome::settings::Section,
@@ -763,6 +766,7 @@ fn init() -> State {
         sidebar: true,
         focus: false,
         hovered: None,
+        over_close: None,
         modal: false,
         section: chrome::settings::Section::default(),
         config: None,
@@ -1455,6 +1459,39 @@ mod tests {
         rt.frame(0.2);
         assert_eq!(rt.state.active, 0);
         assert!(rt.presented("tab-0").is_some(), "the picked tab scrolls into view");
+    }
+
+    #[test]
+    fn a_hidden_close_button_takes_no_press() {
+        let mut rt = frame(|s| {
+            chrome_scene(s);
+            s.sidebar = false;
+        });
+        let tabs = rt.state.tabs.len();
+        let other = rt.state.order().into_iter().find(|&i| i != rt.state.active).unwrap();
+        let tab = rect(&rt, &format!("tab-{other}"));
+        let (x, y) = (tab[0] + tab[2] - 13.0, tab[1] + tab[3] / 2.0);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.016);
+        assert_eq!(
+            rt.state.tabs.len(),
+            tabs,
+            "a press where the hidden button sits keeps the tab"
+        );
+        assert_eq!(rt.state.active, other, "and picks it");
+        let next = rt.state.order().into_iter().find(|&i| i != rt.state.active).unwrap();
+        let tab = rect(&rt, &format!("tab-{next}"));
+        let (x, y) = (tab[0] + tab[2] - 13.0, tab[1] + tab[3] / 2.0);
+        rt.pointer_move(x, y);
+        rt.frame(0.1);
+        rt.pointer_move(x, y + 0.5);
+        rt.frame(0.3);
+        rt.frame(0.4);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(0.45);
+        assert_eq!(rt.state.tabs.len(), tabs - 1, "once shown, it closes the tab");
     }
 
     #[test]

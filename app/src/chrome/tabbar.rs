@@ -5,7 +5,8 @@
 //! Tabs never shrink below [`TAB_MIN`]. When they no longer all fit, the bar shows the run of
 //! tabs that fits around the active one and a compact button counting the rest, which opens a
 //! list of every tab. Only the active tab keeps room for its close button; the others show it
-//! over the end of their title while the pointer is on them.
+//! over the end of their title while the pointer is on them, and it closes the tab only once
+//! it shows.
 
 use rune::{Cx, El, PopupItem, PopupMenu, Tx, el, icon, row, text};
 
@@ -19,6 +20,8 @@ const CLOSE: f32 = 18.0;
 const TAB_MAX: f32 = 200.0;
 /// The narrowest a tab gets: its icon and a few characters of its title.
 pub const TAB_MIN: f32 = 100.0;
+/// How long the pointer rests on an inactive tab's hidden close button before it counts as shown.
+const SHOWN: std::time::Duration = std::time::Duration::from_millis(100);
 /// Space between the bar's children.
 const GAP: f32 = 2.0;
 /// Width of the button that lists the tabs that do not fit.
@@ -78,7 +81,15 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .center()
             .hover(color(p().line))
             .label(format!("Close {title}"))
-            .on_press(move |s: &mut State, tx: &mut rune::Tx| s.close_or_quit(i, tx))
+            .on_press(move |s: &mut State, tx: &mut rune::Tx| {
+                // An inactive tab's button is hidden until the pointer is on it; a press it
+                // never showed for picks the tab instead.
+                if active || s.over_close == Some(i) {
+                    s.close_or_quit(i, tx);
+                } else {
+                    s.active = i;
+                }
+            })
             .child(icon(&icons::X, 11.0).color(color(p().dim)));
         // Only the active tab keeps room for its close button; on the others it shows over the
         // end of the title while the pointer is on the tab, so the titles get that space.
@@ -90,6 +101,15 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .radius(4.0)
                 .fill(backdrop(p().bar))
                 .group_opacity(0.0, 1.0)
+                // It takes presses once it has faded in, not on the press that reveals it.
+                .hover_delays(SHOWN, std::time::Duration::ZERO)
+                .on_hover_change(move |s: &mut State, inside, _: &mut rune::Tx| {
+                    if inside {
+                        s.over_close = Some(i);
+                    } else if s.over_close == Some(i) {
+                        s.over_close = None;
+                    }
+                })
                 .child(close.fill(color(p().hover)))
         };
         let mut tab_el = row()
