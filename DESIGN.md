@@ -20,8 +20,9 @@
 - **Sidebar closed**: the tabs move up into the top row beside the window buttons, as horizontal
   tabs. Tabs never disappear.
 - **Status bar** across the full width: folder, git branch with change counts and worktree,
-  running containers on the left; CPU, memory, battery and clock on the right. Each part opens a
-  panel for its tool (git, Docker, system).
+  running containers on the left; IP address (Tailscale while connected), CPU, memory, battery
+  and clock on the right. Each part opens a panel for its tool (git, Docker, system); the address
+  copies itself, and a setting masks it.
 
 ## Visual language
 
@@ -37,8 +38,16 @@
 
 ## Settings and modes
 
-- A settings modal with three presets:
-  - **Minimal**: tabs on top only.
+- A settings modal (⌘, or the gear in the title bar) with sections for Layout, Theme, Font,
+  Terminal and Shortcuts; SSH hosts and Passwords are placeholders for now. Changes apply at
+  once and are written to the config file. Escape or a click outside closes it.
+- Three layout presets:
+  - **Minimal**: tabs on top only, no status bar.
   - **Balanced** (default): the A2 layout, sidebar and status bar.
-  - **Full**: Balanced plus a context panel on the right.
+  - **Full**: Balanced plus a context panel on the right. Until the panel exists, Full adds the
+    status bar's extra readings (both IP addresses and the date).
+- Themes: Graphite (default), Graphite Light, Rosé Pine and Ayu. A theme colors the chrome and
+  the terminal's ANSI colors together.
+- The window background can be translucent (opacity 0.5–1, 0.95 by default) over a blur of the
+  desktop; text always stays opaque.
 - **Focus mode** hides all chrome but a thin title line and leaves only the terminal.
