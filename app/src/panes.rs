@@ -600,50 +600,66 @@ impl Pane {
         }
     }
 
-    /// Takes the rows the terminal thread published; true when any changed. A selection over a
-    /// row whose text changed is dropped.
+    /// Takes the rows the terminal thread published; true when any changed.
     pub fn pump(&mut self) -> bool {
-        let Some(term) = &self.term else { return false };
         let mut changed = false;
-        while let Some(batch) = term.try_recv() {
-            self.cols = batch.cols;
-            if let Some(cursor) = batch.cursor {
-                self.cursor = cursor;
-            }
-            if batch.viewport.offset != self.viewport.offset && !batch.viewport.at_bottom() {
-                self.selection = None;
-            }
-            self.viewport = batch.viewport;
-            self.found = batch.found;
-            self.blocks = batch.blocks;
-            self.tracker.queue(batch.signals);
-            let rows = usize::from(batch.rows);
-            self.rows.resize_with(rows, || Rc::new(empty_row()));
-            self.plain.resize_with(rows, PlainRow::default);
-            self.lines.resize_with(rows, Vec::new);
-            for row in batch.changed {
-                let y = usize::from(row.y);
-                if y >= rows {
-                    continue;
-                }
-                let line = chars(&row);
-                if self.lines[y].iter().any(|c| !c.is_whitespace())
-                    && line != self.lines[y]
-                    && let Some(sel) = self.selection
-                    && sel.columns(&self.lines, row.y, self.cols).is_some()
-                {
-                    self.selection = None;
-                }
-                self.rows[y] = self.shaped.row(&row);
-                self.lines[y] = line;
-                self.plain[y] = row;
-            }
+        while let Some(batch) = self.term.as_ref().and_then(Handle::try_recv) {
+            self.apply(batch);
             changed = true;
         }
         if changed {
             self.shaped.trim();
         }
         changed
+    }
+
+    /// Takes one batch. A selection moves with its lines when output or the wheel moves the
+    /// screen through the scrollback, and is dropped when the text under it changes.
+    fn apply(&mut self, batch: vt::Batch) {
+        self.cols = batch.cols;
+        if let Some(cursor) = batch.cursor {
+            self.cursor = cursor;
+        }
+        let rows = usize::from(batch.rows);
+        let moved = batch.viewport.offset as i64 - self.viewport.offset as i64;
+        if moved != 0 && self.viewport.len > 0 {
+            if let Some(sel) = &mut self.selection
+                && !sel.shift(moved, batch.rows)
+            {
+                self.selection = None;
+            }
+            let n = (moved.unsigned_abs() as usize).min(self.lines.len());
+            if moved > 0 {
+                self.lines.drain(..n);
+            } else {
+                self.lines.splice(..0, std::iter::repeat_n(Vec::new(), n));
+                self.lines.truncate(rows);
+            }
+        }
+        self.viewport = batch.viewport;
+        self.found = batch.found;
+        self.blocks = batch.blocks;
+        self.tracker.queue(batch.signals);
+        self.rows.resize_with(rows, || Rc::new(empty_row()));
+        self.plain.resize_with(rows, PlainRow::default);
+        self.lines.resize_with(rows, Vec::new);
+        for row in batch.changed {
+            let y = usize::from(row.y);
+            if y >= rows {
+                continue;
+            }
+            let line = chars(&row);
+            if self.lines[y].iter().any(|c| !c.is_whitespace())
+                && line != self.lines[y]
+                && let Some(sel) = self.selection
+                && sel.columns(&self.lines, row.y, self.cols).is_some()
+            {
+                self.selection = None;
+            }
+            self.rows[y] = self.shaped.row(&row);
+            self.lines[y] = line;
+            self.plain[y] = row;
+        }
     }
 
     /// Builds the rows again in the current font, and asks the terminal for every row in the
@@ -835,6 +851,61 @@ mod tests {
 
     fn rect(l: &Layout, id: PaneId) -> Rect {
         l.layout(AREA).0.into_iter().find(|(i, _)| *i == id).unwrap().1
+    }
+
+    fn batch(offset: u64, lines: &[&str]) -> vt::Batch {
+        vt::Batch {
+            cols: 10,
+            rows: lines.len() as u16,
+            changed: lines
+                .iter()
+                .enumerate()
+                .map(|(y, t)| PlainRow {
+                    y: y as u16,
+                    text: format!("{t:<10}"),
+                    ..PlainRow::default()
+                })
+                .collect(),
+            cursor: None,
+            viewport: Viewport {
+                offset,
+                total: offset + lines.len() as u64,
+                len: lines.len() as u64,
+            },
+            found: None,
+            signals: Vec::new(),
+            blocks: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_selection_follows_its_lines_as_output_scrolls() {
+        let mut pane = Pane::new(0, PaneKind::Shell, Vec::new(), None, (10, 3));
+        pane.apply(batch(0, &["one", "two", "three"]));
+        pane.selection = Some(Selection {
+            anchor: (0, 1),
+            head: (2, 1),
+            unit: selection::Unit::Cell,
+        });
+        pane.apply(batch(1, &["two", "three", "four"]));
+        let sel = pane.selection.expect("kept while its line is on screen");
+        assert_eq!((sel.anchor, sel.head), ((0, 0), (2, 0)));
+        assert_eq!(sel.text(&pane.lines), "two");
+        pane.apply(batch(2, &["three", "four", "five"]));
+        assert_eq!(pane.selection, None, "dropped once its line scrolled away");
+    }
+
+    #[test]
+    fn a_selection_is_dropped_when_its_text_changes() {
+        let mut pane = Pane::new(0, PaneKind::Shell, Vec::new(), None, (10, 2));
+        pane.apply(batch(0, &["one", "two"]));
+        pane.selection = Some(Selection {
+            anchor: (0, 0),
+            head: (2, 0),
+            unit: selection::Unit::Cell,
+        });
+        pane.apply(batch(0, &["uno", "two"]));
+        assert_eq!(pane.selection, None);
     }
 
     #[test]

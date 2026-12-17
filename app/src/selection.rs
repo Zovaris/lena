@@ -65,6 +65,26 @@ impl Selection {
         }
     }
 
+    /// Moves the selection with its text when the screen's rows move `rows` up (negative:
+    /// down) through the scrollback, so it stays on the same scrollback lines. An end that
+    /// leaves a screen of `height` rows stops at its edge; false when the whole selection left.
+    pub fn shift(&mut self, rows: i64, height: u16) -> bool {
+        let last = i64::from(height) - 1;
+        let moved = |p: Point| (p.0, i64::from(p.1) - rows);
+        let (a, h) = (moved(self.anchor), moved(self.head));
+        if (a.1 < 0 && h.1 < 0) || (a.1 > last && h.1 > last) || last < 0 {
+            return false;
+        }
+        let clamp = |(x, y): (u16, i64)| match y {
+            y if y < 0 => (0, 0),
+            y if y > last => (u16::MAX, last as u16),
+            y => (x, y as u16),
+        };
+        self.anchor = clamp(a);
+        self.head = clamp(h);
+        true
+    }
+
     /// Whether the press has not covered more than the cell it started on.
     pub fn is_empty(&self) -> bool {
         self.unit == Unit::Cell && self.anchor == self.head
@@ -193,6 +213,22 @@ mod tests {
         };
         assert_eq!(all.text(&l), "字a日本");
         assert_eq!(Selection::new((3, 0), Unit::Word).text(&l), "字a日本");
+    }
+
+    #[test]
+    fn a_selection_moves_with_its_lines_and_stops_at_the_edge() {
+        let mut s = Selection {
+            anchor: (2, 3),
+            head: (4, 5),
+            unit: Unit::Cell,
+        };
+        assert!(s.shift(2, 10));
+        assert_eq!((s.anchor, s.head), ((2, 1), (4, 3)));
+        assert!(s.shift(-1, 10));
+        assert_eq!((s.anchor, s.head), ((2, 2), (4, 4)));
+        assert!(s.shift(3, 10), "half still on screen");
+        assert_eq!((s.anchor, s.head), ((0, 0), (4, 1)));
+        assert!(!s.shift(5, 10), "gone off the top");
     }
 
     #[test]
