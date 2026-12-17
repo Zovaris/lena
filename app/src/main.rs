@@ -1496,6 +1496,29 @@ mod tests {
     }
 
     #[test]
+    fn the_context_panel_scrolls_in_a_short_window() {
+        // Room for the sidebar's tabs, not for every section of the panel.
+        const H: f32 = 420.0;
+        let mut s = init();
+        context_scene(&mut s);
+        let env = Env {
+            system_dark: true,
+            scale: 2.0,
+        };
+        let mut rt = Runtime::new(s, view, (960.0, H), env);
+        rt.frame(0.0);
+        let body = rect(&rt, "context-body");
+        assert!(body[1] + body[3] <= H - chrome::BOTTOM + 0.5, "{body:?}");
+        let bar = rect(&rt, "statusbar");
+        assert!(bar[1] + bar[3] <= H + 0.5, "the status bar stays in the window");
+        let last = rect(&rt, "context-ip-tailscale");
+        assert!(
+            last[1] + last[3] > body[1] + body[3],
+            "the last section is scrolled out of view"
+        );
+    }
+
+    #[test]
     fn tab_shortcuts_follow_the_shown_order() {
         let mut s = init();
         interleaved(&mut s);

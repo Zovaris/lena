@@ -33,7 +33,8 @@
   agent with its task and whether it waits for you), Docker (running containers), System (CPU,
   memory, battery) and Network (local and Tailscale addresses, masked with the status bar's).
   It shows only what the probe already sampled, so it adds no work of its own. Its header sits
-  level with the title bar, far from the window buttons.
+  level with the title bar, far from the window buttons; when the window is too short for every
+  section, the sections scroll under it with the wheel.
 
 ## Visual language
 

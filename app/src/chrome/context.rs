@@ -222,7 +222,8 @@ fn network(system: &System, show: bool) -> Vec<Fact> {
     facts
 }
 
-/// The panel: a header level with the title bar, then the focused tab's sections.
+/// The panel: a header level with the title bar, then the focused tab's sections, which
+/// scroll with the wheel when the window is too short for all of them.
 pub fn view(s: &State) -> El {
     let tab = &s.tabs[s.active];
     let sections = sections(&tab.place, tab.activity(), &s.system, s.settings.show_ip);
@@ -251,10 +252,17 @@ pub fn view(s: &State) -> El {
                 .key("context-body")
                 .w_full()
                 .grow(1.0)
-                .px(12.0)
-                .py(10.0)
-                .gap(14.0)
-                .children(sections.into_iter().map(section)),
+                .min_h(0.0)
+                .scroll(rune::ScrollSpec::default())
+                .scroll_edge_fade(12.0)
+                .child(
+                    rune::col()
+                        .w_full()
+                        .px(12.0)
+                        .py(10.0)
+                        .gap(14.0)
+                        .children(sections.into_iter().map(section)),
+                ),
         )
 }
 

@@ -58,6 +58,7 @@ pub fn view(s: &State, cx: &mut Cx<State>, body: El) -> El {
         .key("content")
         .w_full()
         .grow(1.0)
+        .min_h(0.0)
         .children(s.sidebar.then(|| sidebar::view(s)))
         .child(main)
         .children(context::shown(s).then(|| context::view(s)));
