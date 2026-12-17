@@ -13,6 +13,8 @@ use crate::theme::{color, p};
 use crate::update::{self, Status};
 
 const W: f32 = 620.0;
+/// What a row says in place of the keycap for an action that only runs from the palette.
+pub const NO_SHORTCUT: &str = "no shortcut";
 const H: f32 = 500.0;
 
 /// The open overlay.
@@ -215,7 +217,18 @@ pub(super) fn group(prefix: &str, c: Category, rows: Vec<&'static Entry>) -> El 
                         .grow(1.0)
                         .shrink(),
                 )
-                .children(e.chord.map(|c| keycap_text(c.label())))
+                .child(e.chord.map_or_else(
+                    || {
+                        text(NO_SHORTCUT)
+                            .key(format!(
+                                "{prefix}-no-shortcut-{}",
+                                e.title.to_lowercase().replace(' ', "-")
+                            ))
+                            .font(ui(11.0, 400.0))
+                            .color(color(p().faint))
+                    },
+                    |c| keycap_text(c.label()),
+                ))
         }))
 }
 

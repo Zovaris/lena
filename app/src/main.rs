@@ -1608,6 +1608,13 @@ mod tests {
         assert!(rt.presented("help-group-tabs").is_some());
         assert!(rt.presented("help-check-updates").is_some());
         let mut s = rt.state;
+        s.help.as_mut().unwrap().query = "check for updates".into();
+        let rt = frame_with(s);
+        assert!(
+            rt.presented("help-group-no-shortcut-check-for-updates").is_some(),
+            "a palette-only action says it has no shortcut"
+        );
+        let mut s = rt.state;
         s.help.as_mut().unwrap().query = "split".into();
         let rt = frame_with(s);
         assert!(rt.presented("help-group-tabs").is_none());
