@@ -2,6 +2,7 @@
 //! selection and input-method composition, and where the probe last saw it.
 
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -25,6 +26,8 @@ pub struct Tab {
     pub term: Option<Handle>,
     pub cols: u16,
     pub rows: Vec<Rc<GridRow>>,
+    /// The rows built for what is on screen, by content, so a row that scrolls keeps its shape.
+    pub shaped: Shaped,
     /// The rows as the terminal sent them, redrawn with the highlight while selected.
     pub plain: Vec<PlainRow>,
     /// Each row's characters, one per column, for selecting words and copying.
@@ -63,6 +66,7 @@ impl Tab {
             term: None,
             cols,
             rows: (0..rows).map(|_| Rc::new(empty_row())).collect(),
+            shaped: Shaped::default(),
             plain: Vec::new(),
             lines: Vec::new(),
             selection: None,
@@ -122,11 +126,14 @@ impl Tab {
                 {
                     self.selection = None;
                 }
-                self.rows[y] = Rc::new(grid_row(&row, &[], None));
+                self.rows[y] = self.shaped.row(&row);
                 self.lines[y] = line;
                 self.plain[y] = row;
             }
             changed = true;
+        }
+        if changed {
+            self.shaped.trim();
         }
         changed
     }
@@ -269,6 +276,29 @@ fn empty_row() -> GridRow {
     GridRow::new(String::new(), Vec::new(), style())
 }
 
+/// Rows already built, by content without their line, while some screen still shows them.
+/// Scrolling moves every row to another line; a row found here keeps the layout Rune shaped for
+/// it, so only rows new to the screen are shaped again. Wide and multi-codepoint cells are
+/// shaped one by one, so reshaping a screen of them costs far more than plain text.
+#[derive(Default)]
+pub struct Shaped(HashMap<PlainRow, Rc<GridRow>>);
+
+impl Shaped {
+    /// The row to draw for `p`, the one already built for the same content when there is one.
+    pub fn row(&mut self, p: &PlainRow) -> Rc<GridRow> {
+        let key = PlainRow { y: 0, ..p.clone() };
+        self.0
+            .entry(key)
+            .or_insert_with(|| Rc::new(grid_row(p, &[], None)))
+            .clone()
+    }
+
+    /// Forgets the rows nothing else holds any more.
+    pub fn trim(&mut self) {
+        self.0.retain(|_, row| Rc::strong_count(row) > 1);
+    }
+}
+
 /// Each column's character, the first of a pinned cell's text in its column.
 fn chars(p: &PlainRow) -> Vec<char> {
     let mut line: Vec<char> = p.text.chars().collect();
@@ -282,7 +312,7 @@ fn chars(p: &PlainRow) -> Vec<char> {
 
 /// The row to draw for `p`, with the column ranges in `lit` drawn over its own fills and the
 /// columns in `underline` underlined.
-pub(crate) fn grid_row(p: &PlainRow, lit: &[(u16, u16, Rgb)], underline: Option<(u16, u16)>) -> GridRow {
+fn grid_row(p: &PlainRow, lit: &[(u16, u16, Rgb)], underline: Option<(u16, u16)>) -> GridRow {
     let mut spans: Vec<Span> = p
         .spans
         .iter()
@@ -327,6 +357,22 @@ mod tests {
         let mut tab = Tab::new(Vec::new(), Some(PathBuf::from("/tmp/start")), (10, 2));
         tab.place = place;
         tab
+    }
+
+    #[test]
+    fn a_row_that_scrolls_keeps_its_built_row() {
+        let mut shaped = Shaped::default();
+        let row = |y, text: &str| PlainRow {
+            y,
+            text: text.into(),
+            ..PlainRow::default()
+        };
+        let first = shaped.row(&row(5, "日本"));
+        assert!(Rc::ptr_eq(&first, &shaped.row(&row(4, "日本"))));
+        assert!(!Rc::ptr_eq(&first, &shaped.row(&row(4, "中文"))));
+        drop(first);
+        shaped.trim();
+        assert!(shaped.0.is_empty(), "rows nothing holds are forgotten");
     }
 
     #[test]

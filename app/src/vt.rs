@@ -33,7 +33,7 @@ const PARSE_BUDGET: Duration = Duration::from_millis(4);
 const SEARCH_BUDGET: Duration = Duration::from_millis(2);
 
 /// One screen row as the UI draws it.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct PlainRow {
     pub y: u16,
     pub text: String,
@@ -48,7 +48,7 @@ pub struct PlainRow {
 }
 
 /// A byte range of a row's text with its color and attributes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TextSpan {
     pub start: usize,
     pub end: usize,

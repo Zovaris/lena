@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use rune::text::TextSystem;
 use rune::{Cx, El, Env, GridRow, Runtime, grid};
 
-use crate::tab::grid_row;
+use crate::tab::Shaped;
 use crate::theme::{ANSI, BG, CELL_H, CELL_W, FAMILY, FG};
 use crate::vt::{Cell, plain_row};
 
@@ -128,15 +128,9 @@ fn cells(mix: Mix, n: usize) -> Vec<Cell> {
 }
 
 /// The screen at `frame` with the stream scrolling `scroll` lines a frame.
-fn rows(mix: Mix, scroll: usize, frame: usize) -> Vec<Rc<GridRow>> {
+fn rows(shaped: &mut Shaped, mix: Mix, scroll: usize, frame: usize) -> Vec<Rc<GridRow>> {
     (0..ROWS)
-        .map(|y| {
-            Rc::new(grid_row(
-                &plain_row(y, &cells(mix, frame * scroll + usize::from(y))),
-                &[],
-                None,
-            ))
-        })
+        .map(|y| shaped.row(&plain_row(y, &cells(mix, frame * scroll + usize::from(y)))))
         .collect()
 }
 
@@ -165,9 +159,10 @@ fn measure(mix: Mix, scroll: usize) {
         system_dark: true,
         scale: 2.0,
     };
+    let mut shaped = Shaped::default();
     let mut rt = Runtime::with_text(
         Bench {
-            rows: rows(mix, scroll, 0),
+            rows: rows(&mut shaped, mix, scroll, 0),
         },
         view,
         size,
@@ -178,7 +173,8 @@ fn measure(mix: Mix, scroll: usize) {
     let mut times = Vec::with_capacity(FRAMES);
     for f in 1..=WARMUP + FRAMES {
         let start = Instant::now();
-        rt.state.rows = rows(mix, scroll, f);
+        rt.state.rows = rows(&mut shaped, mix, scroll, f);
+        shaped.trim();
         rt.invalidate();
         rt.frame(f as f64 / 120.0);
         std::hint::black_box(rt.instances().len());
