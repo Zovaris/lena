@@ -1,13 +1,16 @@
 //! The status bar across the window's foot: where the active tab is on the left (the SSH host,
 //! or the folder, git branch with its changes and worktree, which describe the local machine and
-//! so hide on SSH) and running containers, the machine on the right (CPU, memory, battery,
-//! clock). Each part opens its panel. Only SSH, changes and a low battery take color.
+//! so hide on SSH) and running containers, the machine on the right (IP address, CPU, memory,
+//! battery, clock). Each part opens its panel, but the address, which a press copies. Only SSH,
+//! changes and a low battery take color. The Full layout adds the local address beside the
+//! Tailscale one, and the date.
 
 use rune::{El, Icon, el, icon, row, text};
 
 use super::{BOTTOM, Tool, icons, mono, on_open_tool};
 use crate::State;
-use crate::probe::Battery;
+use crate::probe::{Battery, Network};
+use crate::settings::Layout;
 use crate::tab::tilde;
 use crate::theme::{Rgb, backdrop, color, p};
 
@@ -61,8 +64,15 @@ pub fn view(s: &State) -> El {
         };
         segment("battery", &icons::BATTERY_MEDIUM, Tool::System, ink).child(value(&format!("{percent}%"), ink))
     });
+    let full = s.settings.layout == Layout::Full;
+    let time = if full && !system.date.is_empty() {
+        format!("{} {}", system.date, system.clock)
+    } else {
+        system.clock.clone()
+    };
     let clock = (!system.clock.is_empty())
-        .then(|| segment("clock", &icons::CLOCK, Tool::System, p().faint).child(value(&system.clock, p().dim)));
+        .then(|| segment("clock", &icons::CLOCK, Tool::System, p().faint).child(value(&time, p().dim)));
+    let ip = network(&system.network, full, s.settings.show_ip);
     row()
         .key("statusbar")
         .w_full()
@@ -77,10 +87,58 @@ pub fn view(s: &State) -> El {
         .children(git)
         .children(docker)
         .child(el().grow(1.0))
+        .children(ip)
         .children(percent("cpu", &icons::CPU, system.cpu))
         .children(percent("ram", &icons::MEMORY_STICK, system.ram))
         .children(battery)
         .children(clock)
+}
+
+/// What the address segment shows: the Tailscale address while connected, else the local one;
+/// both with `both`. Each is masked unless `show`.
+pub fn addresses(net: &Network, both: bool, show: bool) -> Vec<String> {
+    let shown = |ip: &String| if show { ip.clone() } else { MASK.to_string() };
+    match (&net.local, &net.tailscale) {
+        (Some(local), Some(ts)) if both => vec![shown(local), shown(ts)],
+        (_, Some(ts)) => vec![shown(ts)],
+        (Some(local), None) => vec![shown(local)],
+        (None, None) => Vec::new(),
+    }
+}
+
+/// An IP address while the setting hides them.
+const MASK: &str = "•••.•••";
+
+/// The address segment: a network icon while on Tailscale, a globe otherwise. A press copies
+/// the address shown first, even while masked.
+fn network(net: &Network, both: bool, show: bool) -> Option<El> {
+    let shown = addresses(net, both, show);
+    let copy = net.tailscale.clone().or_else(|| net.local.clone())?;
+    let glyph = if net.tailscale.is_some() {
+        &icons::NETWORK
+    } else {
+        &icons::GLOBE
+    };
+    let label = if net.tailscale.is_some() {
+        "Tailscale address, click to copy"
+    } else {
+        "IP address, click to copy"
+    };
+    Some(
+        row()
+            .key("network")
+            .h(20.0)
+            .px(5.0)
+            .gap(5.0)
+            .radius(4.0)
+            .center_y()
+            .hover(color(p().hover))
+            .label(label)
+            .help(label)
+            .on_press(move |_: &mut State, tx: &mut rune::Tx| tx.copy(copy.clone()))
+            .child(icon(glyph, 12.0).color(color(p().faint)).icon_stroke_scale(0.875))
+            .child(value(&shown.join(" · "), p().faint)),
+    )
 }
 
 /// A part of the bar: an icon, then what the caller adds; a press opens `tool`.
@@ -102,4 +160,26 @@ fn value(v: &str, ink: Rgb) -> El {
         .font(mono(11.0, 400.0))
         .color(color(ink))
         .max_lines(1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_address_prefers_tailscale_and_masks_on_request() {
+        let both = Network {
+            local: Some("192.168.1.23".into()),
+            tailscale: Some("100.101.7.42".into()),
+        };
+        assert_eq!(addresses(&both, false, true), ["100.101.7.42"]);
+        assert_eq!(addresses(&both, true, true), ["192.168.1.23", "100.101.7.42"]);
+        assert_eq!(addresses(&both, false, false), [MASK]);
+        let local = Network {
+            local: Some("10.0.0.5".into()),
+            tailscale: None,
+        };
+        assert_eq!(addresses(&local, true, true), ["10.0.0.5"]);
+        assert!(addresses(&Network::default(), true, true).is_empty());
+    }
 }

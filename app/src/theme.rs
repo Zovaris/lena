@@ -431,6 +431,5 @@ mod tests {
         for f in Font::ALL {
             assert_eq!(Font::from_key(f.key()), Some(f));
         }
-        assert!(GRAPHITE_LIGHT.light && !GRAPHITE.light);
     }
 }

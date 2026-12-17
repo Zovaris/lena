@@ -1,6 +1,6 @@
 //! What the status bar and tab titles show, sampled on a background thread so the UI never
 //! waits on `ps`, `lsof` or `git`: each shell's folder, foreground program, SSH host and git
-//! state, and the machine's CPU, memory, battery and clock.
+//! state, and the machine's CPU, memory, battery, clock and IP addresses.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -62,6 +62,18 @@ pub struct System {
     pub clock: String,
     /// Docker containers running; `None` without Docker.
     pub containers: Option<u32>,
+    /// The date as `Wed 16 Dec`.
+    pub date: String,
+    pub network: Network,
+}
+
+/// The machine's IPv4 addresses.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Network {
+    /// The address on the local network.
+    pub local: Option<String>,
+    /// The Tailscale address, while Tailscale is connected.
+    pub tailscale: Option<String>,
 }
 
 /// One sample: the machine, and each shell by process id.
@@ -133,7 +145,9 @@ fn system() -> System {
         .zip(memsize)
         .and_then(|(vm, total)| ram_percent(&vm, total));
     let battery = run("pmset", &["-g", "batt"]).and_then(|s| battery(&s));
-    let clock = chrono::Local::now().format("%H:%M").to_string();
+    let now = chrono::Local::now();
+    let clock = now.format("%H:%M").to_string();
+    let date = now.format("%a %-d %b").to_string();
     let containers = run("docker", &["ps", "-q"]).map(|s| s.lines().filter(|l| !l.trim().is_empty()).count() as u32);
     System {
         cpu,
@@ -141,7 +155,60 @@ fn system() -> System {
         battery,
         clock,
         containers,
+        date,
+        network: network(),
     }
+}
+
+/// Where the Tailscale CLI may be: on the path, or inside the Mac app.
+const TAILSCALE: &[&str] = &["tailscale", "/Applications/Tailscale.app/Contents/MacOS/Tailscale"];
+
+/// The local and Tailscale addresses. Tailscale's comes from its CLI when installed (it fails
+/// while disconnected), otherwise from a `utun` interface in its 100.64.0.0/10 range.
+fn network() -> Network {
+    let ifconfig = run("ifconfig", &[]).unwrap_or_default();
+    let (local, tunnel) = addresses(&ifconfig);
+    let cli = TAILSCALE
+        .iter()
+        .find_map(|cli| run(cli, &["ip", "-4"]))
+        .and_then(|out| out.lines().next().map(|l| l.trim().to_string()))
+        .filter(|ip| tailnet(ip));
+    Network {
+        local,
+        tailscale: cli.or(tunnel),
+    }
+}
+
+/// From `ifconfig` output: the first IPv4 address of an `en` interface, and the first of a
+/// `utun` interface in Tailscale's range.
+fn addresses(ifconfig: &str) -> (Option<String>, Option<String>) {
+    let (mut local, mut tunnel) = (None, None);
+    let mut iface = "";
+    for line in ifconfig.lines() {
+        if !line.starts_with(char::is_whitespace) {
+            iface = line.split(':').next().unwrap_or("");
+            continue;
+        }
+        let Some(ip) = line
+            .trim()
+            .strip_prefix("inet ")
+            .and_then(|r| r.split_whitespace().next())
+        else {
+            continue;
+        };
+        if iface.starts_with("en") && local.is_none() && !ip.starts_with("169.254.") {
+            local = Some(ip.to_string());
+        } else if iface.starts_with("utun") && tunnel.is_none() && tailnet(ip) {
+            tunnel = Some(ip.to_string());
+        }
+    }
+    (local, tunnel)
+}
+
+/// Whether `ip` is in 100.64.0.0/10, where Tailscale hands out addresses.
+fn tailnet(ip: &str) -> bool {
+    let mut octets = ip.split('.').map(str::parse::<u8>);
+    matches!((octets.next(), octets.next()), (Some(Ok(100)), Some(Ok(b))) if (64..128).contains(&b))
 }
 
 fn places(shells: &[u32]) -> BTreeMap<u32, Place> {
@@ -405,6 +472,21 @@ mod tests {
             commands(" 50 ssh -p 22 host\n").get(&50).map(String::as_str),
             Some("ssh -p 22 host")
         );
+    }
+
+    #[test]
+    fn addresses_come_from_ethernet_and_the_tailnet_tunnel() {
+        let ifconfig = "lo0: flags=8049<UP,LOOPBACK> mtu 16384\n\tinet 127.0.0.1 netmask 0xff000000\n\
+en0: flags=8863<UP> mtu 1500\n\tinet6 fe80::1%en0 prefixlen 64\n\tinet 192.168.1.23 netmask 0xffffff00 broadcast 192.168.1.255\n\
+utun3: flags=8051<UP> mtu 1380\n\tinet 10.8.0.2 --> 10.8.0.1 netmask 0xffffff00\n\
+utun4: flags=8051<UP> mtu 1280\n\tinet 100.101.7.42 --> 100.101.7.42 netmask 0xffffffff\n";
+        assert_eq!(
+            addresses(ifconfig),
+            (Some("192.168.1.23".into()), Some("100.101.7.42".into()))
+        );
+        assert_eq!(addresses("en0: flags\n\tinet 169.254.3.4 netmask\n"), (None, None));
+        assert!(tailnet("100.64.0.1") && tailnet("100.127.255.254"));
+        assert!(!tailnet("100.128.0.1") && !tailnet("100.63.0.1") && !tailnet("10.0.0.1"));
     }
 
     #[test]

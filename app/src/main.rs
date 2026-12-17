@@ -92,6 +92,11 @@ const SCENES: &[Scene] = &[
         chrome_scene(s);
         s.modal = true;
     }),
+    ("full", |s| {
+        chrome_scene(s);
+        s.settings.layout = settings::Layout::Full;
+        s.settings.show_ip = false;
+    }),
     ("translucent", |s| {
         chrome_scene(s);
         s.settings.opacity = 0.93;
@@ -219,6 +224,11 @@ fn chrome_scene(s: &mut State) {
         }),
         clock: "14:32".into(),
         containers: Some(3),
+        date: "Wed 16 Dec".into(),
+        network: probe::Network {
+            local: Some("192.168.1.23".into()),
+            tailscale: Some("100.101.7.42".into()),
+        },
     };
     s.probing = false;
 }

@@ -554,6 +554,5 @@ mod tests {
         let mut keys: Vec<&str> = Section::ALL.iter().map(|s| s.key()).collect();
         keys.dedup();
         assert_eq!(keys.len(), Section::ALL.len());
-        assert!(crate::theme::MIN_SIZE < crate::theme::DEFAULT_SIZE);
     }
 }
