@@ -165,6 +165,7 @@ enum ToVt {
     Find(Find),
     /// Apply the current palette and send every row again.
     Repaint,
+    Clear,
 }
 
 /// The UI side of a running terminal.
@@ -237,6 +238,13 @@ impl Handle {
     /// Searches the scrollback.
     pub fn find(&self, find: Find) {
         let _ = self.control.send(ToVt::Find(find));
+    }
+
+    /// Clears the screen and the scrollback, then sends Ctrl+L so the shell draws its prompt
+    /// again (and a full-screen app redraws). On the alternate screen only the scrollback goes.
+    pub fn clear(&self) {
+        *self.last_output.lock().unwrap() = Some(Instant::now());
+        let _ = self.control.send(ToVt::Clear);
     }
 
     /// Whether the wheel and Shift+PageUp/PageDown scroll through history: false on the
@@ -455,6 +463,11 @@ fn run(
                     screen.find(find)?;
                     dirty = true;
                 }
+                ToVt::Clear => {
+                    screen.clear();
+                    writer.write_all(b"\x0c")?;
+                    dirty = true;
+                }
                 ToVt::Mouse(input) => writer.write_all(&report(&mut mice, &screen.term, &input, scale)?)?,
             }
         }
@@ -606,6 +619,15 @@ impl Screen {
         }
         self.term.scroll_viewport(ScrollViewport::Bottom);
         true
+    }
+
+    /// Erases the scrollback, and the screen too on the primary screen, the cursor going home.
+    fn clear(&mut self) {
+        self.term.scroll_viewport(ScrollViewport::Bottom);
+        if self.term.active_screen().is_ok_and(|s| s == Buffer::Primary) {
+            self.term.vt_write(b"\x1b[H\x1b[2J");
+        }
+        self.term.vt_write(b"\x1b[3J");
     }
 
     fn scroll(&mut self, scroll: Scroll) -> ghostty_vt::error::Result<()> {
@@ -1214,5 +1236,19 @@ mod tests {
             report(&mut encoder, &screen.term, &release, 2.0).unwrap(),
             b"\x1b[<0;3;2m"
         );
+    }
+
+    #[test]
+    fn clearing_erases_the_screen_and_the_history() {
+        let mut screen = Screen::new(10, 3, 1000).unwrap();
+        for i in 0..20 {
+            screen.term.vt_write(format!("line {i}\r\n").as_bytes());
+        }
+        assert!(screen.term.scrollback_rows().unwrap() > 0);
+        screen.clear();
+        assert_eq!(screen.term.scrollback_rows().unwrap(), 0);
+        let batch = screen.changed().unwrap();
+        assert!(batch.changed.iter().all(|r| r.text.trim().is_empty()));
+        assert_eq!(batch.cursor, Some((0, 0)));
     }
 }

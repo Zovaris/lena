@@ -9,7 +9,6 @@
 use ghostty_vt::key::{Key as Vk, Mods as VMods};
 use rune::{Key, KeyEvent};
 
-use crate::panes::{Dir, Split, Tool};
 use crate::vt::KeyInput;
 
 /// The key to send for `ev`, or `None` for keys the terminal leaves to the app (⌘ shortcuts).
@@ -73,58 +72,6 @@ pub fn input(ev: &KeyEvent, base: Option<char>) -> Option<KeyInput> {
         Key::Escape => named(Vk::Escape),
         Key::Tab => named(Vk::Tab),
         Key::Function(n @ 1..=24) => named(Vk::try_from(Vk::F1 as i32 + i32::from(*n) - 1).ok()?),
-        _ => None,
-    }
-}
-
-/// What a pane shortcut does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PaneAction {
-    Split(Split),
-    Focus(Dir),
-    Resize(Dir),
-    Zoom,
-    Tool(Tool),
-}
-
-/// The pane shortcut `ev` is, if any: ⌘D splits side by side and ⌘⇧D top and bottom, ⌘⌥ and an
-/// arrow move focus, ⌘⌃ and an arrow resize, ⌘⇧Return zooms, and ⌘⇧L, ⌘⇧O and ⌘⇧M toggle
-/// the git, docker and system panels.
-pub fn pane_action(ev: &KeyEvent) -> Option<PaneAction> {
-    let m = ev.mods;
-    if !m.cmd {
-        return None;
-    }
-    let arrow = match ev.key {
-        Key::Left => Some(Dir::Left),
-        Key::Right => Some(Dir::Right),
-        Key::Up => Some(Dir::Up),
-        Key::Down => Some(Dir::Down),
-        _ => None,
-    };
-    if let Some(dir) = arrow {
-        return match (m.alt, m.ctrl, m.shift) {
-            (true, false, false) => Some(PaneAction::Focus(dir)),
-            (false, true, false) => Some(PaneAction::Resize(dir)),
-            _ => None,
-        };
-    }
-    if m.alt || m.ctrl {
-        return None;
-    }
-    match ev.key {
-        Key::Enter if m.shift => Some(PaneAction::Zoom),
-        Key::Command(c) => {
-            let shift = m.shift || c.is_ascii_uppercase();
-            match (c.to_ascii_lowercase(), shift) {
-                ('d', false) => Some(PaneAction::Split(Split::Right)),
-                ('d', true) => Some(PaneAction::Split(Split::Down)),
-                ('l', true) => Some(PaneAction::Tool(Tool::Git)),
-                ('o', true) => Some(PaneAction::Tool(Tool::Docker)),
-                ('m', true) => Some(PaneAction::Tool(Tool::System)),
-                _ => None,
-            }
-        }
         _ => None,
     }
 }
@@ -214,55 +161,5 @@ mod tests {
         assert_eq!(physical('!'), (Vk::Digit1, '1'));
         assert_eq!(physical(':'), (Vk::Semicolon, ';'));
         assert_eq!(physical('é'), (Vk::Unidentified, 'é'));
-    }
-
-    fn chord(key: Key, cmd: bool, shift: bool, alt: bool, ctrl: bool) -> KeyEvent {
-        KeyEvent {
-            key,
-            mods: Mods {
-                shift,
-                cmd,
-                alt,
-                ctrl,
-                logo: false,
-            },
-        }
-    }
-
-    #[test]
-    fn pane_shortcuts() {
-        use PaneAction::*;
-        let act = |key, shift, alt, ctrl| pane_action(&chord(key, true, shift, alt, ctrl));
-        assert_eq!(
-            act(Key::Command('d'), false, false, false),
-            Some(Split(super::Split::Right))
-        );
-        assert_eq!(
-            act(Key::Command('D'), false, false, false),
-            Some(Split(super::Split::Down))
-        );
-        assert_eq!(
-            act(Key::Command('d'), true, false, false),
-            Some(Split(super::Split::Down))
-        );
-        assert_eq!(act(Key::Left, false, true, false), Some(Focus(Dir::Left)));
-        assert_eq!(act(Key::Up, false, false, true), Some(Resize(Dir::Up)));
-        assert_eq!(act(Key::Enter, true, false, false), Some(Zoom));
-        assert_eq!(act(Key::Command('L'), true, false, false), Some(Tool(super::Tool::Git)));
-        assert_eq!(
-            act(Key::Command('O'), true, false, false),
-            Some(Tool(super::Tool::Docker))
-        );
-        assert_eq!(
-            act(Key::Command('M'), true, false, false),
-            Some(Tool(super::Tool::System))
-        );
-        assert_eq!(
-            act(Key::Command('g'), true, false, false),
-            None,
-            "⌘⇧G stays find previous"
-        );
-        assert_eq!(act(Key::Command('l'), false, false, false), None);
-        assert_eq!(pane_action(&chord(Key::Left, false, false, true, false)), None);
     }
 }

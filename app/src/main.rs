@@ -4,6 +4,7 @@
 //! --snap out.png --scene basics --realtime --settle` renders a scene headless; see `cargo xtask
 //! snapshot`. `cargo run --release -- --bench` measures frame cost; see `bench`.
 
+mod actions;
 mod activity;
 mod bench;
 mod chrome;
@@ -23,14 +24,14 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use ghostty_vt::key::Mods as VMods;
-use ghostty_vt::mouse::Action;
+use ghostty_vt::mouse::Action as MouseAction;
 use rune::{
     Align, App, AppSpec, Cursor, Cx, Drag, El, Ime, ImePurpose, Key, KeyEvent, MaterialParams, OptionAsAlt, Phase,
     Side, SystemMaterial, Tx, Waker, WheelEvent, col, grid,
 };
 
+use actions::Action;
 use activity::{Activity, Agent};
-use keys::PaneAction;
 use panes::{Pane, Rect, Split, Tool};
 use probe::{Battery, Git, Place, Probe, System};
 use selection::{Point, Selection, Unit};
@@ -430,26 +431,84 @@ impl State {
         self.watch();
     }
 
-    /// Runs a pane shortcut on the active tab.
-    fn pane_action(&mut self, action: PaneAction) {
+    /// Runs `action`; the outcome says what is left for the window to do.
+    pub fn run(&mut self, action: Action) -> Outcome {
+        let n = self.tabs.len();
         let tab = &mut self.tabs[self.active];
         match action {
-            PaneAction::Split(split) => {
+            Action::NewTab => self.open_tab(),
+            Action::ClosePane => {
+                let focus = tab.layout.focus;
+                if !tab.close_pane(focus) {
+                    return if self.close(self.active) {
+                        Outcome::Done
+                    } else {
+                        Outcome::Quit
+                    };
+                }
+                self.watch();
+            }
+            Action::NextTab => self.active = (self.active + 1) % n,
+            Action::PrevTab => self.active = (self.active + n - 1) % n,
+            Action::GoToTab(i) => self.active = i.min(n - 1),
+            Action::LastTab => self.active = n - 1,
+            Action::ToggleSidebar => self.sidebar = !self.sidebar,
+            Action::Settings => self.modal = true,
+            Action::Find => find::open(tab.focused_mut()),
+            Action::FindNext => find::step(tab.focused(), false),
+            Action::FindPrev => find::step(tab.focused(), true),
+            Action::Copy => {
+                let pane = tab.focused();
+                return match pane.selection {
+                    Some(sel) => Outcome::Copy(sel.text(&pane.lines)),
+                    None => Outcome::Unhandled,
+                };
+            }
+            Action::Paste => return Outcome::Paste,
+            Action::Split(split) => {
                 tab.split(split, self.wake.as_ref());
                 self.watch();
             }
-            PaneAction::Focus(dir) => {
+            Action::Focus(dir) => {
                 tab.layout.move_focus(dir);
             }
-            PaneAction::Resize(dir) => {
+            Action::Resize(dir) => {
                 tab.layout.resize(dir, panes::STEP);
             }
-            PaneAction::Zoom => {
+            Action::Zoom => {
                 tab.layout.toggle_zoom();
             }
-            PaneAction::Tool(tool) => self.open_tool(tool, Split::Right),
+            Action::Tool(tool) => self.open_tool(tool, Split::Right),
+            Action::Clear => {
+                let pane = tab.focused_mut();
+                pane.selection = None;
+                if let Some(term) = &pane.term {
+                    term.clear();
+                }
+            }
+            Action::Send(bytes) => {
+                let pane = tab.focused_mut();
+                pane.selection = None;
+                if let Some(term) = &pane.term {
+                    term.text(bytes.into());
+                }
+            }
         }
+        Outcome::Done
     }
+}
+
+/// What an action leaves for the window to do once the state has changed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Outcome {
+    Done,
+    /// The action did not apply, so the key goes on.
+    Unhandled,
+    /// The last tab closed.
+    Quit,
+    Copy(String),
+    /// Paste the clipboard into the focused pane.
+    Paste,
 }
 
 /// The room for the panes in a window of `w` × `h` points, between the bars and beside the
@@ -601,55 +660,8 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.modal {
         return false;
     }
-    if let Some(action) = keys::pane_action(ev) {
-        s.pane_action(action);
-        return true;
-    }
-    if let Key::Command(c) = ev.key
-        && !ev.mods.ctrl
-    {
-        let tab = s.tabs[s.active].focused_mut();
-        match c.to_ascii_lowercase() {
-            'f' => {
-                find::open(tab);
-                return true;
-            }
-            'g' => {
-                find::step(tab, ev.mods.shift);
-                return true;
-            }
-            'c' => {
-                let Some(sel) = tab.selection else { return false };
-                tx.copy(sel.text(&tab.lines));
-                return true;
-            }
-            'v' => {
-                tx.read_clipboard(|s: &mut State, content, _| {
-                    let tab = s.tabs[s.active].focused_mut();
-                    if tab.find.is_some() {
-                        find::type_text(tab, content.text());
-                    } else if let Some(term) = &tab.term
-                        && !content.text().is_empty()
-                    {
-                        tab.selection = None;
-                        term.paste(content.text().to_owned());
-                    }
-                });
-                return true;
-            }
-            _ => {}
-        }
-        return match shortcut(s, c) {
-            Some(true) => true,
-            Some(false) => {
-                tx.quit();
-                true
-            }
-            None => false,
-        };
-    }
     let tab = s.tabs[s.active].focused_mut();
-    if ev.mods.shift && !ev.mods.ctrl && !ev.mods.alt {
+    if ev.mods.shift && !ev.mods.ctrl && !ev.mods.alt && !ev.mods.cmd {
         let pages = match ev.key {
             Key::PageUp => -1,
             Key::PageDown => 1,
@@ -659,10 +671,14 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             return true;
         }
     }
-    if tab.find.is_some() {
+    if tab.find.is_some() && !ev.mods.cmd {
         find::on_key(tab, ev);
         return true;
     }
+    if let Some(action) = actions::of(ev) {
+        return perform(s, action, tx);
+    }
+    let tab = s.tabs[s.active].focused_mut();
     match (&tab.term, keys::input(ev, tx.key_base())) {
         (Some(term), Some(input)) => {
             term.key(input);
@@ -686,29 +702,34 @@ fn window_shortcut(s: &mut State, c: char, tx: &mut Tx) -> Option<bool> {
     Some(true)
 }
 
-/// Window shortcuts: ⌘B toggles the sidebar; tab shortcuts: ⌘T new, ⌘W close the focused
-/// pane (the tab with its last one), ⌘1–⌘8 that tab, ⌘9 the last, ⌘⇧[ and ⌘⇧] previous and
-/// next. `None` for other keys, `Some(false)` when the last tab closed.
-fn shortcut(s: &mut State, c: char) -> Option<bool> {
-    let n = s.tabs.len();
-    match c.to_ascii_lowercase() {
-        'b' => s.sidebar = !s.sidebar,
-        't' => s.open_tab(),
-        'w' => {
-            let tab = &mut s.tabs[s.active];
-            let focus = tab.layout.focus;
-            if !tab.close_pane(focus) {
-                return Some(s.close(s.active));
-            }
-            s.watch();
+/// Runs `action` and does what it leaves for the window; false when it did not apply.
+fn perform(s: &mut State, action: Action, tx: &mut Tx) -> bool {
+    match s.run(action) {
+        Outcome::Done => true,
+        Outcome::Unhandled => false,
+        Outcome::Quit => {
+            tx.quit();
+            true
         }
-        '9' => s.active = n - 1,
-        d @ '1'..='8' => s.active = (usize::from(d as u8 - b'1')).min(n - 1),
-        '{' | '[' => s.active = (s.active + n - 1) % n,
-        '}' | ']' => s.active = (s.active + 1) % n,
-        _ => return None,
+        Outcome::Copy(text) => {
+            tx.copy(text);
+            true
+        }
+        Outcome::Paste => {
+            tx.read_clipboard(|s: &mut State, content, _| {
+                let tab = s.tabs[s.active].focused_mut();
+                if tab.find.is_some() {
+                    find::type_text(tab, content.text());
+                } else if let Some(term) = &tab.term
+                    && !content.text().is_empty()
+                {
+                    tab.selection = None;
+                    term.paste(content.text().to_owned());
+                }
+            });
+            true
+        }
     }
-    Some(true)
 }
 
 /// Dead keys and other compositions: the preedit is drawn at the cursor, the commit is typed.
@@ -782,9 +803,9 @@ fn on_drag(tab: &mut Pane, d: &Drag) {
     }
     if tab.reporting {
         let action = match d.phase {
-            Phase::Down => Action::Press,
-            Phase::Move => Action::Motion,
-            _ => Action::Release,
+            Phase::Down => MouseAction::Press,
+            Phase::Move => MouseAction::Motion,
+            _ => MouseAction::Release,
         };
         let mut vmods = VMods::empty();
         vmods.set(VMods::CTRL, mods.ctrl);
@@ -1092,25 +1113,28 @@ mod tests {
         let mut s = init();
         chrome_scene(&mut s);
         s.tabs.truncate(3);
-        assert_eq!(shortcut(&mut s, 'b'), Some(true));
+        assert_eq!(s.run(Action::ToggleSidebar), Outcome::Done);
         assert!(!s.sidebar);
-        assert_eq!(shortcut(&mut s, '9'), Some(true));
+        s.run(Action::LastTab);
         assert_eq!(s.active, 2);
-        shortcut(&mut s, '}');
+        s.run(Action::NextTab);
         assert_eq!(s.active, 0);
-        shortcut(&mut s, '{');
+        s.run(Action::PrevTab);
         assert_eq!(s.active, 2);
-        shortcut(&mut s, '2');
+        s.run(Action::GoToTab(1));
         assert_eq!(s.active, 1);
-        shortcut(&mut s, 't');
+        s.run(Action::GoToTab(7));
+        assert_eq!(s.active, 2, "a tab past the last goes to the last");
+        s.run(Action::GoToTab(1));
+        s.run(Action::NewTab);
         assert_eq!((s.tabs.len(), s.active), (4, 2));
-        shortcut(&mut s, 'w');
+        s.run(Action::ClosePane);
         assert_eq!((s.tabs.len(), s.active), (3, 2));
-        assert_eq!(shortcut(&mut s, 'k'), None);
-        assert_eq!(shortcut(&mut s, 'w'), Some(true));
-        assert_eq!(shortcut(&mut s, 'w'), Some(true));
+        assert_eq!(s.run(Action::Copy), Outcome::Unhandled, "nothing selected to copy");
+        assert_eq!(s.run(Action::ClosePane), Outcome::Done);
+        assert_eq!(s.run(Action::ClosePane), Outcome::Done);
         assert_eq!((s.tabs.len(), s.active), (1, 0));
-        assert_eq!(shortcut(&mut s, 'w'), Some(false));
+        assert_eq!(s.run(Action::ClosePane), Outcome::Quit);
     }
 
     #[test]
@@ -1257,11 +1281,15 @@ mod tests {
         let mut s = init();
         s.tabs[0].split(Split::Right, None);
         s.tabs[0].split(Split::Down, None);
-        assert_eq!(shortcut(&mut s, 'w'), Some(true));
+        assert_eq!(s.run(Action::ClosePane), Outcome::Done);
         assert_eq!((s.tabs[0].panes(), s.tabs[0].layout.focus), (2, 1));
-        shortcut(&mut s, 'w');
-        shortcut(&mut s, 'w');
-        assert_eq!(shortcut(&mut s, 'w'), Some(false), "the last pane closes the last tab");
+        s.run(Action::ClosePane);
+        s.run(Action::ClosePane);
+        assert_eq!(
+            s.run(Action::ClosePane),
+            Outcome::Quit,
+            "the last pane closes the last tab"
+        );
     }
 
     #[test]

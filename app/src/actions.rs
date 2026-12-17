@@ -1,0 +1,298 @@
+//! Everything the app does from the keyboard, as one table: each action with its title and its
+//! shortcut. Key presses are matched against it and the command palette lists it, so a
+//! shortcut and its palette entry never disagree.
+
+use rune::{Key, KeyEvent};
+
+use crate::panes::{Dir, Split, Tool};
+
+/// Something the app does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    NewTab,
+    /// Closes the focused pane, and the tab with its last one.
+    ClosePane,
+    NextTab,
+    PrevTab,
+    /// Switches to the tab at this index, or the last one when there are fewer.
+    GoToTab(usize),
+    LastTab,
+    ToggleSidebar,
+    Settings,
+    Find,
+    FindNext,
+    FindPrev,
+    Copy,
+    Paste,
+    Split(Split),
+    Focus(Dir),
+    Resize(Dir),
+    Zoom,
+    Tool(Tool),
+    /// Clears the screen and the scrollback, and asks the shell to draw its prompt again.
+    Clear,
+    /// Sends these bytes to the program, as the line-editing shortcuts do.
+    Send(&'static str),
+}
+
+/// A key a shortcut is on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum K {
+    /// A character, lowercase; ' ' for Space.
+    Char(char),
+    Left,
+    Right,
+    Up,
+    Down,
+    Enter,
+    Backspace,
+}
+
+/// A key and the modifiers held with it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Chord {
+    pub key: K,
+    pub cmd: bool,
+    pub shift: bool,
+    pub alt: bool,
+    pub ctrl: bool,
+}
+
+impl Chord {
+    const fn cmd(key: K) -> Self {
+        Chord {
+            key,
+            cmd: true,
+            shift: false,
+            alt: false,
+            ctrl: false,
+        }
+    }
+
+    const fn opt(key: K) -> Self {
+        Chord {
+            key,
+            cmd: false,
+            shift: false,
+            alt: true,
+            ctrl: false,
+        }
+    }
+
+    const fn shift(self) -> Self {
+        Chord { shift: true, ..self }
+    }
+
+    const fn alt(self) -> Self {
+        Chord { alt: true, ..self }
+    }
+
+    const fn ctrl(self) -> Self {
+        Chord { ctrl: true, ..self }
+    }
+
+    /// The chord a key event is, if it is one a shortcut can be on. Cmd with a shifted
+    /// character arrives as the character (`{`, `D`) or as the key with Shift; both read as the
+    /// key with Shift.
+    pub fn of(ev: &KeyEvent) -> Option<Self> {
+        let m = ev.mods;
+        let mut shift = m.shift;
+        let key = match &ev.key {
+            Key::Command(c) => {
+                let (base, shifted) = match c {
+                    '{' => ('[', true),
+                    '}' => (']', true),
+                    c if c.is_ascii_uppercase() => (c.to_ascii_lowercase(), true),
+                    c => (*c, false),
+                };
+                shift |= shifted;
+                K::Char(base)
+            }
+            Key::Text(t) if m.cmd && t == " " => K::Char(' '),
+            Key::Left => K::Left,
+            Key::Right => K::Right,
+            Key::Up => K::Up,
+            Key::Down => K::Down,
+            Key::Enter => K::Enter,
+            Key::Backspace => K::Backspace,
+            _ => return None,
+        };
+        Some(Chord {
+            key,
+            cmd: m.cmd,
+            shift,
+            alt: m.alt,
+            ctrl: m.ctrl,
+        })
+    }
+}
+
+/// An action, what the palette calls it and its shortcut.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Entry {
+    pub action: Action,
+    pub title: &'static str,
+    pub chord: Chord,
+}
+
+const fn entry(action: Action, title: &'static str, chord: Chord) -> Entry {
+    Entry { action, title, chord }
+}
+
+use Action as A;
+use K::{Backspace, Char, Down, Enter, Left, Right, Up};
+
+/// Every action, in the order the palette lists them with an empty query.
+pub const ACTIONS: &[Entry] = &[
+    entry(A::NewTab, "New tab", Chord::cmd(Char('t'))),
+    entry(A::ClosePane, "Close pane", Chord::cmd(Char('w'))),
+    entry(A::NextTab, "Next tab", Chord::cmd(Char(']')).shift()),
+    entry(A::PrevTab, "Previous tab", Chord::cmd(Char('[')).shift()),
+    entry(A::GoToTab(0), "Go to tab 1", Chord::cmd(Char('1'))),
+    entry(A::GoToTab(1), "Go to tab 2", Chord::cmd(Char('2'))),
+    entry(A::GoToTab(2), "Go to tab 3", Chord::cmd(Char('3'))),
+    entry(A::GoToTab(3), "Go to tab 4", Chord::cmd(Char('4'))),
+    entry(A::GoToTab(4), "Go to tab 5", Chord::cmd(Char('5'))),
+    entry(A::GoToTab(5), "Go to tab 6", Chord::cmd(Char('6'))),
+    entry(A::GoToTab(6), "Go to tab 7", Chord::cmd(Char('7'))),
+    entry(A::GoToTab(7), "Go to tab 8", Chord::cmd(Char('8'))),
+    entry(A::LastTab, "Go to last tab", Chord::cmd(Char('9'))),
+    entry(A::Split(Split::Right), "Split right", Chord::cmd(Char('d'))),
+    entry(A::Split(Split::Down), "Split down", Chord::cmd(Char('d')).shift()),
+    entry(A::Zoom, "Zoom pane", Chord::cmd(Enter).shift()),
+    entry(A::Focus(Dir::Left), "Focus pane left", Chord::cmd(Left).alt()),
+    entry(A::Focus(Dir::Right), "Focus pane right", Chord::cmd(Right).alt()),
+    entry(A::Focus(Dir::Up), "Focus pane above", Chord::cmd(Up).alt()),
+    entry(A::Focus(Dir::Down), "Focus pane below", Chord::cmd(Down).alt()),
+    entry(A::Resize(Dir::Left), "Move divider left", Chord::cmd(Left).ctrl()),
+    entry(A::Resize(Dir::Right), "Move divider right", Chord::cmd(Right).ctrl()),
+    entry(A::Resize(Dir::Up), "Move divider up", Chord::cmd(Up).ctrl()),
+    entry(A::Resize(Dir::Down), "Move divider down", Chord::cmd(Down).ctrl()),
+    entry(A::Tool(Tool::Git), "Toggle git panel", Chord::cmd(Char('l')).shift()),
+    entry(
+        A::Tool(Tool::Docker),
+        "Toggle docker panel",
+        Chord::cmd(Char('o')).shift(),
+    ),
+    entry(
+        A::Tool(Tool::System),
+        "Toggle system panel",
+        Chord::cmd(Char('m')).shift(),
+    ),
+    entry(A::ToggleSidebar, "Toggle sidebar", Chord::cmd(Char('b'))),
+    entry(A::Settings, "Settings", Chord::cmd(Char(','))),
+    entry(A::Find, "Find", Chord::cmd(Char('f'))),
+    entry(A::FindNext, "Find next", Chord::cmd(Char('g'))),
+    entry(A::FindPrev, "Find previous", Chord::cmd(Char('g')).shift()),
+    entry(A::Copy, "Copy", Chord::cmd(Char('c'))),
+    entry(A::Paste, "Paste", Chord::cmd(Char('v'))),
+    entry(A::Clear, "Clear screen and scrollback", Chord::cmd(Char('k'))),
+    entry(A::Send("\x01"), "Go to start of line", Chord::cmd(Left)),
+    entry(A::Send("\x05"), "Go to end of line", Chord::cmd(Right)),
+    entry(
+        A::Send("\x1b[1;2H"),
+        "Select to start of line",
+        Chord::cmd(Left).shift(),
+    ),
+    entry(A::Send("\x1b[1;2F"), "Select to end of line", Chord::cmd(Right).shift()),
+    entry(A::Send("\x1bb"), "Go back one word", Chord::opt(Left)),
+    entry(A::Send("\x1bf"), "Go forward one word", Chord::opt(Right)),
+    entry(A::Send("\x15"), "Delete line", Chord::cmd(Backspace)),
+    entry(A::Send("\x1f"), "Undo", Chord::cmd(Char('z'))),
+];
+
+/// The action a key press is the shortcut for, if any.
+pub fn of(ev: &KeyEvent) -> Option<Action> {
+    let chord = Chord::of(ev)?;
+    ACTIONS.iter().find(|e| e.chord == chord).map(|e| e.action)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rune::Mods;
+
+    fn press(key: Key, cmd: bool, shift: bool, alt: bool, ctrl: bool) -> Option<Action> {
+        of(&KeyEvent {
+            key,
+            mods: Mods {
+                shift,
+                cmd,
+                alt,
+                ctrl,
+                logo: false,
+            },
+        })
+    }
+
+    fn cmd(key: Key) -> Option<Action> {
+        press(key, true, false, false, false)
+    }
+
+    #[test]
+    fn every_chord_is_bound_once() {
+        for (i, a) in ACTIONS.iter().enumerate() {
+            for b in &ACTIONS[i + 1..] {
+                assert_ne!(a.chord, b.chord, "{} and {} share a chord", a.title, b.title);
+                assert_ne!(a.action, b.action, "{} is listed twice", a.title);
+            }
+        }
+    }
+
+    #[test]
+    fn pane_shortcuts() {
+        assert_eq!(cmd(Key::Command('d')), Some(A::Split(Split::Right)));
+        assert_eq!(cmd(Key::Command('D')), Some(A::Split(Split::Down)));
+        assert_eq!(
+            press(Key::Command('d'), true, true, false, false),
+            Some(A::Split(Split::Down))
+        );
+        assert_eq!(press(Key::Left, true, false, true, false), Some(A::Focus(Dir::Left)));
+        assert_eq!(press(Key::Up, true, false, false, true), Some(A::Resize(Dir::Up)));
+        assert_eq!(press(Key::Enter, true, true, false, false), Some(A::Zoom));
+        assert_eq!(cmd(Key::Command('L')), Some(A::Tool(Tool::Git)));
+        assert_eq!(cmd(Key::Command('O')), Some(A::Tool(Tool::Docker)));
+        assert_eq!(cmd(Key::Command('M')), Some(A::Tool(Tool::System)));
+        assert_eq!(cmd(Key::Command('G')), Some(A::FindPrev));
+        assert_eq!(cmd(Key::Command('l')), None);
+        assert_eq!(press(Key::Left, false, false, false, true), None);
+    }
+
+    #[test]
+    fn tab_and_window_shortcuts() {
+        assert_eq!(cmd(Key::Command('{')), Some(A::PrevTab));
+        assert_eq!(press(Key::Command(']'), true, true, false, false), Some(A::NextTab));
+        assert_eq!(cmd(Key::Command('3')), Some(A::GoToTab(2)));
+        assert_eq!(cmd(Key::Command('9')), Some(A::LastTab));
+        assert_eq!(cmd(Key::Command('k')), Some(A::Clear));
+        assert_eq!(cmd(Key::Command('c')), Some(A::Copy));
+    }
+
+    #[test]
+    fn line_editing_sends_what_readline_and_zsh_expect() {
+        let sent = |key, cmd, shift, alt| match press(key, cmd, shift, alt, false) {
+            Some(A::Send(s)) => s,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(sent(Key::Left, true, false, false), "\x01");
+        assert_eq!(sent(Key::Right, true, false, false), "\x05");
+        assert_eq!(sent(Key::Left, true, true, false), "\x1b[1;2H");
+        assert_eq!(sent(Key::Right, true, true, false), "\x1b[1;2F");
+        assert_eq!(sent(Key::Left, false, false, true), "\x1bb");
+        assert_eq!(sent(Key::Right, false, false, true), "\x1bf");
+        assert_eq!(sent(Key::Backspace, true, false, false), "\x15");
+        assert_eq!(sent(Key::Command('z'), true, false, false), "\x1f");
+        assert_eq!(
+            press(Key::Left, false, false, false, false),
+            None,
+            "a plain arrow goes to the program"
+        );
+    }
+
+    #[test]
+    fn font_size_shortcuts_stay_free() {
+        for c in ['+', '=', '-', '0'] {
+            assert_eq!(cmd(Key::Command(c)), None, "⌘{c}");
+        }
+    }
+}
