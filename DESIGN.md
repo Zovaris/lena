@@ -26,7 +26,8 @@
 - **Status bar** across the full width: folder, git branch with change counts and worktree,
   running containers on the left; IP address (Tailscale while connected), CPU, memory (used over
   installed, as "11.2/24G"), battery and clock on the right. Each part opens a panel for its tool (git, Docker, system); the address
-  copies itself, and a setting masks it.
+  copies itself, and a setting masks it. While the context panel is open the bar leaves the
+  addresses to it.
 - **Context panel** on the right, on in the Full layout and toggled with ⌘⇧B, its button or the
   "Context panel" setting. It tells about the focused tab in sections: Location (folder, git
   branch, worktree and changed/untracked counts, or the SSH host), Process (the program, or the

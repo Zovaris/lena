@@ -4,6 +4,7 @@
 //! used/installed, battery, clock). Each part opens its panel, but the address, which a press
 //! copies. Only SSH, changes and a low battery take color. The Full layout adds the local address beside the
 //! Tailscale one, and the date.
+//! While the context panel is open it lists the addresses, so the bar leaves them out.
 
 use rune::{El, Icon, el, icon, row, text};
 
@@ -75,7 +76,10 @@ pub fn view(s: &State) -> El {
     };
     let clock = (!system.clock.is_empty())
         .then(|| segment("clock", &icons::CLOCK, Tool::System, p().faint).child(value(&time, p().dim)));
-    let ip = network(&system.network, full, s.settings.show_ip);
+    // The context panel lists both addresses; the bar does not say them twice.
+    let ip = (!super::context::shown(s))
+        .then(|| network(&system.network, full, s.settings.show_ip))
+        .flatten();
     row()
         .key("statusbar")
         .w_full()

@@ -1496,6 +1496,24 @@ mod tests {
     }
 
     #[test]
+    fn the_status_bar_leaves_the_addresses_to_the_open_context_panel() {
+        let full = |panel: bool| {
+            frame_with({
+                let mut s = init();
+                chrome_scene(&mut s);
+                s.settings.layout = settings::Layout::Full;
+                s.settings.context_panel = panel;
+                s
+            })
+        };
+        let open = full(true);
+        assert!(open.presented("context-ip-local").is_some());
+        assert!(open.presented("network").is_none(), "not twice");
+        let closed = full(false);
+        assert!(closed.presented("network").is_some(), "back in the bar");
+    }
+
+    #[test]
     fn the_context_panel_scrolls_in_a_short_window() {
         // Room for the sidebar's tabs, not for every section of the panel.
         const H: f32 = 420.0;
