@@ -340,6 +340,11 @@ fn program(command: &str) -> Option<String> {
 
 /// The host an `ssh` command line connects to, without the user.
 fn ssh_host(command: &str) -> Option<String> {
+    ssh_parts(command).map(|(host, _)| host.to_string())
+}
+
+/// An `ssh` command line's host, without the user, and the remote command after it.
+fn ssh_parts(command: &str) -> Option<(&str, Vec<&str>)> {
     const WITH_VALUE: &str = "BbcDEeFIiJLlmOoPpQRSWw";
     let mut words = command.split_whitespace();
     if program(words.next()?)? != "ssh" {
@@ -353,13 +358,38 @@ fn ssh_host(command: &str) -> Option<String> {
                     words.next();
                 }
             }
-            None => {
-                let host = word.rsplit('@').next()?;
-                return Some(host.to_string());
-            }
+            None => return Some((word.rsplit('@').next()?, words.collect())),
         }
     }
     None
+}
+
+/// Subcommands that only say "run what follows", so the title keeps the word after them too.
+const RUNNERS: &[&str] = &["run", "exec", "x", "dlx", "compose"];
+
+/// A short title for a command line: the program and its first meaningful argument, as
+/// `nvim tab.rs` for `nvim app/src/tab.rs` or `bun run dev`. Options are skipped and paths keep
+/// their last part. On SSH it is the remote command the same way, `btop` for `ssh mini btop`,
+/// and `None` for a plain login.
+pub fn short_command(command: &str) -> Option<String> {
+    if let Some((_, remote)) = ssh_parts(command) {
+        return (!remote.is_empty()).then(|| short_command(&remote.join(" "))).flatten();
+    }
+    let mut words = command.split_whitespace();
+    let mut title = program(words.next()?)?;
+    for arg in words.filter(|w| !w.starts_with('-')) {
+        let arg = arg.trim_end_matches('/');
+        let arg = arg.rsplit('/').next().unwrap_or(arg);
+        if arg.is_empty() {
+            continue;
+        }
+        title.push(' ');
+        title.push_str(arg);
+        if !RUNNERS.contains(&arg) {
+            break;
+        }
+    }
+    Some(title)
 }
 
 /// `git status --porcelain=v2 --branch` output as the branch (or short commit when detached)
@@ -460,6 +490,20 @@ mod tests {
             Some("box")
         );
         assert_eq!(ssh_host("vim ssh"), None);
+    }
+
+    #[test]
+    fn short_commands_keep_the_program_and_its_first_argument() {
+        let short = |c| short_command(c);
+        assert_eq!(short("nvim app/src/tab.rs").as_deref(), Some("nvim tab.rs"));
+        assert_eq!(short("/opt/homebrew/bin/bun run dev").as_deref(), Some("bun run dev"));
+        assert_eq!(short("cargo test -q --workspace").as_deref(), Some("cargo test"));
+        assert_eq!(short("tail -f /var/log/caddy.log").as_deref(), Some("tail caddy.log"));
+        assert_eq!(short("docker compose up -d").as_deref(), Some("docker compose up"));
+        assert_eq!(short("htop").as_deref(), Some("htop"));
+        assert_eq!(short("ssh -p 2222 deploy@mini btop").as_deref(), Some("btop"));
+        assert_eq!(short("ssh mini tail -f app.log").as_deref(), Some("tail app.log"));
+        assert_eq!(short("ssh mini"), None);
     }
 
     #[test]

@@ -172,10 +172,10 @@ fn chrome_scene(s: &mut State) {
             worktree: worktree.map(Into::into),
         })
     };
-    let place = |cwd: &str, program: Option<&str>, git: Option<Git>| Place {
+    let place = |cwd: &str, command: Option<&str>, git: Option<Git>| Place {
         cwd: Some(PathBuf::from(cwd)),
-        program: program.map(Into::into),
-        command: program.map(Into::into),
+        program: command.and_then(|c| c.split_whitespace().next()).map(Into::into),
+        command: command.map(Into::into),
         ssh: None,
         git,
     };
@@ -193,7 +193,7 @@ fn chrome_scene(s: &mut State) {
             sh(IDLE),
             place(
                 &format!("{repo}/app"),
-                Some("nvim"),
+                Some("nvim src/chrome/sidebar.rs"),
                 git(repo, "feat/window-chrome", 2, 1, None),
             ),
         ),
@@ -203,9 +203,9 @@ fn chrome_scene(s: &mut State) {
         ),
         fixed(
             sh(IDLE),
-            place(tree, Some("cargo"), git(tree, "fix/scroll", 0, 0, Some("fix"))),
+            place(tree, Some("cargo test -q"), git(tree, "fix/scroll", 0, 0, Some("fix"))),
         ),
-        fixed(sh(IDLE), place(&at("Downloads"), Some("docker"), None)),
+        fixed(sh(IDLE), place(&at("Downloads"), Some("docker compose up"), None)),
         fixed(
             sh(IDLE),
             Place {

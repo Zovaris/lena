@@ -418,7 +418,7 @@ mod tests {
     }
 
     #[test]
-    fn titles_prefer_ssh_then_the_program_then_the_folder() {
+    fn titles_prefer_ssh_then_the_command_then_the_folder() {
         assert_eq!(tab(Place::default()).title(), "start");
         let cwd = Some(PathBuf::from("/src/terminal"));
         assert_eq!(
@@ -450,5 +450,17 @@ mod tests {
             .title(),
             "ssh web-1"
         );
+        let with_command = |command: &str, ssh: Option<&str>| {
+            tab(Place {
+                program: command.split_whitespace().next().map(Into::into),
+                command: Some(command.into()),
+                ssh: ssh.map(Into::into),
+                ..Place::default()
+            })
+            .title()
+        };
+        assert_eq!(with_command("nvim app/src/tab.rs", None), "nvim tab.rs");
+        assert_eq!(with_command("ssh web-1 btop", Some("web-1")), "btop");
+        assert_eq!(with_command("ssh web-1", Some("web-1")), "ssh web-1");
     }
 }

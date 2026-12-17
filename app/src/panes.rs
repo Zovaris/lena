@@ -787,18 +787,20 @@ impl Pane {
         self.place.cwd.as_deref().or(self.start_in.as_deref())
     }
 
-    /// The pane's label: the SSH host, else the foreground program (the tool's name in a tool
-    /// panel), else the folder's name.
+    /// The pane's label: on SSH the remote command (its group already names the host), else
+    /// `ssh` and the host; the tool's name in a tool panel; the foreground program with its
+    /// first meaningful argument (`nvim tab.rs`, `bun run dev`); else the folder's name.
     pub fn title(&self) -> String {
         let place = &self.place;
+        let short = place.command.as_deref().and_then(crate::probe::short_command);
         if let Some(host) = &place.ssh {
-            return format!("ssh {host}");
+            return short.unwrap_or_else(|| format!("ssh {host}"));
         }
         if let PaneKind::Tool(tool) = self.kind {
             return tool.name().into();
         }
-        if let Some(program) = &place.program {
-            return program.clone();
+        if let Some(title) = short.or_else(|| place.program.clone()) {
+            return title;
         }
         match self.cwd() {
             Some(cwd) if Some(cwd) == home().as_deref() => "~".into(),
