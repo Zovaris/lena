@@ -19,6 +19,7 @@ mod links;
 mod notify;
 mod panes;
 mod picker;
+mod pr;
 mod probe;
 mod quick;
 mod selection;
@@ -116,6 +117,7 @@ const SCENES: &[Scene] = &[
         s.settings.show_ip = false;
     }),
     ("context", context_scene),
+    ("pull-request", pull_request_scene),
     ("translucent", |s| {
         chrome_scene(s);
         s.settings.opacity = 0.93;
@@ -221,6 +223,7 @@ fn chrome_scene(s: &mut State) {
             root: PathBuf::from(root),
             repo: "terminal".into(),
             worktree: worktree.map(Into::into),
+            pr: None,
         })
     };
     let place = |cwd: &str, command: Option<&str>, git: Option<Git>| Place {
@@ -327,6 +330,19 @@ fn context_scene(s: &mut State) {
     s.active = 2;
     s.settings.layout = settings::Layout::Full;
     s.settings.context_panel = true;
+}
+
+/// The context scene with the branch's pull request open and a check failing, in the status
+/// bar and the context panel.
+fn pull_request_scene(s: &mut State) {
+    context_scene(s);
+    if let Some(git) = &mut s.tabs[2].place.git {
+        git.pr = Some(pr::Pr {
+            number: 128,
+            state: pr::State::Open,
+            checks: pr::Checks::Failing,
+        });
+    }
 }
 
 /// The chrome scene with the active tab on SSH and a low battery.

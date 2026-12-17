@@ -10,6 +10,7 @@ use rune::{El, Icon, el, icon, row, text};
 
 use super::{BOTTOM, Tool, icons, mono, on_open_tool};
 use crate::State;
+use crate::pr::{self, Checks, Pr};
 use crate::probe::{Battery, Network};
 use crate::settings::Layout;
 use crate::tab::tilde;
@@ -51,6 +52,12 @@ pub fn view(s: &State) -> El {
             .children(changes)
             .children(worktree)
     });
+    let pr = place
+        .git
+        .as_ref()
+        .filter(|_| local)
+        .and_then(|g| g.pr)
+        .map(pull_request);
     let docker = system
         .containers
         .map(|n| segment("docker", &icons::CONTAINER, Tool::Docker, p().faint).child(value(&n.to_string(), p().faint)));
@@ -92,6 +99,7 @@ pub fn view(s: &State) -> El {
         .children(ssh)
         .children(cwd)
         .children(git)
+        .children(pr)
         .children(docker)
         .child(el().grow(1.0))
         .children(ip)
@@ -146,6 +154,25 @@ fn network(net: &Network, both: bool, show: bool) -> Option<El> {
             .child(icon(glyph, 12.0).color(color(p().faint)).icon_stroke_scale(0.875))
             .child(value(&shown.join(" · "), p().faint)),
     )
+}
+
+/// The branch's pull request: its number, then a mark for its checks. Only failing checks take
+/// color; a merged or closed one stays faint.
+fn pull_request(pr: Pr) -> El {
+    let open = pr.state == pr::State::Open;
+    let ink = if open { p().dim } else { p().faint };
+    let mark = match pr.checks {
+        _ if !open => None,
+        Checks::None => None,
+        Checks::Passing => Some((&icons::CIRCLE_CHECK, p().dim)),
+        Checks::Pending => Some((&icons::CIRCLE_DASHED, p().faint)),
+        Checks::Failing => Some((&icons::CIRCLE_X, p().warn)),
+    };
+    segment("pr", &icons::GIT_PULL_REQUEST, Tool::PullRequests, ink)
+        .label(pr.summary())
+        .help(pr.summary())
+        .child(value(&format!("#{}", pr.number), ink))
+        .children(mark.map(|(glyph, ink)| icon(glyph, 12.0).color(color(ink)).icon_stroke_scale(0.875)))
 }
 
 /// A part of the bar: an icon, then what the caller adds; a press opens `tool`.

@@ -65,6 +65,10 @@ const SCENES: &[Scene] = &[
         at: 2.5,
     },
     Scene {
+        name: "pull-request",
+        at: 2.5,
+    },
+    Scene {
         name: "translucent",
         at: 2.5,
     },

@@ -410,6 +410,7 @@ mod tests {
                 root: PathBuf::from(root),
                 repo: "app".into(),
                 worktree: None,
+                pr: None,
             }),
             ..Place::default()
         }

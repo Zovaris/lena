@@ -29,10 +29,16 @@
   running containers on the left; IP address (Tailscale while connected), CPU, memory (used over
   installed, as "11.2/24G"), battery and clock on the right. Each part opens a panel for its tool (git, Docker, system); the address
   copies itself, and a setting masks it. While the context panel is open the bar leaves the
-  addresses to it.
+  addresses to it. Beside the branch, its pull request's number and a mark
+  for its checks (passing, running, or failing in the warning color), from `gh` in the
+  background, kept for a minute and left as it was while offline; a press opens the pull requests.
+- **Git panels**: lazygit (⌘⇧L), "Review diff" (hunk) and "Pull requests" (`gh dash`, else
+  `gh pr status` and `gh pr list`) open in a split at the top of the focused pane's repository.
+  A tab keeps one panel per tool: it reopens at the new repository when the shell moved, and
+  otherwise the same command closes it. A missing tool says so, with its `brew install` line.
 - **Context panel** on the right, on in the Full layout and toggled with ⌘⇧B, its button or the
   "Context panel" setting. It tells about the focused tab in sections: Location (folder, git
-  branch, worktree and changed/untracked counts, or the SSH host), Process (the program, or the
+  branch, worktree, changed/untracked counts and pull request, or the SSH host), Process (the program, or the
   agent with its task and whether it waits for you), Docker (running containers), System (CPU,
   memory, battery) and Network (local and Tailscale addresses, masked with the status bar's).
   It shows only what the probe already sampled, so it adds no work of its own. Its header sits

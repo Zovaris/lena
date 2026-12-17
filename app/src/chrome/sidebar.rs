@@ -255,6 +255,7 @@ mod tests {
                 root: PathBuf::from(root),
                 repo: "app".into(),
                 worktree: worktree.map(Into::into),
+                pr: None,
             }),
         };
         tab

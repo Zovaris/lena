@@ -41,6 +41,8 @@ pub struct Git {
     pub repo: String,
     /// The linked worktree's name, when the folder is in one rather than the main work tree.
     pub worktree: Option<String>,
+    /// The branch's pull request, as `gh` last reported it.
+    pub pr: Option<crate::pr::Pr>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -117,6 +119,7 @@ impl Probe {
         let (reports_tx, reports) = channel();
         std::thread::Builder::new().name("probe".into()).spawn(move || {
             let mut pids = Vec::new();
+            let mut prs = crate::pr::Prs::default();
             loop {
                 match shells_rx.recv_timeout(PERIOD) {
                     Ok(next) => pids = next,
@@ -128,7 +131,7 @@ impl Probe {
                 }
                 let report = Report {
                     system: system(),
-                    places: places(&pids),
+                    places: places(&pids, &mut prs),
                 };
                 if reports_tx.send(report).is_err() {
                     return;
@@ -233,7 +236,7 @@ fn tailnet(ip: &str) -> bool {
     matches!((octets.next(), octets.next()), (Some(Ok(100)), Some(Ok(b))) if (64..128).contains(&b))
 }
 
-fn places(shells: &[u32]) -> BTreeMap<u32, Place> {
+fn places(shells: &[u32], prs: &mut crate::pr::Prs) -> BTreeMap<u32, Place> {
     if shells.is_empty() {
         return BTreeMap::new();
     }
@@ -275,6 +278,15 @@ fn places(shells: &[u32]) -> BTreeMap<u32, Place> {
             )?;
             git(&status, &dirs)
         });
+    }
+    let branches: Vec<(PathBuf, String)> = gits
+        .values()
+        .flatten()
+        .map(|g| (g.root.clone(), g.branch.clone()))
+        .collect();
+    prs.refresh(&branches);
+    for git in gits.values_mut().flatten() {
+        git.pr = prs.get(&git.root, &git.branch);
     }
     shells
         .iter()
@@ -432,6 +444,7 @@ fn git(status: &str, dirs: &str) -> Option<Git> {
         root: root.to_path_buf(),
         repo,
         worktree: if linked { name(git_dir) } else { None },
+        pr: None,
     })
 }
 

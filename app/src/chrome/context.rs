@@ -132,6 +132,19 @@ fn location(place: &Place) -> Vec<Fact> {
             facts.push(fact("context-worktree", &icons::FOLDER_GIT, wt.clone(), Ink::Dim).note("worktree"));
         }
         facts.push(changes(git.changed, git.untracked));
+        if let Some(pr) = git.pr {
+            let failing = pr.state == crate::pr::State::Open && pr.checks == crate::pr::Checks::Failing;
+            let ink = if failing { Ink::Warn } else { Ink::Dim };
+            facts.push(
+                fact(
+                    "context-pr",
+                    &icons::GIT_PULL_REQUEST,
+                    format!("PR #{}", pr.number),
+                    ink,
+                )
+                .note(pr.status()),
+            );
+        }
     }
     facts
 }
@@ -347,6 +360,7 @@ mod tests {
                 root: PathBuf::from("/src/app"),
                 repo: "app".into(),
                 worktree: Some("fix".into()),
+                pr: None,
             }),
             ..Place::default()
         }
