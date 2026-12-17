@@ -20,8 +20,8 @@ use rune::Waker;
 
 use crate::theme::{ANSI, BG, CELL_H, CELL_W, CURSOR, FG, Rgb};
 
-/// Pixels per point used for the PTY's pixel size (Retina).
-const SCALE: f32 = 2.0;
+/// Pixels per point assumed for the PTY's pixel size until the UI reports the display's.
+pub const DEFAULT_SCALE: f32 = 2.0;
 
 /// The longest the thread parses queued output before it publishes a batch.
 const PARSE_BUDGET: Duration = Duration::from_millis(4);
@@ -79,7 +79,8 @@ pub struct MouseInput {
 }
 
 enum ToVt {
-    Resize(u16, u16),
+    /// Columns, rows and the display's pixels per point.
+    Resize(u16, u16, f32),
     Key(KeyInput),
     Text(String),
     Paste(String),
@@ -112,8 +113,10 @@ impl Handle {
         batch
     }
 
-    pub fn resize(&self, cols: u16, rows: u16) {
-        let _ = self.control.send(ToVt::Resize(cols, rows));
+    /// Resizes the screen to `cols` × `rows` on a display of `scale` pixels per point, which
+    /// sets the pixel size apps read from the PTY.
+    pub fn resize(&self, cols: u16, rows: u16, scale: f32) {
+        let _ = self.control.send(ToVt::Resize(cols, rows, scale));
     }
 
     pub fn key(&self, input: KeyInput) {
@@ -162,7 +165,7 @@ pub fn spawn(
     wake: Waker,
 ) -> std::io::Result<Handle> {
     let pty = native_pty_system()
-        .openpty(pty_size(cols, rows))
+        .openpty(pty_size(cols, rows, DEFAULT_SCALE))
         .map_err(std::io::Error::other)?;
     let mut cmd = match argv.split_first() {
         Some((program, args)) => {
@@ -228,13 +231,19 @@ pub fn spawn(
     Ok(handle)
 }
 
-fn pty_size(cols: u16, rows: u16) -> PtySize {
+fn pty_size(cols: u16, rows: u16, scale: f32) -> PtySize {
+    let (cell_w, cell_h) = cell_px(scale);
     PtySize {
         rows,
         cols,
-        pixel_width: (f32::from(cols) * CELL_W * SCALE) as u16,
-        pixel_height: (f32::from(rows) * CELL_H * SCALE) as u16,
+        pixel_width: (u32::from(cols) * cell_w).min(u32::from(u16::MAX)) as u16,
+        pixel_height: (u32::from(rows) * cell_h).min(u32::from(u16::MAX)) as u16,
     }
+}
+
+/// A cell's width and height in pixels on a display of `scale` pixels per point.
+fn cell_px(scale: f32) -> (u32, u32) {
+    ((CELL_W * scale).round() as u32, (CELL_H * scale).round() as u32)
 }
 
 struct Shared {
@@ -257,6 +266,7 @@ fn run(
     let mut screen = Screen::new(cols, rows)?;
     let mut encoder = Encoder::new()?;
     let mut mice = mouse::Encoder::new()?;
+    let mut scale = DEFAULT_SCALE;
     let mut dirty = true;
     let mut eof = false;
     while !eof {
@@ -290,11 +300,11 @@ fn run(
                 Err(TryRecvError::Disconnected) => return Ok(()),
             };
             match msg {
-                ToVt::Resize(c, r) => {
-                    screen
-                        .term
-                        .resize(c, r, (CELL_W * SCALE) as u32, (CELL_H * SCALE) as u32)?;
-                    master.resize(pty_size(c, r))?;
+                ToVt::Resize(c, r, s) => {
+                    scale = s;
+                    let (cell_w, cell_h) = cell_px(scale);
+                    screen.term.resize(c, r, cell_w, cell_h)?;
+                    master.resize(pty_size(c, r, scale))?;
                     dirty = true;
                 }
                 ToVt::Key(input) => {
@@ -303,7 +313,7 @@ fn run(
                 }
                 ToVt::Text(text) => writer.write_all(text.as_bytes())?,
                 ToVt::Paste(text) => writer.write_all(&paste(&screen.term, text)?)?,
-                ToVt::Mouse(input) => writer.write_all(&report(&mut mice, &screen.term, &input)?)?,
+                ToVt::Mouse(input) => writer.write_all(&report(&mut mice, &screen.term, &input, scale)?)?,
             }
         }
         writer.flush()?;
@@ -353,9 +363,14 @@ fn paste(term: &Terminal, text: String) -> ghostty_vt::error::Result<Vec<u8>> {
 
 /// The bytes that report `input` in the mouse mode and format the app asked for; empty when
 /// it asked for none.
-fn report(encoder: &mut mouse::Encoder, term: &Terminal, input: &MouseInput) -> ghostty_vt::error::Result<Vec<u8>> {
+fn report(
+    encoder: &mut mouse::Encoder,
+    term: &Terminal,
+    input: &MouseInput,
+    scale: f32,
+) -> ghostty_vt::error::Result<Vec<u8>> {
     let (cols, rows) = (u32::from(term.cols()?), u32::from(term.rows()?));
-    let (cell_w, cell_h) = ((CELL_W * SCALE) as u32, (CELL_H * SCALE) as u32);
+    let (cell_w, cell_h) = cell_px(scale);
     let mut event = mouse::Event::new()?;
     let button = (input.action != mouse::Action::Motion).then_some(mouse::Button::Left);
     event
@@ -363,8 +378,8 @@ fn report(encoder: &mut mouse::Encoder, term: &Terminal, input: &MouseInput) -> 
         .set_button(button)
         .set_mods(input.mods)
         .set_position(mouse::Position {
-            x: input.x * SCALE,
-            y: input.y * SCALE,
+            x: input.x * scale,
+            y: input.y * scale,
         });
     let mut out = Vec::new();
     encoder
@@ -667,6 +682,17 @@ mod tests {
     }
 
     #[test]
+    fn the_pty_pixel_size_follows_the_display_scale() {
+        let retina = pty_size(10, 2, 2.0);
+        let plain = pty_size(10, 2, 1.0);
+        assert_eq!(
+            (retina.pixel_width, retina.pixel_height),
+            (2 * plain.pixel_width, 2 * plain.pixel_height)
+        );
+        assert_eq!(plain.pixel_height, 2 * CELL_H as u16);
+    }
+
+    #[test]
     fn arrows_follow_the_cursor_key_mode() {
         let mut screen = Screen::new(10, 2).unwrap();
         let mut encoder = Encoder::new().unwrap();
@@ -760,14 +786,20 @@ mod tests {
             mods: key::Mods::empty(),
         };
         assert!(!screen.term.is_mouse_tracking().unwrap());
-        assert_eq!(report(&mut encoder, &screen.term, &press).unwrap(), b"");
+        assert_eq!(report(&mut encoder, &screen.term, &press, 2.0).unwrap(), b"");
         screen.term.vt_write(b"\x1b[?1002h\x1b[?1006h");
         assert!(screen.term.is_mouse_tracking().unwrap());
-        assert_eq!(report(&mut encoder, &screen.term, &press).unwrap(), b"\x1b[<0;3;2M");
+        assert_eq!(
+            report(&mut encoder, &screen.term, &press, 2.0).unwrap(),
+            b"\x1b[<0;3;2M"
+        );
         let release = MouseInput {
             action: mouse::Action::Release,
             ..press
         };
-        assert_eq!(report(&mut encoder, &screen.term, &release).unwrap(), b"\x1b[<0;3;2m");
+        assert_eq!(
+            report(&mut encoder, &screen.term, &release, 2.0).unwrap(),
+            b"\x1b[<0;3;2m"
+        );
     }
 }
