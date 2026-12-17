@@ -3,6 +3,7 @@
 //!
 //! - `ssh-tint = #3a3034` tints the window while the active tab is on SSH; `off` keeps the
 //!   normal background.
+//! - `ligatures = off` draws `->`, `!=` and the like as separate characters; on by default.
 
 use std::path::PathBuf;
 
@@ -12,12 +13,15 @@ use crate::theme::{Rgb, SSH_TINT};
 pub struct Settings {
     /// Background while the active tab is on SSH; `None` keeps the normal one.
     pub ssh_tint: Option<Rgb>,
+    /// Whether the grid draws ligatures.
+    pub ligatures: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Settings {
             ssh_tint: Some(SSH_TINT),
+            ligatures: true,
         }
     }
 }
@@ -54,6 +58,10 @@ impl Settings {
                     Some(c) => settings.ssh_tint = Some(c),
                     None => warn(n + 1, "ssh-tint takes a #rrggbb color or `off`"),
                 },
+                ("ligatures", value) => match flag(value) {
+                    Some(on) => settings.ligatures = on,
+                    None => warn(n + 1, "ligatures takes `on` or `off`"),
+                },
                 (key, _) => warn(n + 1, &format!("unknown setting `{key}`")),
             }
         }
@@ -66,6 +74,14 @@ fn path() -> Option<PathBuf> {
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
     Some(base.join("terminal").join("config"))
+}
+
+fn flag(value: &str) -> Option<bool> {
+    match value {
+        "on" | "true" | "yes" => Some(true),
+        "off" | "false" | "no" | "none" => Some(false),
+        _ => None,
+    }
 }
 
 fn hex(value: &str) -> Option<Rgb> {
@@ -92,6 +108,15 @@ mod tests {
         assert_eq!(parse("ssh-tint = #102030").0.ssh_tint, Some([0x10, 0x20, 0x30]));
         assert_eq!(parse("# plain\nssh-tint = off").0.ssh_tint, None);
         assert_eq!(parse("").0, Settings::default());
+    }
+
+    #[test]
+    fn ligatures_turn_off() {
+        assert!(parse("").0.ligatures);
+        assert!(!parse("ligatures = off").0.ligatures);
+        let (settings, warned) = parse("ligatures = maybe");
+        assert!(settings.ligatures);
+        assert_eq!(warned, vec![1]);
     }
 
     #[test]
