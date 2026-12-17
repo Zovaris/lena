@@ -10,6 +10,7 @@ mod chrome;
 mod find;
 mod keys;
 mod links;
+mod notify;
 mod probe;
 mod selection;
 mod settings;
@@ -219,6 +220,8 @@ pub struct State {
     wake: Option<Waker>,
     /// The window title last set.
     title: String,
+    /// Where notifications go; none in scenes and tests.
+    channels: Vec<Box<dyn notify::Channel>>,
 }
 
 impl State {
@@ -291,6 +294,7 @@ fn init() -> State {
         probe: None,
         wake: None,
         title: String::new(),
+        channels: Vec::new(),
     }
 }
 
@@ -310,6 +314,8 @@ fn setup(s: &mut State, wake: Waker) {
             Ok(probe) => s.probe = Some(probe),
             Err(e) => eprintln!("terminal: cannot start the status probe: {e}"),
         }
+        notify::listen(wake.clone());
+        s.channels.push(Box::new(notify::System));
     }
     s.wake = Some(wake);
     s.watch();
@@ -342,13 +348,29 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
     changed
 }
 
-/// Updates each tab's activity; true when any changed.
+/// Updates each tab's activity, posts the notifications they ask for, and switches to the tab
+/// whose notification was clicked; true when any activity changed.
 fn track(s: &mut State) -> bool {
+    let clicked = notify::take_clicks();
+    if let Some(i) = clicked
+        .iter()
+        .rev()
+        .find_map(|pid| s.tabs.iter().position(|t| t.pid() == Some(*pid)))
+    {
+        s.active = i;
+        notify::bring_to_front();
+    }
     let now = std::time::Instant::now();
-    let mut changed = false;
+    let mut changed = !clicked.is_empty();
+    let mut focused = None;
     for (i, tab) in s.tabs.iter_mut().enumerate() {
         let before = tab.activity().clone();
-        tab.track(i == s.active, now);
+        let active = i == s.active;
+        for notice in tab.track(active, now) {
+            if !s.channels.is_empty() && notify::should_post(active, *focused.get_or_insert_with(notify::app_focused)) {
+                notify::post(&s.channels, &notice, tab.pid());
+            }
+        }
         changed |= *tab.activity() != before;
     }
     changed

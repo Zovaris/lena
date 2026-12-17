@@ -57,7 +57,7 @@ dependencies = [
  "objc2-foundation",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
  "x11rb",
 ]
 
@@ -652,7 +652,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2244,6 +2244,27 @@ version = "0.1.0"
 source = "git+https://github.com/anomalyco/rune?rev=defec10c6909f3b217abce10e8055ba8404adeb4#defec10c6909f3b217abce10e8055ba8404adeb4"
 
 [[package]]
+name = "rune-notify"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=defec10c6909f3b217abce10e8055ba8404adeb4#defec10c6909f3b217abce10e8055ba8404adeb4"
+dependencies = [
+ "async-channel",
+ "async-io",
+ "block2",
+ "futures-lite",
+ "jni-sys 0.3.1",
+ "js-sys",
+ "objc2",
+ "rune-core",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "windows",
+ "windows-core",
+ "windows-registry",
+ "zbus",
+]
+
+[[package]]
 name = "rune-paint"
 version = "0.0.1"
 source = "git+https://github.com/anomalyco/rune?rev=defec10c6909f3b217abce10e8055ba8404adeb4#defec10c6909f3b217abce10e8055ba8404adeb4"
@@ -2457,7 +2478,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2790,7 +2811,7 @@ dependencies = [
  "getrandom 0.4.4",
  "once_cell",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2810,6 +2831,7 @@ dependencies = [
  "ghostty-vt",
  "portable-pty",
  "rune",
+ "rune-notify",
 ]
 
 [[package]]
@@ -3438,7 +3460,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
