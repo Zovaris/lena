@@ -15,7 +15,7 @@ use crate::tab::tilde;
 use crate::theme::{Rgb, backdrop, color, p};
 
 /// Below this a discharging battery shows in the warning color.
-const LOW_BATTERY: u8 = 20;
+pub(super) const LOW_BATTERY: u8 = 20;
 
 pub fn view(s: &State) -> El {
     let place = &s.tabs[s.active].place;
@@ -110,7 +110,7 @@ pub fn addresses(net: &Network, both: bool, show: bool) -> Vec<String> {
 }
 
 /// An IP address while the setting hides them.
-const MASK: &str = "•••.•••";
+pub(super) const MASK: &str = "•••.•••";
 
 /// The address segment: a network icon while on Tailscale, a globe otherwise. A press copies
 /// the address shown first, even while masked.

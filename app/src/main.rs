@@ -107,8 +107,10 @@ const SCENES: &[Scene] = &[
     ("full", |s| {
         chrome_scene(s);
         s.settings.layout = settings::Layout::Full;
+        s.settings.context_panel = true;
         s.settings.show_ip = false;
     }),
+    ("context", context_scene),
     ("translucent", |s| {
         chrome_scene(s);
         s.settings.opacity = 0.93;
@@ -141,7 +143,10 @@ fn split_scene(s: &mut State) {
     tab.split(Split::Down, None);
     tab.argv = sh(IDLE);
     tab.layout.focus = 1;
-    tab.fit(body_area(SIZE, s.sidebar, s.settings.status_bar), vt::DEFAULT_SCALE);
+    tab.fit(
+        body_area(SIZE, s.sidebar, s.settings.status_bar, false),
+        vt::DEFAULT_SCALE,
+    );
 }
 
 /// A short prompt with `git status`, then `cat` to stay open.
@@ -273,6 +278,15 @@ fn hover_scene(s: &mut State) {
 const AGENT: &str = r#"printf '\342\217\272 Update(app/src/tab.rs)\r\n  Added 12 lines, removed 3\r\n\r\n'
 printf 'Bash command: cargo test --workspace\r\nDo you want to proceed? 1. Yes  2. No\r\n'
 exec cat"#;
+
+/// The Full layout's context panel beside the waiting agent's tab, addresses shown.
+fn context_scene(s: &mut State) {
+    hover_scene(s);
+    s.hovered = None;
+    s.active = 2;
+    s.settings.layout = settings::Layout::Full;
+    s.settings.context_panel = true;
+}
 
 /// The chrome scene with the active tab on SSH and a low battery.
 fn ssh_scene(s: &mut State) {
@@ -411,8 +425,9 @@ impl State {
         let full = layout != settings::Layout::Minimal;
         self.settings.layout = layout;
         self.settings.status_bar = full;
+        self.settings.context_panel = layout == settings::Layout::Full;
         self.sidebar = full;
-        self.changed(&["layout", "status-bar"]);
+        self.changed(&["layout", "status-bar", "context-panel"]);
     }
 
     /// Changes the font size by `by` points, within the allowed range.
@@ -641,19 +656,19 @@ pub enum Outcome {
 }
 
 /// The room for the panes in a window of `w` × `h` points, between the bars and beside the
-/// sidebar while it is open, in the body's own points.
-fn body_area((w, h): (f32, f32), sidebar: bool, status_bar: bool) -> Rect {
+/// sidebar and the context panel while they are open, in the body's own points.
+fn body_area((w, h): (f32, f32), sidebar: bool, status_bar: bool, context: bool) -> Rect {
     [
         0.0,
         0.0,
-        (w - chrome::left(sidebar)).max(0.0),
+        (w - chrome::left(sidebar) - chrome::context::right(context)).max(0.0),
         (h - chrome::TOP - chrome::bottom(status_bar)).max(0.0),
     ]
 }
 
 /// The grid that fits a window of `w` × `h` points with a single pane and the status bar.
 fn grid_size(size: (f32, f32), sidebar: bool) -> (u16, u16) {
-    panes::cells(body_area(size, sidebar, true))
+    panes::cells(body_area(size, sidebar, true, false))
 }
 
 /// Points the settings at the theme, the font and the window opacity, which the terminal
@@ -1010,7 +1025,12 @@ fn on_drag(tab: &mut Pane, d: &Drag) {
 
 fn view(s: &State, cx: &mut Cx<State>) -> El {
     let tab = &s.tabs[s.active];
-    let area = body_area(cx.window_size(), s.sidebar_shown(), s.status_bar_shown());
+    let area = body_area(
+        cx.window_size(),
+        s.sidebar_shown(),
+        s.status_bar_shown(),
+        chrome::context::shown(s),
+    );
     tab.fit(area, cx.env().scale);
     let (rects, dividers) = tab.layout.layout(area);
     let surface = s.surface();
@@ -1460,7 +1480,7 @@ mod tests {
         assert!(grid[1] >= strip[1] + strip[3]);
         assert_eq!(
             rt.state.tabs[0].focused().requested.get(),
-            panes::cells(body_area(SIZE, false, false)),
+            panes::cells(body_area(SIZE, false, false, false)),
             "the terminal takes the room"
         );
         rt.update(|s, _| {

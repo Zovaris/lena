@@ -53,6 +53,10 @@ const SCENES: &[Scene] = &[
     Scene { name: "light", at: 2.5 },
     Scene { name: "full", at: 2.5 },
     Scene {
+        name: "context",
+        at: 2.5,
+    },
+    Scene {
         name: "translucent",
         at: 2.5,
     },

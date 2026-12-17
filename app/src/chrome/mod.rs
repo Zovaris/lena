@@ -1,10 +1,12 @@
 //! The window chrome. With the sidebar open (the default) the tabs run down the left, grouped by
 //! project, with the macOS window buttons in its top strip, and a title bar sits over the
-//! terminal; with it closed (⌘B) the tabs move up beside the window buttons. The status bar runs
+//! terminal; with it closed (⌘B) the tabs move up beside the window buttons. The context panel
+//! (⌘⇧B, on in the Full layout) sits on the right. The status bar runs
 //! along the bottom in both, unless the settings hide it. The terminal grid fills what they
 //! leave. Focus mode (⌘.) hides all of it but a thin title strip. The settings modal opens over
 //! all of it.
 
+pub mod context;
 pub mod icons;
 pub mod settings;
 pub mod sidebar;
@@ -57,7 +59,8 @@ pub fn view(s: &State, cx: &mut Cx<State>, body: El) -> El {
         .w_full()
         .grow(1.0)
         .children(s.sidebar.then(|| sidebar::view(s)))
-        .child(main);
+        .child(main)
+        .children(context::shown(s).then(|| context::view(s)));
     rune::col()
         .key("chrome")
         .w_full()
