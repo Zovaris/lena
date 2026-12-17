@@ -449,7 +449,7 @@ fn on_drag(tab: &mut Tab, d: &Drag) {
 
 fn view(s: &State, cx: &mut Cx<State>) -> El {
     let tab = &s.tabs[s.active];
-    tab.fit(grid_size(cx.window_size()));
+    tab.fit(grid_size(cx.window_size()), cx.env().scale);
     let (w, h) = (f32::from(tab.cols) * CELL_W, tab.rows.len() as f32 * CELL_H);
     let screen = grid(tab.cols, CELL_W, CELL_H, tab.visible_rows())
         .key("grid")

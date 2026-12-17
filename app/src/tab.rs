@@ -31,6 +31,8 @@ pub struct Tab {
     pub reporting: bool,
     /// Grid size last asked of the terminal thread.
     pub requested: Cell<(u16, u16)>,
+    /// Display scale last told to the terminal thread.
+    pub scale: Cell<f32>,
     /// Cursor column and row, where the input method composes.
     pub cursor: (u16, u16),
     /// What the input method is composing, drawn at the cursor until it commits.
@@ -51,6 +53,7 @@ impl Tab {
             selection: None,
             reporting: false,
             requested: Cell::new((cols, rows)),
+            scale: Cell::new(vt::DEFAULT_SCALE),
             cursor: (0, 0),
             preedit: String::new(),
             place: Place::default(),
@@ -119,13 +122,15 @@ impl Tab {
             .collect()
     }
 
-    /// Asks the terminal for a new grid size when it differs from the last one asked.
-    pub fn fit(&self, size: (u16, u16)) {
-        if size != self.requested.get()
+    /// Asks the terminal for a new grid size or display scale when either differs from the
+    /// last one asked; the scale changes when the window moves to a display of another one.
+    pub fn fit(&self, size: (u16, u16), scale: f32) {
+        if (size != self.requested.get() || scale != self.scale.get())
             && let Some(term) = &self.term
         {
-            term.resize(size.0, size.1);
+            term.resize(size.0, size.1, scale);
             self.requested.set(size);
+            self.scale.set(scale);
         }
     }
 
