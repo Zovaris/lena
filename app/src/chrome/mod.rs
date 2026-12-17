@@ -1,9 +1,11 @@
 //! The window chrome. With the sidebar open (the default) the tabs run down the left, grouped by
 //! project, with the macOS window buttons in its top strip, and a title bar sits over the
 //! terminal; with it closed (⌘B) the tabs move up beside the window buttons. The status bar runs
-//! along the bottom in both. The terminal grid fills what they leave.
+//! along the bottom in both, unless the settings hide it. The terminal grid fills what they
+//! leave. The settings modal opens over all of it.
 
 pub mod icons;
+pub mod settings;
 pub mod sidebar;
 pub mod statusbar;
 pub mod tabbar;
@@ -13,7 +15,7 @@ use rune::{Cx, El, Family, Icon, TextStyle, Titlebar, el, icon, text};
 
 use crate::State;
 use crate::tab::Tab;
-use crate::theme::{CYAN, FAINT, HOVER, LINE, SSH, WARN, color};
+use crate::theme::{color, p};
 
 /// Height of the top row: the title bar, or the tab bar with the sidebar closed.
 pub const TOP: f32 = 38.0;
@@ -52,7 +54,12 @@ pub fn view(s: &State, cx: &mut Cx<State>, body: El) -> El {
         .w_full()
         .grow(1.0)
         .child(content)
-        .child(statusbar::view(s))
+        .children(s.settings.status_bar.then(|| statusbar::view(s)))
+}
+
+/// Height the status bar takes, none while it is hidden.
+pub fn bottom(status_bar: bool) -> f32 {
+    if status_bar { BOTTOM } else { 0.0 }
 }
 
 /// Where the terminal grid starts: right of the sidebar while it is open, under the top row.
@@ -72,8 +79,10 @@ pub fn on_open_tool(s: &mut State, tool: Tool) {
     s.open_tool(tool, crate::panes::Split::Right);
 }
 
-/// Opens the settings. They are not built yet, so this does nothing.
-pub fn on_open_settings(_: &mut State) {}
+/// Opens the settings at the section last shown.
+pub fn on_open_settings(s: &mut State) {
+    s.modal = true;
+}
 
 fn ui(size: f32, weight: f32) -> TextStyle {
     TextStyle::new(size, weight).family(Family::Named(UI_FAMILY))
@@ -90,11 +99,11 @@ fn icon_button(key: &'static str, label: &'static str, glyph: &'static Icon) -> 
         .h(26.0)
         .radius(6.0)
         .center()
-        .hover(color(HOVER))
+        .hover(color(p().hover))
         .no_window_drag()
         .label(label)
         .help(label)
-        .child(icon(glyph, 15.0).color(color(FAINT)).icon_stroke_scale(0.875))
+        .child(icon(glyph, 15.0).color(color(p().faint)).icon_stroke_scale(0.875))
 }
 
 /// What a tab runs, as its icon tells.
@@ -146,9 +155,9 @@ fn kind_icon(tab: &Tab, size: f32, active: bool) -> El {
         Kind::Ssh => &icons::SERVER,
     };
     let ink = match k {
-        Kind::Ssh => SSH,
-        _ if active => crate::theme::DIM,
-        _ => FAINT,
+        Kind::Ssh => p().ssh,
+        _ if active => p().dim,
+        _ => p().faint,
     };
     icon(glyph, size).color(color(ink)).icon_stroke_scale(0.875)
 }
@@ -159,14 +168,14 @@ fn activity_mark(tab: &Tab) -> Option<El> {
     let dot = |c| el().w(6.0).h(6.0).radius(3.0).fill(color(c));
     let a = tab.activity();
     if a.waiting {
-        Some(dot(WARN).key("waiting"))
+        Some(dot(p().warn).key("waiting"))
     } else if a.unseen_output {
-        Some(dot(CYAN).key("unseen"))
+        Some(dot(p().cyan).key("unseen"))
     } else if a.running && kind(tab) == Kind::Shell {
         Some(
             icon(&icons::LOADER_CIRCLE, 11.0)
                 .key("spinner")
-                .color(color(FAINT))
+                .color(color(p().faint))
                 .looping(rune::LoopSpec::rotation(1.0)),
         )
     } else {
@@ -195,8 +204,8 @@ fn preview(tab: &Tab) -> Option<String> {
 fn keycap(keys: &'static str) -> El {
     el().px(4.0)
         .radius(4.0)
-        .border(1.0, color(LINE))
-        .child(text(keys).font(mono(10.0, 400.0)).color(color(FAINT)))
+        .border(1.0, color(p().line))
+        .child(text(keys).font(mono(10.0, 400.0)).color(color(p().faint)))
 }
 
 #[cfg(test)]

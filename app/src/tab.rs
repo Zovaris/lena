@@ -13,7 +13,7 @@ use rune::{GridRow, TextStyle, Waker};
 
 use crate::panes::{self, Layout, Pane, PaneId, PaneKind, Rect, Split, Tool};
 use crate::selection;
-use crate::theme::{CELL_H, FG, FONT_SIZE, MONO_FAMILIES, Rgb, color};
+use crate::theme::{Rgb, cell_h, color, font, glyph_size};
 use crate::vt::PlainRow;
 
 /// A tab: its panes and how they are laid out. It reads as its focused pane, so code that works
@@ -182,7 +182,7 @@ pub fn tilde(path: &Path) -> String {
 }
 
 /// Whether the grid joins character sequences such as `->` and `!=` into ligatures; the
-/// `ligatures` setting, set once at startup before any row is drawn.
+/// `ligatures` setting; panes restyle their rows when it changes.
 pub static LIGATURES: AtomicBool = AtomicBool::new(true);
 
 /// The grid's text style. The families are named rather than Rune's mono slot, which always
@@ -193,9 +193,9 @@ pub fn style() -> TextStyle {
     } else {
         "'calt' 0, 'liga' 0, 'clig' 0"
     };
-    TextStyle::new(FONT_SIZE, 400.0)
-        .family(rune::Family::Named(MONO_FAMILIES))
-        .lh(CELL_H)
+    TextStyle::new(glyph_size(), 400.0)
+        .family(rune::Family::Named(font().families()))
+        .lh(cell_h())
         .features(features)
 }
 
@@ -245,17 +245,30 @@ pub fn chars(p: &PlainRow) -> Vec<char> {
 /// The row to draw for `p`, with the column ranges in `lit` drawn over its own fills and the
 /// columns in `underline` underlined.
 pub fn grid_row(p: &PlainRow, lit: &[(u16, u16, Rgb)], underline: Option<(u16, u16)>) -> GridRow {
-    let mut spans: Vec<Span> = p
-        .spans
-        .iter()
-        .map(|t| {
-            let mut s = Span::new(t.start, t.end);
-            s.color = Some(color(t.fg));
-            s.italic = t.italic;
-            s.underline = t.underline.map(color);
-            if t.bold { s.bold() } else { s }
-        })
-        .collect();
+    // Text in the default color gets a span of its own too: a row draws unstyled text in
+    // Rune's text color, not the theme's.
+    let fg = crate::theme::p().fg;
+    let plain = |a: usize, b: usize| {
+        let mut s = Span::new(a, b);
+        s.color = Some(color(fg));
+        s
+    };
+    let mut spans: Vec<Span> = Vec::with_capacity(p.spans.len() * 2 + 1);
+    let mut at = 0;
+    for t in &p.spans {
+        if t.start > at {
+            spans.push(plain(at, t.start));
+        }
+        let mut s = Span::new(t.start, t.end);
+        s.color = Some(color(t.fg));
+        s.italic = t.italic;
+        s.underline = t.underline.map(color);
+        spans.push(if t.bold { s.bold() } else { s });
+        at = at.max(t.end);
+    }
+    if p.text.len() > at {
+        spans.push(plain(at, p.text.len()));
+    }
     if let Some((a, b)) = underline {
         let byte = |col: u16| {
             p.text
@@ -264,7 +277,7 @@ pub fn grid_row(p: &PlainRow, lit: &[(u16, u16, Rgb)], underline: Option<(u16, u
                 .map_or(p.text.len(), |(i, _)| i)
         };
         let mut s = Span::new(byte(a), byte(b));
-        s.underline = Some(color(FG));
+        s.underline = Some(color(fg));
         spans.push(s);
     }
     let mut row = GridRow::new(p.text.clone(), spans, style()).byte_order(true);

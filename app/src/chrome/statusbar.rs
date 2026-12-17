@@ -9,7 +9,7 @@ use super::{BOTTOM, Tool, icons, mono, on_open_tool};
 use crate::State;
 use crate::probe::Battery;
 use crate::tab::tilde;
-use crate::theme::{BAR, DIM, FAINT, HOVER, LINE, Rgb, SSH, WARN, color};
+use crate::theme::{Rgb, color, p};
 
 /// Below this a discharging battery shows in the warning color.
 const LOW_BATTERY: u8 = 20;
@@ -21,12 +21,12 @@ pub fn view(s: &State) -> El {
     let ssh = place
         .ssh
         .as_ref()
-        .map(|host| segment("ssh", &icons::SERVER, Tool::System, SSH).child(value(host, SSH)));
+        .map(|host| segment("ssh", &icons::SERVER, Tool::System, p().ssh).child(value(host, p().ssh)));
     let cwd = place.cwd.as_deref().filter(|_| local).map(|cwd| {
-        segment("cwd", &icons::FOLDER, Tool::Git, FAINT).shrink().child(
+        segment("cwd", &icons::FOLDER, Tool::Git, p().faint).shrink().child(
             text(tilde(cwd))
                 .font(mono(11.0, 400.0))
-                .color(color(FAINT))
+                .color(color(p().faint))
                 .max_lines(1)
                 .elide_head()
                 .shrink(),
@@ -40,35 +40,35 @@ pub fn view(s: &State) -> El {
         if git.untracked > 0 {
             changes.push(format!("?{}", git.untracked));
         }
-        let changes = (!changes.is_empty()).then(|| value(&changes.join(" "), WARN));
-        let worktree = git.worktree.as_ref().map(|wt| value(wt, FAINT));
-        segment("git", &icons::GIT_BRANCH, Tool::Git, DIM)
-            .child(value(&git.branch, DIM))
+        let changes = (!changes.is_empty()).then(|| value(&changes.join(" "), p().warn));
+        let worktree = git.worktree.as_ref().map(|wt| value(wt, p().faint));
+        segment("git", &icons::GIT_BRANCH, Tool::Git, p().dim)
+            .child(value(&git.branch, p().dim))
             .children(changes)
             .children(worktree)
     });
     let docker = system
         .containers
-        .map(|n| segment("docker", &icons::CONTAINER, Tool::Docker, FAINT).child(value(&n.to_string(), FAINT)));
+        .map(|n| segment("docker", &icons::CONTAINER, Tool::Docker, p().faint).child(value(&n.to_string(), p().faint)));
     let percent = |key, glyph, v: Option<u8>| {
-        v.map(|v| segment(key, glyph, Tool::System, FAINT).child(value(&format!("{v}%"), FAINT)))
+        v.map(|v| segment(key, glyph, Tool::System, p().faint).child(value(&format!("{v}%"), p().faint)))
     };
     let battery = system.battery.map(|Battery { percent, charging }| {
         let ink = if percent < LOW_BATTERY && !charging {
-            WARN
+            p().warn
         } else {
-            FAINT
+            p().faint
         };
         segment("battery", &icons::BATTERY_MEDIUM, Tool::System, ink).child(value(&format!("{percent}%"), ink))
     });
     let clock = (!system.clock.is_empty())
-        .then(|| segment("clock", &icons::CLOCK, Tool::System, FAINT).child(value(&system.clock, DIM)));
+        .then(|| segment("clock", &icons::CLOCK, Tool::System, p().faint).child(value(&system.clock, p().dim)));
     row()
         .key("statusbar")
         .w_full()
         .h(BOTTOM)
-        .fill(color(BAR))
-        .border_sides([1.0, 0.0, 0.0, 0.0], color(LINE))
+        .fill(color(p().bar))
+        .border_sides([1.0, 0.0, 0.0, 0.0], color(p().line))
         .center_y()
         .px(8.0)
         .gap(6.0)
@@ -92,7 +92,7 @@ fn segment(key: &'static str, glyph: &'static Icon, tool: Tool, ink: Rgb) -> El 
         .gap(5.0)
         .radius(4.0)
         .center_y()
-        .hover(color(HOVER))
+        .hover(color(p().hover))
         .on_press(move |s: &mut State| on_open_tool(s, tool))
         .child(icon(glyph, 12.0).color(color(ink)).icon_stroke_scale(0.875))
 }

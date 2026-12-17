@@ -12,7 +12,7 @@ use rune::text::TextSystem;
 use rune::{Cx, El, Env, GridRow, Runtime, grid};
 
 use crate::tab::Shaped;
-use crate::theme::{ANSI, BG, CELL_H, CELL_W, FAMILY, FG};
+use crate::theme::{cell_h, cell_w, p};
 use crate::vt::{Cell, plain_row};
 
 const COLS: u16 = 200;
@@ -64,9 +64,9 @@ struct Bench {
 }
 
 fn view(s: &Bench, _: &mut Cx<Bench>) -> El {
-    grid(COLS, CELL_W, CELL_H, s.rows.clone())
+    grid(COLS, cell_w(), cell_h(), s.rows.clone())
         .key("grid")
-        .size(f32::from(COLS) * CELL_W, f32::from(ROWS) * CELL_H)
+        .size(f32::from(COLS) * cell_w(), f32::from(ROWS) * cell_h())
 }
 
 /// Which wide graphemes the stream draws.
@@ -104,14 +104,14 @@ fn cells(mix: Mix, n: usize) -> Vec<Cell> {
     while out.len() < usize::from(COLS) {
         k = k.wrapping_mul(1_103_515_245).wrapping_add(12_345);
         let fg = if k.is_multiple_of(5) {
-            ANSI[1 + (k >> 8) % 6]
+            p().ansi[1 + (k >> 8) % 6]
         } else {
-            FG
+            p().fg
         };
         let cell = |text: String, wide| Cell {
             text,
             fg,
-            bg: BG,
+            bg: p().bg,
             bold: false,
             italic: false,
             underline: None,
@@ -153,8 +153,8 @@ fn measure(mix: Mix, scroll: usize) {
     for font in crate::FONTS {
         text.add_font_bytes(font.to_vec());
     }
-    text.set_families(FAMILY, FAMILY);
-    let size = (f32::from(COLS) * CELL_W, f32::from(ROWS) * CELL_H);
+    text.set_families(crate::theme::FAMILY, crate::theme::FAMILY);
+    let size = (f32::from(COLS) * cell_w(), f32::from(ROWS) * cell_h());
     let env = Env {
         system_dark: true,
         scale: 2.0,

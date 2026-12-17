@@ -10,7 +10,7 @@ use rune::{El, el, icon, row, text};
 use super::{SIDEBAR_W, TOP, activity_mark, icons, keycap, kind_icon, label, mono, preview, ui};
 use crate::State;
 use crate::tab::{Tab, home};
-use crate::theme::{BAR, DIM, FAINT, FG, HOVER, LINE, SSH, color};
+use crate::theme::{color, p};
 
 const ROW_H: f32 = 28.0;
 
@@ -76,10 +76,20 @@ pub fn groups(tabs: &[Tab]) -> Vec<Group> {
 
 pub fn view(s: &State) -> El {
     let strip = el().key("sidebar-top").w_full().h(TOP).window_drag();
-    let groups = groups(&s.tabs)
-        .into_iter()
-        .enumerate()
-        .map(|(g, group)| group_view(s, g, group));
+    let groups: Vec<El> = if s.settings.group_tabs {
+        groups(&s.tabs)
+            .into_iter()
+            .enumerate()
+            .map(|(g, group)| group_view(s, g, group))
+            .collect()
+    } else {
+        vec![
+            rune::col()
+                .w_full()
+                .px(8.0)
+                .children((0..s.tabs.len()).map(|i| tab_row(s, i))),
+        ]
+    };
     let new_tab = row()
         .key("new-tab")
         .h(ROW_H)
@@ -88,18 +98,18 @@ pub fn view(s: &State) -> El {
         .gap(8.0)
         .radius(6.0)
         .center_y()
-        .hover(color(HOVER))
+        .hover(color(p().hover))
         .label("New tab")
         .on_press(|s: &mut State| s.open_tab())
-        .child(icon(&icons::PLUS, 12.0).color(color(FAINT)))
-        .child(text("New tab").font(ui(12.0, 400.0)).color(color(FAINT)).grow(1.0))
+        .child(icon(&icons::PLUS, 12.0).color(color(p().faint)))
+        .child(text("New tab").font(ui(12.0, 400.0)).color(color(p().faint)).grow(1.0))
         .child(keycap("⌘T"));
     rune::col()
         .key("sidebar")
         .w(SIDEBAR_W)
         .h_full()
-        .fill(color(BAR))
-        .border_sides([0.0, 1.0, 0.0, 0.0], color(LINE))
+        .fill(color(p().bar))
+        .border_sides([0.0, 1.0, 0.0, 0.0], color(p().line))
         .child(strip)
         .children(groups)
         .child(el().h(4.0))
@@ -114,8 +124,8 @@ fn group_view(s: &State, g: usize, group: Group) -> El {
             row()
                 .gap(4.0)
                 .center_y()
-                .child(icon(&icons::SERVER, 11.0).color(color(SSH)))
-                .child(text("ssh").font(mono(10.5, 400.0)).color(color(SSH))),
+                .child(icon(&icons::SERVER, 11.0).color(color(p().ssh)))
+                .child(text("ssh").font(mono(10.5, 400.0)).color(color(p().ssh))),
         )
     } else {
         group.branch.map(|branch| {
@@ -127,11 +137,11 @@ fn group_view(s: &State, g: usize, group: Group) -> El {
                 .gap(4.0)
                 .center_y()
                 .shrink()
-                .child(icon(&icons::GIT_BRANCH, 11.0).color(color(FAINT)))
+                .child(icon(&icons::GIT_BRANCH, 11.0).color(color(p().faint)))
                 .child(
                     text(label)
                         .font(mono(10.5, 400.0))
-                        .color(color(FAINT))
+                        .color(color(p().faint))
                         .max_lines(1)
                         .shrink(),
                 )
@@ -143,7 +153,12 @@ fn group_view(s: &State, g: usize, group: Group) -> El {
         .px(8.0)
         .gap(8.0)
         .center_y()
-        .child(text(group.name).font(ui(11.5, 600.0)).color(color(DIM)).max_lines(1))
+        .child(
+            text(group.name)
+                .font(ui(11.5, 600.0))
+                .color(color(p().dim))
+                .max_lines(1),
+        )
         .child(el().grow(1.0))
         .children(end);
     rune::col()
@@ -163,8 +178,8 @@ fn tab_row(s: &State, i: usize) -> El {
         row()
             .gap(4.0)
             .center_y()
-            .child(text(panes.to_string()).font(mono(10.5, 400.0)).color(color(FAINT)))
-            .child(icon(&icons::LAYOUT_PANEL_LEFT, 11.0).color(color(FAINT)))
+            .child(text(panes.to_string()).font(mono(10.5, 400.0)).color(color(p().faint)))
+            .child(icon(&icons::LAYOUT_PANEL_LEFT, 11.0).color(color(p().faint)))
     });
     let close = el()
         .key(format!("close-{i}"))
@@ -172,11 +187,11 @@ fn tab_row(s: &State, i: usize) -> El {
         .h(18.0)
         .radius(4.0)
         .center()
-        .hover(color(LINE))
+        .hover(color(p().line))
         .group_opacity(0.0, 1.0)
         .label(format!("Close {title}"))
         .on_press(move |s: &mut State, tx: &mut rune::Tx| s.close_or_quit(i, tx))
-        .child(icon(&icons::X, 12.0).color(color(DIM)));
+        .child(icon(&icons::X, 12.0).color(color(p().dim)));
     let mut tab_row = row()
         .key(format!("tab-{i}"))
         .h(ROW_H)
@@ -192,7 +207,7 @@ fn tab_row(s: &State, i: usize) -> El {
         .child(
             text(title)
                 .font(ui(12.5, if active { 500.0 } else { 400.0 }))
-                .color(color(if active { FG } else { DIM }))
+                .color(color(if active { p().fg } else { p().dim }))
                 .max_lines(1)
                 .grow(1.0)
                 .shrink(),
@@ -206,7 +221,7 @@ fn tab_row(s: &State, i: usize) -> El {
     tab_row = if active {
         tab_row.fill(color(s.surface()))
     } else {
-        tab_row.hover(color(HOVER))
+        tab_row.hover(color(p().hover))
     };
     tab_row
 }

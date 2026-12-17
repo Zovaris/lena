@@ -6,7 +6,7 @@ use rune::{El, el, row, text};
 use super::{TOP, icon_button, icons, on_open_settings, ui};
 use crate::State;
 use crate::tab::{Tab, tilde};
-use crate::theme::{BAR, DIM, FAINT, LINE, color};
+use crate::theme::{color, p};
 
 pub fn view(s: &State) -> El {
     let tab = &s.tabs[s.active];
@@ -14,7 +14,7 @@ pub fn view(s: &State) -> El {
     let place = place.map(|p| {
         text(format!("· {p}"))
             .font(ui(12.0, 400.0))
-            .color(color(FAINT))
+            .color(color(crate::theme::p().faint))
             .max_lines(1)
             .elide_head()
             .shrink()
@@ -23,14 +23,14 @@ pub fn view(s: &State) -> El {
         .key("titlebar")
         .w_full()
         .h(TOP)
-        .fill(color(BAR))
-        .border_sides([0.0, 0.0, 1.0, 0.0], color(LINE))
+        .fill(color(p().bar))
+        .border_sides([0.0, 0.0, 1.0, 0.0], color(p().line))
         .window_drag()
         .center_y()
         .pl(14.0)
         .pr(8.0)
         .gap(6.0)
-        .child(text(program).font(ui(12.0, 500.0)).color(color(DIM)).max_lines(1))
+        .child(text(program).font(ui(12.0, 500.0)).color(color(p().dim)).max_lines(1))
         .children(place)
         .child(el().grow(1.0))
         .child(buttons(true))

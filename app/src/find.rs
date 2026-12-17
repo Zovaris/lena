@@ -8,13 +8,8 @@ use crate::chrome::PAD;
 use crate::panes::Pane;
 #[cfg(test)]
 use crate::tab::Tab;
-use crate::theme::{BAR, DIM, FAINT, FG, LINE, Rgb, WARN, color};
+use crate::theme::{Rgb, color, p};
 use crate::vt::{Find, Mark};
-
-/// Background of a match.
-pub const MATCH: Rgb = [0x5a, 0x4e, 0x2e];
-/// Background of the selected match.
-pub const CURRENT: Rgb = [0xb0, 0x80, 0x30];
 
 /// The find bar's state: what is typed in it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -24,7 +19,7 @@ pub struct FindBar {
 
 /// The fill drawn under a match on its row.
 pub fn fill(m: &Mark) -> (u16, u16, Rgb) {
-    (m.from, m.to, if m.current { CURRENT } else { MATCH })
+    (m.from, m.to, if m.current { p().found_current } else { p().found })
 }
 
 /// Opens the find bar on `tab`, or keeps it open with its query.
@@ -85,24 +80,24 @@ pub fn view(tab: &Pane, origin: (f32, f32), width: f32) -> Option<El> {
     let bar = tab.find.as_ref()?;
     let font = || crate::tab::style();
     let (status, ink) = match &tab.found {
-        _ if bar.query.is_empty() => (String::new(), FAINT),
-        Some(f) if f.total == 0 && f.searching => ("…".into(), FAINT),
-        Some(f) if f.total == 0 => ("no matches".into(), WARN),
+        _ if bar.query.is_empty() => (String::new(), p().faint),
+        Some(f) if f.total == 0 && f.searching => ("…".into(), p().faint),
+        Some(f) if f.total == 0 => ("no matches".into(), p().warn),
         Some(f) => {
             let more = if f.searching { "+" } else { "" };
             match f.current {
-                Some(i) => (format!("{i}/{}{more}", f.total), DIM),
-                None => (format!("{}{more}", f.total), DIM),
+                Some(i) => (format!("{i}/{}{more}", f.total), p().dim),
+                None => (format!("{}{more}", f.total), p().dim),
             }
         }
-        None => ("…".into(), FAINT),
+        None => ("…".into(), p().faint),
     };
     let query = if bar.query.is_empty() {
-        text("find").font(font()).color(color(FAINT))
+        text("find").font(font()).color(color(p().faint))
     } else {
-        text(bar.query.as_str()).font(font()).color(color(FG))
+        text(bar.query.as_str()).font(font()).color(color(p().fg))
     };
-    let caret = rune::el().size(1.0, 14.0).fill(color(FG));
+    let caret = rune::el().size(1.0, 14.0).fill(color(p().fg));
     let rect = [origin.0 + width - PAD, origin.1 + PAD, 0.0, 0.0];
     Some(
         row()
@@ -113,8 +108,8 @@ pub fn view(tab: &Pane, origin: (f32, f32), width: f32) -> Option<El> {
             .gap(8.0)
             .center_y()
             .radius(6.0)
-            .fill(color(BAR))
-            .border(1.0, color(LINE))
+            .fill(color(p().bar))
+            .border(1.0, color(p().line))
             .child(
                 row()
                     .key("find-query")
@@ -162,7 +157,7 @@ mod tests {
             to: 5,
             current: false,
         };
-        assert_eq!(fill(&mark), (2, 5, MATCH));
-        assert_eq!(fill(&Mark { current: true, ..mark }), (2, 5, CURRENT));
+        assert_eq!(fill(&mark), (2, 5, p().found));
+        assert_eq!(fill(&Mark { current: true, ..mark }), (2, 5, p().found_current));
     }
 }

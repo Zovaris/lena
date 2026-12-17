@@ -21,7 +21,7 @@ use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
 use rune::Waker;
 
 use crate::activity::{OscScanner, Signal};
-use crate::theme::{ANSI, BG, CELL_H, CELL_W, CURSOR, FG, Rgb};
+use crate::theme::{Rgb, cell_h, cell_w, p};
 
 /// Pixels per point assumed for the PTY's pixel size until the UI reports the display's.
 pub const DEFAULT_SCALE: f32 = 2.0;
@@ -163,6 +163,8 @@ enum ToVt {
     Mouse(MouseInput),
     Scroll(Scroll),
     Find(Find),
+    /// Apply the current palette and send every row again.
+    Repaint,
 }
 
 /// The UI side of a running terminal.
@@ -239,6 +241,11 @@ impl Handle {
 
     /// Whether the wheel and Shift+PageUp/PageDown scroll through history: false on the
     /// alternate screen and while the app asked for mouse reports.
+    /// Applies the current palette and sends every row again.
+    pub fn repaint(&self) {
+        let _ = self.control.send(ToVt::Repaint);
+    }
+
     pub fn scrollable(&self) -> bool {
         self.scrollable.load(Ordering::Acquire)
     }
@@ -343,7 +350,7 @@ fn pty_size(cols: u16, rows: u16, scale: f32) -> PtySize {
 
 /// A cell's width and height in pixels on a display of `scale` pixels per point.
 fn cell_px(scale: f32) -> (u32, u32) {
-    ((CELL_W * scale).round() as u32, (CELL_H * scale).round() as u32)
+    ((cell_w() * scale).round() as u32, (cell_h() * scale).round() as u32)
 }
 
 struct Shared {
@@ -437,6 +444,11 @@ fn run(
                 }
                 ToVt::Scroll(scroll) => {
                     screen.scroll(scroll)?;
+                    dirty = true;
+                }
+                ToVt::Repaint => {
+                    screen.colors()?;
+                    screen.full = true;
                     dirty = true;
                 }
                 ToVt::Find(find) => {
@@ -543,6 +555,8 @@ struct Screen {
     viewport: Viewport,
     /// The open search, if any.
     search: Option<Search>,
+    /// Send every row in the next batch, as after a palette change.
+    full: bool,
 }
 
 impl Screen {
@@ -556,15 +570,7 @@ impl Screen {
         if scrollback > 0 {
             term.set_scrollback_max_lines(Some(scrollback))?;
         }
-        term.set_default_fg_color(Some(rgb(FG)))?;
-        term.set_default_bg_color(Some(rgb(BG)))?;
-        term.set_default_cursor_color(Some(rgb(CURSOR)))?;
-        let mut palette = term.default_color_palette()?;
-        for (slot, c) in palette.0.iter_mut().zip(ANSI) {
-            *slot = rgb(c);
-        }
-        term.set_default_color_palette(Some(Palette(palette.0)))?;
-        Ok(Self {
+        let mut screen = Self {
             term,
             render: RenderState::new()?,
             rows: RowIterator::new()?,
@@ -572,7 +578,25 @@ impl Screen {
             cursor_row: None,
             viewport: Viewport::default(),
             search: None,
-        })
+            full: false,
+        };
+        screen.colors()?;
+        Ok(screen)
+    }
+
+    /// Sets the terminal's default colors and palette from the theme in use.
+    fn colors(&mut self) -> ghostty_vt::error::Result<()> {
+        let term = &mut self.term;
+        let p = p();
+        term.set_default_fg_color(Some(rgb(p.fg)))?;
+        term.set_default_bg_color(Some(rgb(p.bg)))?;
+        term.set_default_cursor_color(Some(rgb(p.cursor)))?;
+        let mut palette = term.default_color_palette()?;
+        for (slot, c) in palette.0.iter_mut().zip(p.ansi) {
+            *slot = rgb(c);
+        }
+        term.set_default_color_palette(Some(Palette(palette.0)))?;
+        Ok(())
     }
 
     /// Moves the screen to the newest rows; true when it was scrolled back.
@@ -716,7 +740,7 @@ impl Screen {
         let moved = std::mem::replace(&mut self.viewport, viewport) != viewport;
         let found = self.found(cols)?;
         let snap = self.render.update(&self.term)?;
-        let full = moved || snap.dirty()? == Dirty::Full;
+        let full = std::mem::take(&mut self.full) || moved || snap.dirty()? == Dirty::Full;
         let cursor = match snap.cursor_viewport()? {
             Some(c) if snap.cursor_visible()? => Some((c.x, c.y)),
             _ => None,
@@ -750,7 +774,7 @@ impl Screen {
                     && let Some(c) = cells.get_mut(usize::from(x))
                 {
                     c.fg = c.bg;
-                    c.bg = CURSOR;
+                    c.bg = p().cursor;
                 }
                 changed.push(PlainRow {
                     links,
@@ -814,8 +838,8 @@ pub struct Cell {
 fn read_cell(cell: &ghostty_vt::render::CellIteration<'_>) -> ghostty_vt::error::Result<Cell> {
     let style = cell.style()?;
     let to = |c: RgbColor| [c.r, c.g, c.b];
-    let mut fg = cell.fg_color()?.map_or(FG, to);
-    let mut bg = cell.bg_color()?.map_or(BG, to);
+    let mut fg = cell.fg_color()?.map_or(p().fg, to);
+    let mut bg = cell.bg_color()?.map_or(p().bg, to);
     if style.inverse {
         std::mem::swap(&mut fg, &mut bg);
     }
@@ -824,7 +848,7 @@ fn read_cell(cell: &ghostty_vt::render::CellIteration<'_>) -> ghostty_vt::error:
     }
     let underline = (style.underline != Underline::None).then(|| match style.underline_color {
         StyleColor::Rgb(c) => to(c),
-        StyleColor::Palette(i) => ANSI.get(usize::from(i.0)).copied().unwrap_or(fg),
+        StyleColor::Palette(i) => p().ansi.get(usize::from(i.0)).copied().unwrap_or(fg),
         StyleColor::None => fg,
     });
     let wide = cell.raw_cell().and_then(|c| c.wide()).unwrap_or(CellWide::Narrow);
@@ -872,7 +896,7 @@ pub fn plain_row(y: u16, cells: &[Cell]) -> PlainRow {
         |a: &Cell, b: &Cell| a.fg == b.fg && a.bold == b.bold && a.italic == b.italic && a.underline == b.underline;
     for (i, j) in runs(cells, same) {
         let c = &cells[i];
-        if c.fg != FG || c.bold || c.italic || c.underline.is_some() {
+        if c.fg != p().fg || c.bold || c.italic || c.underline.is_some() {
             spans.push(TextSpan {
                 start: starts[i],
                 end: end(j),
@@ -885,7 +909,7 @@ pub fn plain_row(y: u16, cells: &[Cell]) -> PlainRow {
     }
     let mut fills = Vec::new();
     for (i, j) in runs(cells, |a, b| a.bg == b.bg) {
-        if cells[i].bg != BG {
+        if cells[i].bg != p().bg {
             fills.push((i as u16, j as u16, cells[i].bg));
         }
     }
@@ -943,22 +967,22 @@ mod tests {
 
     #[test]
     fn a_row_keeps_one_column_per_cell() {
-        let red = ANSI[1];
+        let red = p().ansi[1];
         let cells = [
-            cell("a", FG, BG),
-            cell("b", red, BG),
-            cell("", FG, red),
+            cell("a", p().fg, p().bg),
+            cell("b", red, p().bg),
+            cell("", p().fg, red),
             Cell {
                 wide: true,
-                ..cell("字", FG, BG)
+                ..cell("字", p().fg, p().bg)
             },
-            cell("", FG, BG),
+            cell("", p().fg, p().bg),
         ];
         let row = plain_row(3, &cells);
         assert_eq!(row.text, "ab   ");
         assert_eq!(row.spans, vec![span(1, 2, red)]);
         assert_eq!(row.fills, vec![(2, 3, red)]);
-        assert_eq!(row.pinned, vec![(3, 2, "字".into(), FG)]);
+        assert_eq!(row.pinned, vec![(3, 2, "字".into(), p().fg)]);
     }
 
     #[test]
@@ -969,8 +993,8 @@ mod tests {
         assert_eq!((batch.cols, batch.rows), (10, 2));
         let first = &batch.changed[0];
         assert_eq!(first.text, "hi        ");
-        assert_eq!(first.spans, vec![span(0, 2, ANSI[1]), span(2, 3, BG)]);
-        assert_eq!(first.fills, vec![(2, 3, CURSOR)], "the cursor sits after the text");
+        assert_eq!(first.spans, vec![span(0, 2, p().ansi[1]), span(2, 3, p().bg)]);
+        assert_eq!(first.fills, vec![(2, 3, p().cursor)], "the cursor sits after the text");
     }
 
     /// Writes `n` numbered lines.
@@ -1044,17 +1068,20 @@ mod tests {
         let spans = screen.changed().unwrap().changed[0].spans.clone();
         let italic = TextSpan {
             italic: true,
-            ..span(0, 1, FG)
+            ..span(0, 1, p().fg)
         };
         let underlined = TextSpan {
-            underline: Some(FG),
-            ..span(1, 2, FG)
+            underline: Some(p().fg),
+            ..span(1, 2, p().fg)
         };
         let colored = TextSpan {
-            underline: Some(ANSI[1]),
-            ..span(2, 3, FG)
+            underline: Some(p().ansi[1]),
+            ..span(2, 3, p().fg)
         };
-        assert_eq!(&spans[..4], [italic, underlined, colored, span(3, 4, mix(FG, BG))]);
+        assert_eq!(
+            &spans[..4],
+            [italic, underlined, colored, span(3, 4, mix(p().fg, p().bg))]
+        );
     }
 
     #[test]
@@ -1065,7 +1092,7 @@ mod tests {
             (retina.pixel_width, retina.pixel_height),
             (2 * plain.pixel_width, 2 * plain.pixel_height)
         );
-        assert_eq!(plain.pixel_height, 2 * CELL_H as u16);
+        assert_eq!(plain.pixel_height, 2 * cell_h() as u16);
     }
 
     #[test]
@@ -1167,8 +1194,8 @@ mod tests {
         let mut encoder = mouse::Encoder::new().unwrap();
         let press = MouseInput {
             action: mouse::Action::Press,
-            x: CELL_W * 2.5,
-            y: CELL_H * 1.5,
+            x: cell_w() * 2.5,
+            y: cell_h() * 1.5,
             mods: key::Mods::empty(),
         };
         assert!(!screen.term.is_mouse_tracking().unwrap());

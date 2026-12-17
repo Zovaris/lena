@@ -36,7 +36,7 @@ use probe::{Battery, Git, Place, Probe, System};
 use selection::{Point, Selection, Unit};
 use settings::Settings;
 use tab::{Tab, style};
-use theme::{BG, CELL_H, CELL_W, FAMILY, FG, LINE, MONO_FAMILIES, Rgb, color};
+use theme::{Rgb, cell_h, cell_w, color, p};
 use vt::{Handle, MouseInput};
 
 /// Window size in points.
@@ -85,6 +85,14 @@ const SCENES: &[Scene] = &[
         s.sidebar = false;
     }),
     ("ssh", ssh_scene),
+    ("settings", |s| {
+        chrome_scene(s);
+        s.modal = true;
+    }),
+    ("light", |s| {
+        chrome_scene(s);
+        s.settings.theme = theme::Theme::GraphiteLight;
+    }),
     ("scrollback", |s| scene(s, SCROLLBACK)),
     ("flood", |s| scene(s, "seq -f '%.0f' 1 1000000; exec cat")),
     ("flood-cat", |s| scene(s, FLOOD_CAT)),
@@ -101,7 +109,7 @@ fn split_scene(s: &mut State) {
     tab.split(Split::Down, None);
     tab.argv = sh(IDLE);
     tab.layout.focus = 1;
-    tab.fit(body_area(SIZE, s.sidebar), vt::DEFAULT_SCALE);
+    tab.fit(body_area(SIZE, s.sidebar, s.settings.status_bar), vt::DEFAULT_SCALE);
 }
 
 /// A short prompt with `git status`, then `cat` to stay open.
@@ -293,15 +301,66 @@ pub struct State {
     channels: Vec<Box<dyn notify::Channel>>,
     /// Whether the sidebar is open; closed, the tabs run along the top.
     sidebar: bool,
+    /// Whether the settings modal is open, and the section it shows.
+    modal: bool,
+    section: chrome::settings::Section,
+    /// The config file the settings modal writes to; `None` in scenes and tests.
+    config: Option<PathBuf>,
 }
 
 impl State {
     /// The window background: the SSH tint while the active tab is on SSH, if set.
     fn surface(&self) -> Rgb {
-        match (&self.tabs[self.active].place.ssh, self.settings.ssh_tint) {
+        match (&self.tabs[self.active].place.ssh, self.settings.ssh_tint()) {
             (Some(_), Some(tint)) => tint,
-            _ => BG,
+            _ => p().bg,
         }
+    }
+
+    /// Applies the settings after `keys` changed in the modal or from a shortcut: the theme,
+    /// font and opacity for every pane of every tab, then writes those keys to the config.
+    pub fn changed(&mut self, keys: &[&str]) {
+        apply(&self.settings);
+        for tab in &mut self.tabs {
+            for pane in &mut tab.panes {
+                pane.restyle();
+            }
+        }
+        if let Some(path) = &self.config
+            && let Err(e) = settings::save(path, &self.settings, keys)
+        {
+            eprintln!("terminal: cannot save {}: {e}", path.display());
+        }
+    }
+
+    /// Picks a layout preset: Minimal closes the sidebar and hides the status bar, the others
+    /// show both.
+    pub fn set_layout(&mut self, layout: settings::Layout) {
+        let full = layout != settings::Layout::Minimal;
+        self.settings.layout = layout;
+        self.settings.status_bar = full;
+        self.sidebar = full;
+        self.changed(&["layout", "status-bar"]);
+    }
+
+    /// Changes the font size by `by` points, within the allowed range.
+    pub fn step_font_size(&mut self, by: f32) {
+        self.set_font_size(self.settings.font_size + by);
+    }
+
+    pub fn set_font_size(&mut self, size: f32) {
+        let size = size.round().clamp(theme::MIN_SIZE, theme::MAX_SIZE);
+        if size != self.settings.font_size {
+            self.settings.font_size = size;
+            self.changed(&["font-size"]);
+        }
+    }
+
+    /// Changes the window opacity by `by`, from 0.5 to 1.
+    pub fn step_opacity(&mut self, by: f32) {
+        let opacity = ((self.settings.opacity + by) * 100.0).round() / 100.0;
+        self.settings.opacity = opacity.clamp(0.5, 1.0);
+        self.changed(&["opacity"]);
     }
 
     /// Opens a tab after the active one, in the active tab's folder, and switches to it.
@@ -378,23 +437,36 @@ impl State {
 
 /// The room for the panes in a window of `w` × `h` points, between the bars and beside the
 /// sidebar while it is open, in the body's own points.
-fn body_area((w, h): (f32, f32), sidebar: bool) -> Rect {
+fn body_area((w, h): (f32, f32), sidebar: bool, status_bar: bool) -> Rect {
     [
         0.0,
         0.0,
         (w - chrome::left(sidebar)).max(0.0),
-        (h - chrome::TOP - chrome::BOTTOM).max(0.0),
+        (h - chrome::TOP - chrome::bottom(status_bar)).max(0.0),
     ]
 }
 
-/// The grid that fits a window of `w` × `h` points with a single pane.
+/// The grid that fits a window of `w` × `h` points with a single pane and the status bar.
 fn grid_size(size: (f32, f32), sidebar: bool) -> (u16, u16) {
-    panes::cells(body_area(size, sidebar))
+    panes::cells(body_area(size, sidebar, true))
+}
+
+/// Points the settings at the theme, the font and the window opacity, which the terminal
+/// threads read too.
+fn apply(settings: &Settings) {
+    theme::set_theme(settings.theme);
+    theme::set_font(settings.font, settings.font_size);
+    theme::set_opacity(settings.opacity);
+    tab::LIGATURES.store(settings.ligatures, std::sync::atomic::Ordering::Relaxed);
 }
 
 fn init() -> State {
     State {
-        settings: Settings::default(),
+        // Scenes and tests draw an opaque window, so they don't depend on the desktop behind.
+        settings: Settings {
+            opacity: 1.0,
+            ..Settings::default()
+        },
         tabs: vec![Tab::new(Vec::new(), None, grid_size(SIZE, true))],
         active: 0,
         system: System::default(),
@@ -404,17 +476,22 @@ fn init() -> State {
         title: String::new(),
         channels: Vec::new(),
         sidebar: true,
+        modal: false,
+        section: chrome::settings::Section::default(),
+        config: None,
     }
 }
 
 fn setup(s: &mut State, wake: Waker) {
     if s.probing {
         s.settings = Settings::load();
+        s.config = settings::path();
+        s.sidebar = s.settings.layout != settings::Layout::Minimal;
         for tab in &mut s.tabs {
             tab.scrollback = s.settings.scrollback;
         }
     }
-    tab::LIGATURES.store(s.settings.ligatures, std::sync::atomic::Ordering::Relaxed);
+    apply(&s.settings);
     for tab in &mut s.tabs {
         tab.start(wake.clone());
     }
@@ -497,6 +574,16 @@ fn track(s: &mut State) -> bool {
 }
 
 fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if let Key::Command(c) = ev.key
+        && !ev.mods.ctrl
+        && !ev.mods.alt
+        && let Some(done) = window_shortcut(s, c, tx)
+    {
+        return done;
+    }
+    if s.modal {
+        return false;
+    }
     if let Some(action) = keys::pane_action(ev) {
         s.pane_action(action);
         return true;
@@ -568,6 +655,20 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
 }
 
+/// Shortcuts that also work while the settings are open: ⌘, opens and closes them, ⌘+ and ⌘−
+/// change the font size, ⌘0 resets it.
+fn window_shortcut(s: &mut State, c: char, tx: &mut Tx) -> Option<bool> {
+    match c {
+        ',' if s.modal => chrome::settings::close(s, tx),
+        ',' => s.modal = true,
+        '=' | '+' => s.step_font_size(1.0),
+        '-' | '_' => s.step_font_size(-1.0),
+        '0' => s.set_font_size(theme::DEFAULT_SIZE),
+        _ => return None,
+    }
+    Some(true)
+}
+
 /// Window shortcuts: ⌘B toggles the sidebar; tab shortcuts: ⌘T new, ⌘W close the focused
 /// pane (the tab with its last one), ⌘1–⌘8 that tab, ⌘9 the last, ⌘⇧[ and ⌘⇧] previous and
 /// next. `None` for other keys, `Some(false)` when the last tab closed.
@@ -615,21 +716,21 @@ fn on_ime(s: &mut State, ev: &Ime, _: &mut Tx) -> bool {
 /// The input method's caret on the cursor cell, with the composition so far. Left Option is Meta
 /// there; right Option keeps the layout's characters and dead keys.
 fn caret(tab: &Pane, origin: (f32, f32), surface: Rgb) -> El {
-    let x = origin.0 + f32::from(tab.cursor.0) * CELL_W;
-    let y = origin.1 + f32::from(tab.cursor.1) * CELL_H;
+    let x = origin.0 + f32::from(tab.cursor.0) * cell_w();
+    let y = origin.1 + f32::from(tab.cursor.1) * cell_h();
     let cols = tab.preedit.chars().count() as f32;
     let mut caret = rune::col()
         .key("ime-caret")
-        .anchored_rect([x, y, 0.0, CELL_H], Side::Right, Align::Start, 0.0)
-        .size((cols * CELL_W).max(1.0), CELL_H)
+        .anchored_rect([x, y, 0.0, cell_h()], Side::Right, Align::Start, 0.0)
+        .size((cols * cell_w()).max(1.0), cell_h())
         .ime_cursor()
         .ime_option_as_alt_mode(OptionAsAlt::Left)
         .ime_purpose(ImePurpose::Terminal);
     if !tab.preedit.is_empty() {
-        let underline = rune::el().size(cols * CELL_W, 1.0).fill(color(FG));
+        let underline = rune::el().size(cols * cell_w(), 1.0).fill(color(p().fg));
         caret = caret
             .fill(color(surface))
-            .child(rune::text(tab.preedit.as_str()).font(style()).color(color(FG)))
+            .child(rune::text(tab.preedit.as_str()).font(style()).color(color(p().fg)))
             .child(underline);
     }
     caret
@@ -637,8 +738,8 @@ fn caret(tab: &Pane, origin: (f32, f32), surface: Rgb) -> El {
 
 /// The cell under a point in the grid's own points, clamped to the screen.
 fn cell_at(tab: &Pane, x: f32, y: f32) -> Point {
-    let col = (x / CELL_W).max(0.0) as u16;
-    let row = (y / CELL_H).max(0.0) as u16;
+    let col = (x / cell_w()).max(0.0) as u16;
+    let row = (y / cell_h()).max(0.0) as u16;
     let last_row = (tab.rows.len() as u16).saturating_sub(1);
     (col.min(tab.cols.saturating_sub(1)), row.min(last_row))
 }
@@ -690,7 +791,7 @@ fn on_drag(tab: &mut Pane, d: &Drag) {
 
 fn view(s: &State, cx: &mut Cx<State>) -> El {
     let tab = &s.tabs[s.active];
-    let area = body_area(cx.window_size(), s.sidebar);
+    let area = body_area(cx.window_size(), s.sidebar, s.settings.status_bar);
     tab.fit(area, cx.env().scale);
     let (rects, dividers) = tab.layout.layout(area);
     let surface = s.surface();
@@ -709,7 +810,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let pane = tab.focused();
     let rect = rects.iter().find(|(id, _)| *id == focus).map_or(area, |(_, r)| *r);
     let origin = grid_origin(s.sidebar, rect);
-    let w = f32::from(pane.cols) * CELL_W;
+    let w = f32::from(pane.cols) * cell_w();
     col()
         .key("root")
         .w_full()
@@ -719,6 +820,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(caret(pane, origin, surface))
         .children(find::view(pane, origin, w))
         .children(bars)
+        .children(chrome::settings::view(s))
 }
 
 /// Where the grid of a pane laid out at `rect` in the body sits in the window.
@@ -731,8 +833,8 @@ fn grid_origin(sidebar: bool, rect: Rect) -> (f32, f32) {
 /// another pane has focus. A press focuses it.
 fn pane_view(pane: &Pane, rect: Rect, dim: Option<Rgb>) -> El {
     let id = pane.id;
-    let (w, h) = (f32::from(pane.cols) * CELL_W, pane.rows.len() as f32 * CELL_H);
-    let screen = grid(pane.cols, CELL_W, CELL_H, pane.visible_rows())
+    let (w, h) = (f32::from(pane.cols) * cell_w(), pane.rows.len() as f32 * cell_h());
+    let screen = grid(pane.cols, cell_w(), cell_h(), pane.visible_rows())
         .key(format!("grid-{id}"))
         .size(w, h)
         .cursor(if pane.hovered().is_some() {
@@ -798,7 +900,7 @@ fn divider(d: panes::Divider) -> [El; 2] {
         .key(format!("divider-{name}"))
         .absolute(x, y)
         .size(w, h)
-        .fill(color(LINE));
+        .fill(color(p().line));
     let (band, cursor) = match d.split {
         Split::Right => ([x - GRAB, y, w + 2.0 * GRAB, h], Cursor::ResizeColumn),
         Split::Down => ([x, y - GRAB, w, h + 2.0 * GRAB], Cursor::ResizeRow),
@@ -830,17 +932,17 @@ fn scrollbar(pane: &Pane, origin: (f32, f32)) -> Option<El> {
     if v.at_bottom() || v.total == 0 {
         return None;
     }
-    let h = pane.rows.len() as f32 * CELL_H;
+    let h = pane.rows.len() as f32 * cell_h();
     let len = (h * v.len as f32 / v.total as f32).max(12.0);
     let y = (h - len) * v.offset as f32 / (v.total - v.len).max(1) as f32;
-    let x = origin.0 + f32::from(pane.cols) * CELL_W + panes::PAD - 4.0;
+    let x = origin.0 + f32::from(pane.cols) * cell_w() + panes::PAD - 4.0;
     Some(
         rune::el()
             .key(format!("scrollbar-{}", pane.id))
             .anchored_rect([x, origin.1 + y, 0.0, 0.0], Side::Right, Align::Start, 0.0)
             .size(3.0, len)
             .radius(1.5)
-            .fill(color(FG).alpha(0.35)),
+            .fill(color(p().fg).alpha(0.35)),
     )
 }
 
@@ -851,7 +953,7 @@ fn main() {
     }
     let spec = AppSpec {
         fonts: FONTS,
-        families: (FAMILY, MONO_FAMILIES),
+        families: (theme::FAMILY, theme::Font::JetBrainsMono.families()),
         scenes: SCENES,
         setup: Some(setup),
         poll: Some(poll),
@@ -904,8 +1006,8 @@ mod tests {
         let rt = frame(|_| {});
         let grid = rect(&rt, "grid-0");
         let (cols, rows) = grid_size(SIZE, true);
-        assert!((grid[2] - f32::from(cols) * CELL_W).abs() < 0.01);
-        assert_eq!(grid[3], f32::from(rows) * CELL_H);
+        assert!((grid[2] - f32::from(cols) * cell_w()).abs() < 0.01);
+        assert_eq!(grid[3], f32::from(rows) * cell_h());
         let title = rect(&rt, "titlebar");
         assert!(grid[1] >= title[1] + title[3]);
         assert!(grid[0] >= rect(&rt, "sidebar")[2]);
@@ -974,22 +1076,57 @@ mod tests {
     }
 
     #[test]
+    fn the_settings_open_from_the_gear_apply_live_and_close_on_escape() {
+        let mut rt = frame(chrome_scene);
+        rt.click("settings");
+        rt.frame(0.1);
+        assert!(rt.state.modal);
+        rect(&rt, "settings");
+        rt.click("preset-minimal");
+        rt.frame(0.2);
+        assert!(!rt.state.sidebar && !rt.state.settings.status_bar);
+        rt.click("settings-nav-font");
+        rt.frame(0.3);
+        rt.click("font-size-up");
+        rt.frame(0.4);
+        assert_eq!(rt.state.settings.font_size, theme::DEFAULT_SIZE + 1.0);
+        rt.key(KeyEvent {
+            key: Key::Escape,
+            mods: rune::Mods::default(),
+        });
+        rt.frame(0.5);
+        assert!(!rt.state.modal);
+    }
+
+    #[test]
+    fn font_size_shortcuts_step_and_reset_within_range() {
+        let mut s = init();
+        s.set_font_size(theme::MAX_SIZE);
+        s.step_font_size(1.0);
+        assert_eq!(s.settings.font_size, theme::MAX_SIZE);
+        s.set_font_size(1.0);
+        assert_eq!(s.settings.font_size, theme::MIN_SIZE);
+        s.step_opacity(-1.0);
+        assert_eq!(s.settings.opacity, 0.5);
+    }
+
+    #[test]
     fn the_ssh_tint_follows_the_setting() {
         let mut s = init();
         ssh_scene(&mut s);
-        assert_eq!(s.surface(), theme::SSH_TINT);
-        s.settings.ssh_tint = None;
-        assert_eq!(s.surface(), BG);
+        assert_eq!(s.surface(), p().ssh_tint);
+        s.settings.ssh_tint = settings::Tint::Off;
+        assert_eq!(s.surface(), p().bg);
         s.active = 0;
-        s.settings.ssh_tint = Some([1, 2, 3]);
-        assert_eq!(s.surface(), BG);
+        s.settings.ssh_tint = settings::Tint::Color([1, 2, 3]);
+        assert_eq!(s.surface(), p().bg);
     }
 
     /// The window point at the middle of a cell.
     fn at(col: f32, row: f32) -> (f32, f32) {
         (
-            chrome::grid_origin(true).0 + (col + 0.5) * CELL_W,
-            chrome::grid_origin(true).1 + (row + 0.5) * CELL_H,
+            chrome::grid_origin(true).0 + (col + 0.5) * cell_w(),
+            chrome::grid_origin(true).1 + (row + 0.5) * cell_h(),
         )
     }
 
@@ -1036,8 +1173,8 @@ mod tests {
         rt.frame(0.016);
         let caret = rect(&rt, "ime-caret");
         let (x, y) = at(3.0, 2.0);
-        assert!((caret[0] - (x - 0.5 * CELL_W)).abs() < 0.01, "caret at {caret:?}");
-        assert!((caret[1] - (y - 0.5 * CELL_H)).abs() < 0.01, "caret at {caret:?}");
+        assert!((caret[0] - (x - 0.5 * cell_w())).abs() < 0.01, "caret at {caret:?}");
+        assert!((caret[1] - (y - 0.5 * cell_h())).abs() < 0.01, "caret at {caret:?}");
     }
 
     #[test]

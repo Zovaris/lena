@@ -6,7 +6,7 @@ use rune::{Cx, El, el, icon, row, text};
 
 use super::{AFTER_LIGHTS, TOP, activity_mark, icons, kind_icon, label, preview, titlebar, ui};
 use crate::State;
-use crate::theme::{BAR, DIM, FAINT, FG, HOVER, LINE, color};
+use crate::theme::{color, p};
 
 const TAB_H: f32 = 28.0;
 const TAB_MAX: f32 = 200.0;
@@ -23,11 +23,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .h(18.0)
             .radius(4.0)
             .center()
-            .hover(color(LINE))
+            .hover(color(p().line))
             .group_opacity(0.0, 1.0)
             .label(format!("Close {title}"))
             .on_press(move |s: &mut State, tx: &mut rune::Tx| s.close_or_quit(i, tx))
-            .child(icon(&icons::X, 11.0).color(color(DIM)));
+            .child(icon(&icons::X, 11.0).color(color(p().dim)));
         let mut tab_el = row()
             .key(format!("tab-{i}"))
             .h(TAB_H)
@@ -46,7 +46,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(
                 text(title)
                     .font(ui(12.0, if active { 500.0 } else { 400.0 }))
-                    .color(color(if active { FG } else { DIM }))
+                    .color(color(if active { p().fg } else { p().dim }))
                     .max_lines(1)
                     .shrink(),
             )
@@ -58,7 +58,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         tab_el = if active {
             tab_el.fill(color(surface))
         } else {
-            tab_el.hover(color(HOVER))
+            tab_el.hover(color(p().hover))
         };
         tab_el
     });
@@ -68,18 +68,18 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .h(24.0)
         .radius(6.0)
         .center()
-        .hover(color(HOVER))
+        .hover(color(p().hover))
         .no_window_drag()
         .label("New tab")
         .help("New tab (⌘T)")
         .on_press(|s: &mut State| s.open_tab())
-        .child(icon(&icons::PLUS, 13.0).color(color(FAINT)));
+        .child(icon(&icons::PLUS, 13.0).color(color(p().faint)));
     row()
         .key("tabbar")
         .w_full()
         .h(TOP)
-        .fill(color(BAR))
-        .border_sides([0.0, 0.0, 1.0, 0.0], color(LINE))
+        .fill(color(p().bar))
+        .border_sides([0.0, 0.0, 1.0, 0.0], color(p().line))
         .window_drag()
         .center_y()
         .pl(leading)

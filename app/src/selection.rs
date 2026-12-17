@@ -1,10 +1,5 @@
 //! Text selection over the visible grid: which cells a drag covers and the text they hold.
 
-use crate::theme::Rgb;
-
-/// Background drawn under selected cells.
-pub const HIGHLIGHT: Rgb = [0x3e, 0x51, 0x62];
-
 /// Stands in `lines` for the columns a wide character covers after its first: copied as
 /// nothing, so a wide character copies without a space after it.
 pub const SPACER: char = '\0';

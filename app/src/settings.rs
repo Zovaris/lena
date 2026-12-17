@@ -1,15 +1,26 @@
-//! User settings, read once at startup from `$XDG_CONFIG_HOME/terminal/config` (or
-//! `~/.config/terminal/config`): one `key = value` per line; lines starting with `#` are comments.
+//! User settings in `$XDG_CONFIG_HOME/terminal/config` (or `~/.config/terminal/config`): one
+//! `key = value` per line; lines starting with `#` are comments. Read at startup; the settings
+//! modal writes back only the keys it changes, so comments, order and keys this version does not
+//! know are kept.
 //!
-//! - `ssh-tint = #3a3034` tints the window while the active tab is on SSH; `off` keeps the
-//!   normal background.
+//! - `layout = minimal | balanced | full`: tabs on top only with no status bar, the sidebar with
+//!   the status bar (default), or that plus the status bar's extra readings.
+//! - `theme = graphite | graphite-light | rose-pine | ayu` colors the chrome and the terminal.
+//! - `font = jetbrains-mono | menlo | sf-mono` and `font-size = 13` (9 to 24 points).
 //! - `ligatures = off` draws `->`, `!=` and the like as separate characters; on by default.
+//! - `status-bar = off` hides the status bar; `group-tabs = off` lists the sidebar's tabs in
+//!   order without project groups.
+//! - `opacity = 0.95` is how opaque the window background is, from 0.5 to 1, over a blur of
+//!   the desktop; text stays opaque.
+//! - `show-ip = off` masks the IP addresses in the status bar.
+//! - `ssh-tint = #3a3034` tints the window while the active tab is on SSH; `off` keeps the
+//!   normal background, `theme` (default) takes the theme's tint.
 //! - `scrollback = 10000` is how many rows of history each tab keeps; `0` keeps none. A change
-//!   applies to tabs opened after the next start.
+//!   applies to tabs opened after it.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use crate::theme::{Rgb, SSH_TINT};
+use crate::theme::{self, Font, Rgb, Theme};
 
 /// Rows of history a tab keeps unless the config says otherwise.
 pub const DEFAULT_SCROLLBACK: usize = 10_000;
@@ -17,12 +28,64 @@ pub const DEFAULT_SCROLLBACK: usize = 10_000;
 /// The most rows of history a tab may keep, so a typo cannot exhaust memory.
 const MAX_SCROLLBACK: usize = 1_000_000;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Window opacity unless the config says otherwise.
+pub const DEFAULT_OPACITY: f32 = 0.95;
+
+/// How much chrome the window shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Layout {
+    /// Tabs on top, no sidebar and no status bar.
+    Minimal,
+    /// The sidebar and the status bar.
+    #[default]
+    Balanced,
+    /// Balanced, with the status bar's extra readings: both IP addresses and the date.
+    Full,
+}
+
+impl Layout {
+    pub const ALL: [Layout; 3] = [Layout::Minimal, Layout::Balanced, Layout::Full];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Layout::Minimal => "minimal",
+            Layout::Balanced => "balanced",
+            Layout::Full => "full",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Layout> {
+        Layout::ALL.into_iter().find(|l| l.key() == key)
+    }
+}
+
+/// The SSH tint: the theme's, none, or a color of the user's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Tint {
+    #[default]
+    Theme,
+    Off,
+    Color(Rgb),
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
-    /// Background while the active tab is on SSH; `None` keeps the normal one.
-    pub ssh_tint: Option<Rgb>,
+    pub layout: Layout,
+    pub theme: Theme,
+    pub font: Font,
+    /// Font size in points.
+    pub font_size: f32,
     /// Whether the grid draws ligatures.
     pub ligatures: bool,
+    pub status_bar: bool,
+    /// Whether the sidebar groups tabs by project.
+    pub group_tabs: bool,
+    /// How opaque the window background is, from 0.5 to 1.
+    pub opacity: f32,
+    /// Whether the status bar shows IP addresses rather than a mask.
+    pub show_ip: bool,
+    /// Background while the active tab is on SSH.
+    pub ssh_tint: Tint,
     /// Rows of history each tab keeps.
     pub scrollback: usize,
 }
@@ -30,8 +93,16 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
-            ssh_tint: Some(SSH_TINT),
+            layout: Layout::Balanced,
+            theme: Theme::Graphite,
+            font: Font::JetBrainsMono,
+            font_size: theme::DEFAULT_SIZE,
             ligatures: true,
+            status_bar: true,
+            group_tabs: true,
+            opacity: DEFAULT_OPACITY,
+            show_ip: true,
+            ssh_tint: Tint::Theme,
             scrollback: DEFAULT_SCROLLBACK,
         }
     }
@@ -53,7 +124,7 @@ impl Settings {
 
     /// Settings from config `text`; `warn` gets the line number and reason of each line it skips.
     pub fn parse(text: &str, mut warn: impl FnMut(usize, &str)) -> Self {
-        let mut settings = Self::default();
+        let mut s = Self::default();
         for (n, line) in text.lines().enumerate() {
             let line = line.trim();
             if line.is_empty() || line.starts_with('#') {
@@ -63,28 +134,117 @@ impl Settings {
                 warn(n + 1, "expected `key = value`");
                 continue;
             };
+            let mut bad = |what: &str| warn(n + 1, &format!("{} takes {what}", key.trim()));
+            let on_off = |v: &str, slot: &mut bool, bad: &mut dyn FnMut(&str)| match flag(v) {
+                Some(on) => *slot = on,
+                None => bad("`on` or `off`"),
+            };
             match (key.trim(), value.trim()) {
-                ("ssh-tint", "off" | "none" | "false") => settings.ssh_tint = None,
+                ("ssh-tint", "off" | "none" | "false") => s.ssh_tint = Tint::Off,
+                ("ssh-tint", "theme") => s.ssh_tint = Tint::Theme,
                 ("ssh-tint", value) => match hex(value) {
-                    Some(c) => settings.ssh_tint = Some(c),
-                    None => warn(n + 1, "ssh-tint takes a #rrggbb color or `off`"),
+                    Some(c) => s.ssh_tint = Tint::Color(c),
+                    None => bad("a #rrggbb color, `theme` or `off`"),
                 },
-                ("ligatures", value) => match flag(value) {
-                    Some(on) => settings.ligatures = on,
-                    None => warn(n + 1, "ligatures takes `on` or `off`"),
-                },
+                ("ligatures", v) => on_off(v, &mut s.ligatures, &mut bad),
+                ("status-bar", v) => on_off(v, &mut s.status_bar, &mut bad),
+                ("group-tabs", v) => on_off(v, &mut s.group_tabs, &mut bad),
+                ("show-ip", v) => on_off(v, &mut s.show_ip, &mut bad),
                 ("scrollback", value) => match value.replace('_', "").parse::<usize>() {
-                    Ok(rows) if rows <= MAX_SCROLLBACK => settings.scrollback = rows,
-                    _ => warn(n + 1, "scrollback takes a number of rows from 0 to 1000000"),
+                    Ok(rows) if rows <= MAX_SCROLLBACK => s.scrollback = rows,
+                    _ => bad("a number of rows from 0 to 1000000"),
+                },
+                ("layout", v) => match Layout::from_key(v) {
+                    Some(l) => s.layout = l,
+                    None => bad("`minimal`, `balanced` or `full`"),
+                },
+                ("theme", v) => match Theme::from_key(v) {
+                    Some(t) => s.theme = t,
+                    None => bad("`graphite`, `graphite-light`, `rose-pine` or `ayu`"),
+                },
+                ("font", v) => match Font::from_key(v) {
+                    Some(f) => s.font = f,
+                    None => bad("`jetbrains-mono`, `menlo` or `sf-mono`"),
+                },
+                ("font-size", v) => match v.parse::<f32>() {
+                    Ok(pt) if (theme::MIN_SIZE..=theme::MAX_SIZE).contains(&pt) => s.font_size = pt,
+                    _ => bad("a size in points from 9 to 24"),
+                },
+                ("opacity", v) => match v.parse::<f32>() {
+                    Ok(o) if (0.5..=1.0).contains(&o) => s.opacity = o,
+                    _ => bad("a number from 0.5 to 1"),
                 },
                 (key, _) => warn(n + 1, &format!("unknown setting `{key}`")),
             }
         }
-        settings
+        s
+    }
+
+    /// The background while the active tab is on SSH, if any.
+    pub fn ssh_tint(&self) -> Option<Rgb> {
+        match self.ssh_tint {
+            Tint::Theme => Some(theme::p().ssh_tint),
+            Tint::Off => None,
+            Tint::Color(c) => Some(c),
+        }
+    }
+
+    /// The config line value of `key`, as this version writes it.
+    pub fn value(&self, key: &str) -> Option<String> {
+        let on = |b: bool| if b { "on" } else { "off" }.to_string();
+        Some(match key {
+            "layout" => self.layout.key().into(),
+            "theme" => self.theme.key().into(),
+            "font" => self.font.key().into(),
+            "font-size" => trim(self.font_size),
+            "ligatures" => on(self.ligatures),
+            "status-bar" => on(self.status_bar),
+            "group-tabs" => on(self.group_tabs),
+            "show-ip" => on(self.show_ip),
+            "opacity" => trim(self.opacity),
+            _ => return None,
+        })
     }
 }
 
-fn path() -> Option<PathBuf> {
+/// A number without trailing zeros: `13`, `0.95`.
+fn trim(v: f32) -> String {
+    let s = format!("{:.2}", v);
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+/// `text` with each of `pairs` set: the key's last line rewritten in place, or a line appended
+/// when the key is absent. Every other line is kept as it was.
+pub fn rewrite(text: &str, pairs: &[(&str, String)]) -> String {
+    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+    for (key, value) in pairs {
+        let line = format!("{key} = {value}");
+        let at = lines.iter().rposition(|l| {
+            let l = l.trim();
+            !l.starts_with('#') && l.split_once('=').is_some_and(|(k, _)| k.trim() == *key)
+        });
+        match at {
+            Some(i) => lines[i] = line,
+            None => lines.push(line),
+        }
+    }
+    let mut out = lines.join("\n");
+    out.push('\n');
+    out
+}
+
+/// Writes `keys` of `settings` to the config file at `path`, keeping everything else in it.
+pub fn save(path: &Path, settings: &Settings, keys: &[&str]) -> std::io::Result<()> {
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let pairs: Vec<(&str, String)> = keys.iter().filter_map(|k| settings.value(k).map(|v| (*k, v))).collect();
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(path, rewrite(&text, &pairs))
+}
+
+/// Where the config file is.
+pub fn path() -> Option<PathBuf> {
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
@@ -119,9 +279,10 @@ mod tests {
     }
 
     #[test]
-    fn the_ssh_tint_takes_a_color_or_off() {
-        assert_eq!(parse("ssh-tint = #102030").0.ssh_tint, Some([0x10, 0x20, 0x30]));
-        assert_eq!(parse("# plain\nssh-tint = off").0.ssh_tint, None);
+    fn the_ssh_tint_takes_a_color_theme_or_off() {
+        assert_eq!(parse("ssh-tint = #102030").0.ssh_tint, Tint::Color([0x10, 0x20, 0x30]));
+        assert_eq!(parse("# plain\nssh-tint = off").0.ssh_tint, Tint::Off);
+        assert_eq!(parse("ssh-tint = theme").0.ssh_tint, Tint::Theme);
         assert_eq!(parse("").0, Settings::default());
     }
 
@@ -144,9 +305,74 @@ mod tests {
     }
 
     #[test]
+    fn appearance_keys_parse_and_check_their_range() {
+        let (s, warned) = parse(
+            "layout = full\ntheme = rose-pine\nfont = menlo\nfont-size = 15\nopacity = 0.8\nshow-ip = off\nstatus-bar = off\ngroup-tabs = no",
+        );
+        assert!(warned.is_empty());
+        assert_eq!(
+            (s.layout, s.theme, s.font),
+            (Layout::Full, Theme::RosePine, Font::Menlo)
+        );
+        assert_eq!((s.font_size, s.opacity), (15.0, 0.8));
+        assert!(!s.show_ip && !s.status_bar && !s.group_tabs);
+        let (s, warned) = parse("opacity = 0.2\nfont-size = 80\ntheme = neon\nlayout = huge");
+        assert_eq!(warned, vec![1, 2, 3, 4]);
+        assert_eq!(s, Settings::default());
+    }
+
+    #[test]
     fn bad_lines_are_skipped_with_a_warning() {
-        let (settings, warned) = parse("# comment\nssh-tint = red\nfont = x\nnonsense\n");
+        let (settings, warned) = parse("# comment\nssh-tint = red\nfoo = x\nnonsense\n");
         assert_eq!(settings, Settings::default());
         assert_eq!(warned, vec![2, 3, 4]);
+    }
+
+    #[test]
+    fn rewriting_keeps_comments_order_and_unknown_keys() {
+        let text = "# mine\nfoo = bar\ntheme = ayu\n\nscrollback = 500\n";
+        let out = rewrite(text, &[("theme", "rose-pine".into()), ("opacity", "0.9".into())]);
+        assert_eq!(
+            out,
+            "# mine\nfoo = bar\ntheme = rose-pine\n\nscrollback = 500\nopacity = 0.9\n"
+        );
+        assert_eq!(rewrite("", &[("font-size", "14".into())]), "font-size = 14\n");
+    }
+
+    #[test]
+    fn values_round_trip_through_the_parser() {
+        let s = Settings {
+            layout: Layout::Minimal,
+            theme: Theme::GraphiteLight,
+            font: Font::SfMono,
+            font_size: 15.0,
+            ligatures: false,
+            status_bar: false,
+            group_tabs: false,
+            opacity: 0.85,
+            show_ip: false,
+            ..Settings::default()
+        };
+        let keys = [
+            "layout",
+            "theme",
+            "font",
+            "font-size",
+            "ligatures",
+            "status-bar",
+            "group-tabs",
+            "opacity",
+            "show-ip",
+        ];
+        let pairs: Vec<(&str, String)> = keys.iter().map(|k| (*k, s.value(k).unwrap())).collect();
+        assert_eq!(parse(&rewrite("", &pairs)), (s, vec![]));
+    }
+
+    #[test]
+    fn numbers_drop_trailing_zeros() {
+        assert_eq!(
+            (trim(13.0), trim(0.95), trim(0.5)),
+            ("13".into(), "0.95".into(), "0.5".into())
+        );
     }
 }

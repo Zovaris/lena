@@ -12,10 +12,10 @@ use crate::activity::{Activity, Notice, Tracker};
 use crate::find::{self, FindBar};
 use crate::links::{self, Link};
 use crate::probe::Place;
-use crate::selection::{self, HIGHLIGHT, Selection};
+use crate::selection::{self, Selection};
 use crate::settings::DEFAULT_SCROLLBACK;
 use crate::tab::{Shaped, chars, empty_row, grid_row, home};
-use crate::theme::{CELL_H, CELL_W, Rgb};
+use crate::theme::{Rgb, cell_h, cell_w, p};
 use crate::vt::{self, Found, Handle, PlainRow, Scroll, Viewport};
 
 /// A pane's id, unique within its tab.
@@ -394,8 +394,8 @@ pub fn cells([_, _, w, h]: Rect) -> (u16, u16) {
     let w = w - 2.0 * PAD;
     let h = h - 2.0 * PAD;
     (
-        ((w / CELL_W).max(0.0) as u16).max(2),
-        ((h / CELL_H).max(0.0) as u16).max(1),
+        ((w / cell_w()).max(0.0) as u16).max(2),
+        ((h / cell_h()).max(0.0) as u16).max(1),
     )
 }
 
@@ -536,6 +536,16 @@ impl Pane {
         changed
     }
 
+    /// Builds the rows again in the current font, and asks the terminal for every row in the
+    /// current palette: after the theme, the font, its size or ligatures change.
+    pub fn restyle(&mut self) {
+        self.shaped = Shaped::default();
+        self.rows = self.plain.iter().map(|p| self.shaped.row(p)).collect();
+        if let Some(term) = &self.term {
+            term.repaint();
+        }
+    }
+
     /// The link under the pointer while Cmd is held, and its row.
     pub fn hovered(&self) -> Option<(u16, Link)> {
         let (x, y) = self.pointer?;
@@ -558,7 +568,7 @@ impl Pane {
                 lit.clear();
                 lit.extend(marks.iter().filter(|m| usize::from(m.y) == y).map(find::fill));
                 if let Some(cols) = self.selection.and_then(|s| s.columns(&self.lines, y as u16, self.cols)) {
-                    lit.push((cols.0, cols.1, HIGHLIGHT));
+                    lit.push((cols.0, cols.1, p().selection));
                 }
                 let link = hovered
                     .as_ref()
@@ -581,9 +591,9 @@ impl Pane {
             return false;
         };
         self.wheel += dy;
-        let rows = (self.wheel / CELL_H).trunc();
+        let rows = (self.wheel / cell_h()).trunc();
         if rows != 0.0 {
-            self.wheel -= rows * CELL_H;
+            self.wheel -= rows * cell_h();
             term.scroll(Scroll::Lines(-(rows as isize)));
         }
         true
