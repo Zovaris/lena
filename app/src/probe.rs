@@ -31,6 +31,16 @@ pub struct Git {
     pub branch: String,
     /// Whether the work tree has uncommitted changes.
     pub dirty: bool,
+    /// Tracked files with changes, staged or not.
+    pub changed: u32,
+    /// Files git does not track yet.
+    pub untracked: u32,
+    /// The work tree's top folder.
+    pub root: PathBuf,
+    /// The repository's name: its main work tree's folder, shared by its linked worktrees.
+    pub repo: String,
+    /// The linked worktree's name, when the folder is in one rather than the main work tree.
+    pub worktree: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,6 +60,8 @@ pub struct System {
     pub battery: Option<Battery>,
     /// Local time as `HH:MM`.
     pub clock: String,
+    /// Docker containers running; `None` without Docker.
+    pub containers: Option<u32>,
 }
 
 /// One sample: the machine, and each shell by process id.
@@ -122,11 +134,13 @@ fn system() -> System {
         .and_then(|(vm, total)| ram_percent(&vm, total));
     let battery = run("pmset", &["-g", "batt"]).and_then(|s| battery(&s));
     let clock = chrono::Local::now().format("%H:%M").to_string();
+    let containers = run("docker", &["ps", "-q"]).map(|s| s.lines().filter(|l| !l.trim().is_empty()).count() as u32);
     System {
         cpu,
         ram,
         battery,
         clock,
+        containers,
     }
 }
 
@@ -157,7 +171,20 @@ fn places(shells: &[u32]) -> BTreeMap<u32, Place> {
     for cwd in cwds.values() {
         gits.entry(cwd).or_insert_with(|| {
             let dir = cwd.to_str()?;
-            run("git", &["-C", dir, "status", "--porcelain=v2", "--branch"]).and_then(|s| git(&s))
+            let status = run("git", &["-C", dir, "status", "--porcelain=v2", "--branch"])?;
+            let dirs = run(
+                "git",
+                &[
+                    "-C",
+                    dir,
+                    "rev-parse",
+                    "--path-format=absolute",
+                    "--show-toplevel",
+                    "--git-dir",
+                    "--git-common-dir",
+                ],
+            )?;
+            git(&status, &dirs)
         });
     }
     shells
@@ -247,25 +274,46 @@ fn ssh_host(command: &str) -> Option<String> {
 }
 
 /// `git status --porcelain=v2 --branch` output as the branch (or short commit when detached)
-/// and whether anything changed.
-fn git(status: &str) -> Option<Git> {
+/// and what changed, with `git rev-parse --show-toplevel --git-dir --git-common-dir` output
+/// (absolute paths) for where the work tree is and whether it is a linked worktree.
+fn git(status: &str, dirs: &str) -> Option<Git> {
     let mut head = None;
     let mut oid = None;
-    let mut dirty = false;
+    let (mut changed, mut untracked) = (0, 0);
     for line in status.lines() {
         if let Some(h) = line.strip_prefix("# branch.head ") {
             head = Some(h.to_string());
         } else if let Some(o) = line.strip_prefix("# branch.oid ") {
             oid = Some(o.chars().take(7).collect::<String>());
-        } else if !line.starts_with('#') && !line.is_empty() {
-            dirty = true;
+        } else if line.starts_with("? ") {
+            untracked += 1;
+        } else if !line.starts_with('#') && !line.starts_with("! ") && !line.is_empty() {
+            changed += 1;
         }
     }
     let branch = match head?.as_str() {
         "(detached)" => oid?,
         h => h.to_string(),
     };
-    Some(Git { branch, dirty })
+    let mut dirs = dirs.lines().map(Path::new);
+    let (root, git_dir, common) = (dirs.next()?, dirs.next()?, dirs.next()?);
+    let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned());
+    let linked = git_dir != common;
+    let repo = if linked {
+        common.parent().and_then(name)
+    } else {
+        name(root)
+    }
+    .unwrap_or_else(|| "/".into());
+    Some(Git {
+        branch,
+        dirty: changed + untracked > 0,
+        changed,
+        untracked,
+        root: root.to_path_buf(),
+        repo,
+        worktree: if linked { name(git_dir) } else { None },
+    })
 }
 
 /// Sum of `ps -o %cpu=` over all processes, as a share of `cores`.
@@ -330,23 +378,22 @@ mod tests {
 
     #[test]
     fn git_reads_the_branch_and_changes() {
-        let clean = "# branch.oid 0123456789abcdef\n# branch.head main\n";
+        let main = "/src/app\n/src/app/.git\n/src/app/.git\n";
+        let clean = git("# branch.oid 0123456789abcdef\n# branch.head main\n", main).unwrap();
+        assert_eq!((clean.branch.as_str(), clean.dirty), ("main", false));
+        assert_eq!((clean.repo.as_str(), clean.worktree), ("app", None));
+        assert_eq!(clean.root, PathBuf::from("/src/app"));
+        let status =
+            "# branch.oid 0123456789abcdef\n# branch.head (detached)\n1 .M N... 1 1 1 a b f\n? new.txt\n? b.txt\n";
+        let linked = "/src/fix\n/src/app/.git/worktrees/fix\n/src/app/.git\n";
+        let detached = git(status, linked).unwrap();
+        assert_eq!((detached.branch.as_str(), detached.dirty), ("0123456", true));
+        assert_eq!((detached.changed, detached.untracked), (1, 2));
         assert_eq!(
-            git(clean),
-            Some(Git {
-                branch: "main".into(),
-                dirty: false
-            })
+            (detached.repo.as_str(), detached.worktree.as_deref()),
+            ("app", Some("fix"))
         );
-        let detached = "# branch.oid 0123456789abcdef\n# branch.head (detached)\n? new.txt\n";
-        assert_eq!(
-            git(detached),
-            Some(Git {
-                branch: "0123456".into(),
-                dirty: true
-            })
-        );
-        assert_eq!(git(""), None);
+        assert_eq!(git("", main), None);
     }
 
     #[test]

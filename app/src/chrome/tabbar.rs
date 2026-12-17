@@ -1,69 +1,66 @@
-//! The tab bar: one tab per shell, then a button for a new one. The whole bar moves the window;
+//! The tab bar while the sidebar is closed: the tabs beside the macOS window buttons, then a
+//! button for a new one, and the top row's buttons at the end. The whole bar moves the window;
 //! the tabs and buttons in it keep their presses.
 
-use rune::{Cx, El, el, row, text};
+use rune::{Cx, El, el, icon, row, text};
 
-use super::{AFTER_LIGHTS, TOP, font};
+use super::{AFTER_LIGHTS, TOP, activity_mark, icons, kind_icon, label, preview, titlebar, ui};
 use crate::State;
-use crate::theme::{BAR, DIM, FAINT, FG, HOVER, LINE, SSH, color};
+use crate::theme::{BAR, DIM, FAINT, FG, HOVER, LINE, color};
 
 const TAB_H: f32 = 28.0;
-const TAB_MIN: f32 = 120.0;
-const TAB_MAX: f32 = 220.0;
-const BUTTON: f32 = 20.0;
+const TAB_MAX: f32 = 200.0;
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let leading = cx.chrome_insets().leading + AFTER_LIGHTS;
     let surface = s.surface();
     let tabs = s.tabs.iter().enumerate().map(|(i, tab)| {
         let active = i == s.active;
-        let title = tab.title();
-        let index = (i < 9).then(|| text(format!("⌘{}", i + 1)).font(font(11.0, 400.0)).color(color(FAINT)));
-        let label = text(title.clone())
-            .font(font(12.0, if active { 500.0 } else { 400.0 }))
-            .color(color(if active { FG } else { DIM }))
-            .max_lines(1)
-            .grow(1.0)
-            .shrink();
+        let title = label(tab);
         let close = el()
             .key(format!("close-{i}"))
-            .w(BUTTON)
-            .h(BUTTON)
+            .w(18.0)
+            .h(18.0)
             .radius(4.0)
             .center()
             .hover(color(LINE))
-            .group_opacity(if active { 1.0 } else { 0.0 }, 1.0)
+            .group_opacity(0.0, 1.0)
             .label(format!("Close {title}"))
             .on_press(move |s: &mut State, tx: &mut rune::Tx| s.close_or_quit(i, tx))
-            .child(text("×").font(font(13.0, 400.0)).color(color(DIM)));
-        let mut tab = row()
+            .child(icon(&icons::X, 11.0).color(color(DIM)));
+        let mut tab_el = row()
             .key(format!("tab-{i}"))
             .h(TAB_H)
-            .min_w(TAB_MIN)
             .max_w(TAB_MAX)
-            .grow(1.0)
             .shrink()
             .pl(10.0)
             .pr(4.0)
-            .gap(8.0)
-            .radius(6.0)
+            .gap(7.0)
+            .radius(7.0)
             .center_y()
             .hover_group()
             .no_window_drag()
-            .label(title)
+            .label(title.clone())
             .on_press(move |s: &mut State| s.active = i)
-            .children(index)
-            .child(label)
+            .child(kind_icon(tab, 12.0, active))
+            .child(
+                text(title)
+                    .font(ui(12.0, if active { 500.0 } else { 400.0 }))
+                    .color(color(if active { FG } else { DIM }))
+                    .max_lines(1)
+                    .shrink(),
+            )
+            .children(activity_mark(tab))
             .child(close);
-        tab = if active {
-            tab.fill(color(surface))
-        } else {
-            tab.hover(color(HOVER))
-        };
-        if tab_on_ssh(s, i) {
-            tab = tab.border_sides([2.0, 0.0, 0.0, 0.0], color(SSH));
+        if let Some(lines) = preview(tab) {
+            tab_el = tab_el.help(lines);
         }
-        tab
+        tab_el = if active {
+            tab_el.fill(color(surface))
+        } else {
+            tab_el.hover(color(HOVER))
+        };
+        tab_el
     });
     let new_tab = el()
         .key("new-tab")
@@ -74,8 +71,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .hover(color(HOVER))
         .no_window_drag()
         .label("New tab")
+        .help("New tab (⌘T)")
         .on_press(|s: &mut State| s.open_tab())
-        .child(text("+").font(font(15.0, 400.0)).color(color(DIM)));
+        .child(icon(&icons::PLUS, 13.0).color(color(FAINT)));
     row()
         .key("tabbar")
         .w_full()
@@ -86,12 +84,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .center_y()
         .pl(leading)
         .pr(8.0)
-        .gap(4.0)
+        .gap(2.0)
         .children(tabs)
         .child(new_tab)
         .child(el().grow(1.0))
-}
-
-fn tab_on_ssh(s: &State, i: usize) -> bool {
-    s.tabs[i].place.ssh.is_some()
+        .child(titlebar::buttons(false))
 }

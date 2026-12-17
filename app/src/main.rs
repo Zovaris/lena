@@ -28,6 +28,7 @@ use rune::{
     WheelEvent, col, grid,
 };
 
+use activity::{Activity, Agent};
 use probe::{Battery, Git, Place, Probe, System};
 use selection::{Point, Selection, Unit};
 use settings::Settings;
@@ -76,6 +77,10 @@ const SCENES: &[Scene] = &[
         s.tabs[0].pointer = Some((8, 0));
     }),
     ("chrome", chrome_scene),
+    ("chrome-closed", |s| {
+        chrome_scene(s);
+        s.sidebar = false;
+    }),
     ("ssh", ssh_scene),
     ("scrollback", |s| scene(s, SCROLLBACK)),
     ("flood", |s| scene(s, "seq -f '%.0f' 1 1000000; exec cat")),
@@ -97,29 +102,78 @@ fn scene(s: &mut State, script: &str) {
     s.probing = false;
 }
 
-/// Three local tabs with fixed probe readings, the first one active in a git repository.
+/// Tabs in two repositories (one a linked worktree), a folder and on SSH, with fixed probe
+/// readings and activity, the first one active.
 fn chrome_scene(s: &mut State) {
-    let place = |cwd: &str, program: Option<&str>, git: Option<(&str, bool)>| Place {
+    let git = |root: &str, branch: &str, changed, untracked, worktree: Option<&str>| {
+        Some(Git {
+            branch: branch.into(),
+            dirty: changed + untracked > 0,
+            changed,
+            untracked,
+            root: PathBuf::from(root),
+            repo: "terminal".into(),
+            worktree: worktree.map(Into::into),
+        })
+    };
+    let place = |cwd: &str, program: Option<&str>, git: Option<Git>| Place {
         cwd: Some(PathBuf::from(cwd)),
         program: program.map(Into::into),
         command: program.map(Into::into),
         ssh: None,
-        git: git.map(|(branch, dirty)| Git {
-            branch: branch.into(),
-            dirty,
-        }),
+        git,
     };
+    let repo = "/Users/me/Codes/terminal";
+    let tree = "/Users/me/Codes/terminal-fix";
     s.tabs = vec![
         fixed(
             sh(PROMPT),
-            place("/Users/me/Codes/terminal", None, Some(("feat/window-chrome", true))),
+            place(repo, None, git(repo, "feat/window-chrome", 2, 1, None)),
         ),
         fixed(
             sh(IDLE),
-            place("/Users/me/Codes/terminal/app", Some("nvim"), Some(("main", false))),
+            place(
+                &format!("{repo}/app"),
+                Some("nvim"),
+                git(repo, "feat/window-chrome", 2, 1, None),
+            ),
         ),
-        fixed(sh(IDLE), place("/Users/me", None, None)),
+        fixed(
+            sh(IDLE),
+            place(repo, Some("claude"), git(repo, "feat/window-chrome", 2, 1, None)),
+        ),
+        fixed(
+            sh(IDLE),
+            place(tree, Some("cargo"), git(tree, "fix/scroll", 0, 0, Some("fix"))),
+        ),
+        fixed(sh(IDLE), place("/Users/me/Downloads", Some("docker"), None)),
+        fixed(
+            sh(IDLE),
+            Place {
+                cwd: Some(PathBuf::from("/Users/me")),
+                program: Some("ssh".into()),
+                command: Some("ssh mini".into()),
+                ssh: Some("mini".into()),
+                git: None,
+            },
+        ),
     ];
+    s.tabs[2].set_activity(Activity {
+        agent: Some(Agent {
+            name: "claude".into(),
+            title: Some("Scrollback".into()),
+        }),
+        waiting: true,
+        ..Activity::default()
+    });
+    s.tabs[3].set_activity(Activity {
+        running: true,
+        ..Activity::default()
+    });
+    s.tabs[5].set_activity(Activity {
+        unseen_output: true,
+        ..Activity::default()
+    });
     s.system = System {
         cpu: Some(12),
         ram: Some(61),
@@ -128,6 +182,7 @@ fn chrome_scene(s: &mut State) {
             charging: false,
         }),
         clock: "14:32".into(),
+        containers: Some(3),
     };
     s.probing = false;
 }
@@ -135,15 +190,8 @@ fn chrome_scene(s: &mut State) {
 /// The chrome scene with the active tab on SSH and a low battery.
 fn ssh_scene(s: &mut State) {
     chrome_scene(s);
-    s.tabs[1].argv = sh(REMOTE);
-    s.tabs[1].place = Place {
-        cwd: Some(PathBuf::from("/Users/me")),
-        program: Some("ssh".into()),
-        command: Some("ssh 10.0.4.12".into()),
-        ssh: Some("10.0.4.12".into()),
-        git: None,
-    };
-    s.active = 1;
+    s.tabs[5].argv = sh(REMOTE);
+    s.active = 5;
     s.system.battery = Some(Battery {
         percent: 15,
         charging: false,
@@ -151,7 +199,7 @@ fn ssh_scene(s: &mut State) {
 }
 
 fn fixed(argv: Vec<String>, place: Place) -> Tab {
-    let mut tab = Tab::new(argv, None, grid_size(SIZE));
+    let mut tab = Tab::new(argv, None, grid_size(SIZE, true));
     tab.place = place;
     tab
 }
@@ -222,6 +270,8 @@ pub struct State {
     title: String,
     /// Where notifications go; none in scenes and tests.
     channels: Vec<Box<dyn notify::Channel>>,
+    /// Whether the sidebar is open; closed, the tabs run along the top.
+    sidebar: bool,
 }
 
 impl State {
@@ -277,9 +327,10 @@ impl State {
     }
 }
 
-/// The grid that fits a window of `w` × `h` points between the bars.
-fn grid_size((w, h): (f32, f32)) -> (u16, u16) {
-    let w = w - 2.0 * chrome::PAD;
+/// The grid that fits a window of `w` × `h` points between the bars, beside the sidebar while
+/// it is open.
+fn grid_size((w, h): (f32, f32), sidebar: bool) -> (u16, u16) {
+    let w = w - chrome::left(sidebar) - 2.0 * chrome::PAD;
     let h = h - chrome::TOP - chrome::BOTTOM - 2.0 * chrome::PAD;
     (((w / CELL_W) as u16).max(2), ((h / CELL_H) as u16).max(1))
 }
@@ -287,7 +338,7 @@ fn grid_size((w, h): (f32, f32)) -> (u16, u16) {
 fn init() -> State {
     State {
         settings: Settings::default(),
-        tabs: vec![Tab::new(Vec::new(), None, grid_size(SIZE))],
+        tabs: vec![Tab::new(Vec::new(), None, grid_size(SIZE, true))],
         active: 0,
         system: System::default(),
         probing: true,
@@ -295,6 +346,7 @@ fn init() -> State {
         wake: None,
         title: String::new(),
         channels: Vec::new(),
+        sidebar: true,
     }
 }
 
@@ -444,11 +496,12 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
 }
 
-/// Tab shortcuts: ⌘T new, ⌘W close, ⌘1–⌘8 that tab, ⌘9 the last, ⌘⇧[ and ⌘⇧] previous and
+/// Window shortcuts: ⌘B toggles the sidebar; tab shortcuts: ⌘T new, ⌘W close, ⌘1–⌘8 that tab, ⌘9 the last, ⌘⇧[ and ⌘⇧] previous and
 /// next. `None` for other keys, `Some(false)` when the last tab closed.
 fn shortcut(s: &mut State, c: char) -> Option<bool> {
     let n = s.tabs.len();
     match c.to_ascii_lowercase() {
+        'b' => s.sidebar = !s.sidebar,
         't' => s.open_tab(),
         'w' => return Some(s.close(s.active)),
         '9' => s.active = n - 1,
@@ -479,14 +532,11 @@ fn on_ime(s: &mut State, ev: &Ime, _: &mut Tx) -> bool {
     true
 }
 
-/// Where the grid's top-left sits in the window: under the tab bar, inside the padding.
-const GRID_ORIGIN: (f32, f32) = (chrome::PAD, chrome::TOP + chrome::PAD);
-
 /// The input method's caret on the cursor cell, with the composition so far. Left Option is Meta
 /// there; right Option keeps the layout's characters and dead keys.
-fn caret(tab: &Tab, surface: Rgb) -> El {
-    let x = GRID_ORIGIN.0 + f32::from(tab.cursor.0) * CELL_W;
-    let y = GRID_ORIGIN.1 + f32::from(tab.cursor.1) * CELL_H;
+fn caret(tab: &Tab, origin: (f32, f32), surface: Rgb) -> El {
+    let x = origin.0 + f32::from(tab.cursor.0) * CELL_W;
+    let y = origin.1 + f32::from(tab.cursor.1) * CELL_H;
     let cols = tab.preedit.chars().count() as f32;
     let mut caret = rune::col()
         .key("ime-caret")
@@ -560,7 +610,8 @@ fn on_drag(tab: &mut Tab, d: &Drag) {
 
 fn view(s: &State, cx: &mut Cx<State>) -> El {
     let tab = &s.tabs[s.active];
-    tab.fit(grid_size(cx.window_size()), cx.env().scale);
+    tab.fit(grid_size(cx.window_size(), s.sidebar), cx.env().scale);
+    let origin = chrome::grid_origin(s.sidebar);
     let (w, h) = (f32::from(tab.cols) * CELL_W, tab.rows.len() as f32 * CELL_H);
     let screen = grid(tab.cols, CELL_W, CELL_H, tab.visible_rows())
         .key("grid")
@@ -598,28 +649,26 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .w_full()
         .h_full()
         .fill(color(s.surface()))
-        .child(chrome::tabbar::view(s, cx))
-        .child(body)
-        .child(chrome::statusbar::view(s))
-        .child(caret(tab, s.surface()))
-        .children(find::view(tab, GRID_ORIGIN, w))
-        .children(scrollbar(tab, w, h))
+        .child(chrome::view(s, cx, body))
+        .child(caret(tab, origin, s.surface()))
+        .children(find::view(tab, origin, w))
+        .children(scrollbar(tab, origin, w, h))
 }
 
 /// A thin thumb along the grid's right edge showing where the screen is in the scrollback,
 /// while it is scrolled back.
-fn scrollbar(tab: &Tab, w: f32, h: f32) -> Option<El> {
+fn scrollbar(tab: &Tab, origin: (f32, f32), w: f32, h: f32) -> Option<El> {
     let v = tab.viewport;
     if v.at_bottom() || v.total == 0 {
         return None;
     }
     let len = (h * v.len as f32 / v.total as f32).max(12.0);
     let y = (h - len) * v.offset as f32 / (v.total - v.len).max(1) as f32;
-    let x = GRID_ORIGIN.0 + w + chrome::PAD - 4.0;
+    let x = origin.0 + w + chrome::PAD - 4.0;
     Some(
         rune::el()
             .key("scrollbar")
-            .anchored_rect([x, GRID_ORIGIN.1 + y, 0.0, 0.0], Side::Right, Align::Start, 0.0)
+            .anchored_rect([x, origin.1 + y, 0.0, 0.0], Side::Right, Align::Start, 0.0)
             .size(3.0, len)
             .radius(1.5)
             .fill(color(FG).alpha(0.35)),
@@ -682,10 +731,12 @@ mod tests {
     fn the_grid_fits_between_the_bars() {
         let rt = frame(|_| {});
         let grid = rect(&rt, "grid");
-        let (cols, rows) = grid_size(SIZE);
+        let (cols, rows) = grid_size(SIZE, true);
         assert!((grid[2] - f32::from(cols) * CELL_W).abs() < 0.01);
         assert_eq!(grid[3], f32::from(rows) * CELL_H);
-        assert!(grid[1] >= rect(&rt, "tabbar")[3]);
+        let title = rect(&rt, "titlebar");
+        assert!(grid[1] >= title[1] + title[3]);
+        assert!(grid[0] >= rect(&rt, "sidebar")[2]);
         assert!(grid[1] + grid[3] <= rect(&rt, "statusbar")[1]);
     }
 
@@ -702,17 +753,35 @@ mod tests {
 
     #[test]
     fn tabs_start_after_the_window_buttons() {
-        let rt = frame(chrome_scene);
         let zoom = zoom_button();
         assert!(zoom[1] + zoom[3] <= chrome::TOP);
-        assert!(rect(&rt, "tab-0")[0] >= zoom[0] + zoom[2] + 4.0);
-        assert!(rect(&rt, "tab-2")[0] > rect(&rt, "tab-1")[0]);
+        let closed = frame(|s| {
+            chrome_scene(s);
+            s.sidebar = false;
+        });
+        assert!(rect(&closed, "tab-0")[0] >= zoom[0] + zoom[2] + 4.0);
+        assert!(rect(&closed, "tab-2")[0] > rect(&closed, "tab-1")[0]);
+        assert!(closed.presented("sidebar").is_none());
+    }
+
+    #[test]
+    fn the_sidebar_keeps_clear_of_the_window_buttons() {
+        let rt = frame(chrome_scene);
+        let zoom = zoom_button();
+        assert!(rect(&rt, "titlebar")[0] >= zoom[0] + zoom[2] + 4.0);
+        assert!(rect(&rt, "group-0")[1] >= zoom[1] + zoom[3] + 4.0);
+        assert!(rect(&rt, "tab-1")[1] > rect(&rt, "tab-0")[1]);
+        assert!(rect(&rt, "tab-0")[0] < chrome::SIDEBAR_W);
+        assert!(rt.presented("tabbar").is_none());
     }
 
     #[test]
     fn shortcuts_switch_open_and_wrap_tabs() {
         let mut s = init();
         chrome_scene(&mut s);
+        s.tabs.truncate(3);
+        assert_eq!(shortcut(&mut s, 'b'), Some(true));
+        assert!(!s.sidebar);
         assert_eq!(shortcut(&mut s, '9'), Some(true));
         assert_eq!(s.active, 2);
         shortcut(&mut s, '}');
@@ -747,8 +816,8 @@ mod tests {
     /// The window point at the middle of a cell.
     fn at(col: f32, row: f32) -> (f32, f32) {
         (
-            GRID_ORIGIN.0 + (col + 0.5) * CELL_W,
-            GRID_ORIGIN.1 + (row + 0.5) * CELL_H,
+            chrome::grid_origin(true).0 + (col + 0.5) * CELL_W,
+            chrome::grid_origin(true).1 + (row + 0.5) * CELL_H,
         )
     }
 
@@ -756,7 +825,7 @@ mod tests {
     fn the_grid_starts_at_its_origin() {
         let rt = frame(|_| {});
         let grid = rect(&rt, "grid");
-        assert_eq!((grid[0], grid[1]), GRID_ORIGIN);
+        assert_eq!((grid[0], grid[1]), chrome::grid_origin(true));
     }
 
     #[test]

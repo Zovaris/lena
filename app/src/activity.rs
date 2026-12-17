@@ -120,6 +120,11 @@ impl Tracker {
         &self.activity
     }
 
+    /// Sets the activity outright, for scenes with fixed readings.
+    pub fn set_activity(&mut self, activity: Activity) {
+        self.activity = activity;
+    }
+
     /// Keeps signals from the terminal thread until [`Self::update`].
     pub fn queue(&mut self, signals: Vec<Signal>) {
         self.queued.extend(signals);

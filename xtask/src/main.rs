@@ -39,6 +39,10 @@ const SCENES: &[Scene] = &[
         name: "chrome",
         at: 2.5,
     },
+    Scene {
+        name: "chrome-closed",
+        at: 2.5,
+    },
     Scene { name: "ssh", at: 2.5 },
     Scene {
         name: "scrollback",

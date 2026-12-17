@@ -49,7 +49,9 @@ pub const DIM: Rgb = [0x8a, 0x92, 0x97];
 pub const FAINT: Rgb = [0x5c, 0x63, 0x70];
 /// SSH marks.
 pub const SSH: Rgb = [0xe0, 0x6c, 0x75];
-/// Warnings, such as a low battery.
+/// Output not yet seen.
+pub const CYAN: Rgb = [0x56, 0xb6, 0xc2];
+/// Warnings, such as a low battery, and an agent waiting.
 pub const WARN: Rgb = [0xe5, 0xc0, 0x7b];
 /// Default window background while the active tab is on SSH.
 pub const SSH_TINT: Rgb = [0x3a, 0x30, 0x34];

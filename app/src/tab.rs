@@ -224,6 +224,16 @@ impl Tab {
         self.tracker.activity()
     }
 
+    /// Sets [`Self::activity`] outright, for scenes with fixed readings.
+    pub fn set_activity(&mut self, activity: Activity) {
+        self.tracker.set_activity(activity);
+    }
+
+    /// How many panes the tab is split into.
+    pub fn panes(&self) -> usize {
+        1
+    }
+
     /// Brings [`Self::activity`] up to date with the output and the probe's latest place;
     /// `active` is whether the tab is the one on screen, which clears what it flagged. Returns
     /// the notifications the tab asks for.
@@ -233,7 +243,6 @@ impl Tab {
 
     /// The last `n` rows of the screen with text on them, oldest first and without trailing
     /// blanks, for a live preview of the tab.
-    #[allow(dead_code, reason = "read by the tab bar's hover preview")]
     pub fn preview_lines(&self, n: usize) -> Vec<String> {
         let mut out: Vec<String> = self
             .lines

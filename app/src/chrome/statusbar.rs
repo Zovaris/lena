@@ -1,14 +1,15 @@
-//! The status bar: where the active tab is on the left (the SSH host, or the folder and git
-//! branch, which describe the local machine and so hide on SSH), the machine on the right (foreground program, CPU, memory, battery, clock). Only SSH and a low
-//! battery take color; everything else stays quiet.
+//! The status bar across the window's foot: where the active tab is on the left (the SSH host,
+//! or the folder, git branch with its changes and worktree, which describe the local machine and
+//! so hide on SSH) and running containers, the machine on the right (CPU, memory, battery,
+//! clock). Each part opens its panel. Only SSH, changes and a low battery take color.
 
-use rune::{El, el, row, text};
+use rune::{El, Icon, el, icon, row, text};
 
-use super::{BOTTOM, font};
+use super::{BOTTOM, Tool, icons, mono, on_open_tool};
 use crate::State;
 use crate::probe::Battery;
 use crate::tab::tilde;
-use crate::theme::{BAR, DIM, FAINT, FG, LINE, Rgb, SSH, WARN, color};
+use crate::theme::{BAR, DIM, FAINT, HOVER, LINE, Rgb, SSH, WARN, color};
 
 /// Below this a discharging battery shows in the warning color.
 const LOW_BATTERY: u8 = 20;
@@ -16,42 +17,52 @@ const LOW_BATTERY: u8 = 20;
 pub fn view(s: &State) -> El {
     let place = &s.tabs[s.active].place;
     let system = &s.system;
-    let ssh = place.ssh.as_ref().map(|host| {
-        row()
-            .key("ssh")
-            .h(16.0)
-            .px(6.0)
-            .radius(4.0)
-            .center_y()
-            .fill(color(SSH).alpha(0.18))
-            .child(text(format!("SSH {host}")).font(font(11.0, 500.0)).color(color(SSH)))
-    });
     let local = place.ssh.is_none();
+    let ssh = place
+        .ssh
+        .as_ref()
+        .map(|host| segment("ssh", &icons::SERVER, Tool::System, SSH).child(value(host, SSH)));
     let cwd = place.cwd.as_deref().filter(|_| local).map(|cwd| {
-        text(tilde(cwd))
-            .key("cwd")
-            .font(font(11.5, 400.0))
-            .color(color(DIM))
-            .max_lines(1)
-            .elide_head()
-            .shrink()
+        segment("cwd", &icons::FOLDER, Tool::Git, FAINT).shrink().child(
+            text(tilde(cwd))
+                .font(mono(11.0, 400.0))
+                .color(color(FAINT))
+                .max_lines(1)
+                .elide_head()
+                .shrink(),
+        )
     });
     let git = place.git.as_ref().filter(|_| local).map(|git| {
-        let mark = if git.dirty { " *" } else { "" };
-        reading("git", "", &format!("{}{mark}", git.branch), DIM)
+        let mut changes = Vec::new();
+        if git.changed > 0 {
+            changes.push(format!("!{}", git.changed));
+        }
+        if git.untracked > 0 {
+            changes.push(format!("?{}", git.untracked));
+        }
+        let changes = (!changes.is_empty()).then(|| value(&changes.join(" "), WARN));
+        let worktree = git.worktree.as_ref().map(|wt| value(wt, FAINT));
+        segment("git", &icons::GIT_BRANCH, Tool::Git, DIM)
+            .child(value(&git.branch, DIM))
+            .children(changes)
+            .children(worktree)
     });
-    let program = place
-        .program
-        .as_ref()
-        .filter(|_| local)
-        .map(|p| reading("program", "run", p, DIM));
-    let percent = |key, label, v: Option<u8>| v.map(|v| reading(key, label, &format!("{v:>2}%"), DIM));
+    let docker = system
+        .containers
+        .map(|n| segment("docker", &icons::CONTAINER, Tool::Docker, FAINT).child(value(&n.to_string(), FAINT)));
+    let percent = |key, glyph, v: Option<u8>| {
+        v.map(|v| segment(key, glyph, Tool::System, FAINT).child(value(&format!("{v}%"), FAINT)))
+    };
     let battery = system.battery.map(|Battery { percent, charging }| {
-        let ink = if percent < LOW_BATTERY && !charging { WARN } else { DIM };
-        let label = if charging { "bat+" } else { "bat" };
-        reading("battery", label, &format!("{percent:>2}%"), ink)
+        let ink = if percent < LOW_BATTERY && !charging {
+            WARN
+        } else {
+            FAINT
+        };
+        segment("battery", &icons::BATTERY_MEDIUM, Tool::System, ink).child(value(&format!("{percent}%"), ink))
     });
-    let clock = (!system.clock.is_empty()).then(|| reading("clock", "", &system.clock, FG));
+    let clock = (!system.clock.is_empty())
+        .then(|| segment("clock", &icons::CLOCK, Tool::System, FAINT).child(value(&system.clock, DIM)));
     row()
         .key("statusbar")
         .w_full()
@@ -59,26 +70,36 @@ pub fn view(s: &State) -> El {
         .fill(color(BAR))
         .border_sides([1.0, 0.0, 0.0, 0.0], color(LINE))
         .center_y()
-        .px(10.0)
-        .gap(14.0)
+        .px(8.0)
+        .gap(6.0)
         .children(ssh)
         .children(cwd)
         .children(git)
+        .children(docker)
         .child(el().grow(1.0))
-        .children(program)
-        .children(percent("cpu", "cpu", system.cpu))
-        .children(percent("ram", "mem", system.ram))
+        .children(percent("cpu", &icons::CPU, system.cpu))
+        .children(percent("ram", &icons::MEMORY_STICK, system.ram))
         .children(battery)
         .children(clock)
 }
 
-/// A value with a faint label before it.
-fn reading(key: &'static str, label: &str, value: &str, ink: Rgb) -> El {
-    let label = (!label.is_empty()).then(|| text(label.to_string()).font(font(11.0, 400.0)).color(color(FAINT)));
-    row().key(key).gap(5.0).center_y().children(label).child(
-        text(value.to_string())
-            .font(font(11.5, 400.0))
-            .color(color(ink))
-            .max_lines(1),
-    )
+/// A part of the bar: an icon, then what the caller adds; a press opens `tool`.
+fn segment(key: &'static str, glyph: &'static Icon, tool: Tool, ink: Rgb) -> El {
+    row()
+        .key(key)
+        .h(20.0)
+        .px(5.0)
+        .gap(5.0)
+        .radius(4.0)
+        .center_y()
+        .hover(color(HOVER))
+        .on_press(move |s: &mut State| on_open_tool(s, tool))
+        .child(icon(glyph, 12.0).color(color(ink)).icon_stroke_scale(0.875))
+}
+
+fn value(v: &str, ink: Rgb) -> El {
+    text(v.to_string())
+        .font(mono(11.0, 400.0))
+        .color(color(ink))
+        .max_lines(1)
 }
