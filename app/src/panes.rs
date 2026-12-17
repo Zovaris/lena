@@ -2,6 +2,7 @@
 //! on its own PTY and terminal thread, and the layout is a binary tree of side-by-side and
 //! top/bottom splits over them.
 
+use std::borrow::Cow;
 use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -225,12 +226,14 @@ pub struct Divider {
     pub ratio: f32,
 }
 
-/// The pane tree of a tab, which pane has focus and whether it is zoomed to fill the tab.
+/// The pane tree of a tab, which pane has focus, whether it is zoomed to fill the tab, and the
+/// pane kept out of sight (the hidden drawer), whose sibling takes its room.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Layout {
     root: Node,
     pub focus: PaneId,
     pub zoomed: bool,
+    pub hidden: Option<PaneId>,
     next: PaneId,
 }
 
@@ -240,6 +243,7 @@ impl Default for Layout {
             root: Node::Leaf(0),
             focus: 0,
             zoomed: false,
+            hidden: None,
             next: 1,
         }
     }
@@ -274,6 +278,47 @@ impl Layout {
         id
     }
 
+    /// Wraps the whole tree in a split with a new pane on `split`'s side, taking `share` of the
+    /// room, and focuses it: the drawer along the bottom of the tab.
+    pub fn split_root(&mut self, split: Split, share: f32) -> PaneId {
+        let id = self.next;
+        self.next += 1;
+        let old = std::mem::replace(&mut self.root, Node::Leaf(id));
+        self.root = Node::Pair {
+            split,
+            ratio: (1.0 - share).clamp(MIN_RATIO, 1.0 - MIN_RATIO),
+            a: Box::new(old),
+            b: Box::new(Node::Leaf(id)),
+        };
+        self.focus = id;
+        self.zoomed = false;
+        id
+    }
+
+    /// The tree as drawn: without the hidden pane, unless it is the only one.
+    fn visible(&self) -> Cow<'_, Node> {
+        let Some(hidden) = self.hidden else {
+            return Cow::Borrowed(&self.root);
+        };
+        let mut path = Vec::new();
+        if !self.root.path(hidden, &mut path) || path.is_empty() {
+            return Cow::Borrowed(&self.root);
+        }
+        let mut root = self.root.clone();
+        let side = path.pop().unwrap_or(false);
+        if let Some(parent) = root.at_mut(&path)
+            && let Node::Pair { a, b, .. } = std::mem::replace(parent, Node::Leaf(hidden))
+        {
+            *parent = if side { *a } else { *b };
+        }
+        Cow::Owned(root)
+    }
+
+    /// The first pane drawn, for focus to fall back on.
+    pub fn first_visible(&self) -> PaneId {
+        self.visible().first()
+    }
+
     /// Removes pane `id`, its sibling taking the room; false when it is the last pane, which
     /// stays. Focus moves to the sibling when the closed pane had it.
     pub fn close(&mut self, id: PaneId) -> bool {
@@ -292,6 +337,9 @@ impl Layout {
         if self.focus == id {
             self.focus = parent.first();
         }
+        if self.hidden == Some(id) || self.hidden == Some(self.focus) {
+            self.hidden = None;
+        }
         self.zoomed = false;
         true
     }
@@ -303,15 +351,41 @@ impl Layout {
             return (vec![(self.focus, area)], Vec::new());
         }
         let (mut panes, mut dividers) = (Vec::new(), Vec::new());
-        self.root.layout(area, &mut Vec::new(), &mut panes, &mut dividers);
+        let root = self.visible();
+        root.layout(area, &mut Vec::new(), &mut panes, &mut dividers);
+        if self.hidden.is_some() {
+            // Paths into the drawn tree differ from the real one, and a divider drag moves the
+            // split at its path.
+            for d in &mut dividers {
+                d.path = self.real_path(&root, &d.path);
+            }
+        }
         (panes, dividers)
+    }
+
+    /// The path in the real tree of the split at `path` in `drawn`, the tree without the hidden
+    /// pane: the split whose first pane is the same.
+    fn real_path(&self, drawn: &Node, path: &[bool]) -> Vec<bool> {
+        let mut node = drawn;
+        for &side in path {
+            if let Node::Pair { a, b, .. } = node {
+                node = if side { b } else { a };
+            }
+        }
+        let Node::Pair { a, b, .. } = node else {
+            return path.to_vec();
+        };
+        let (first_a, first_b) = (a.first(), b.first());
+        let mut out = Vec::new();
+        find_pair(&self.root, first_a, first_b, &mut out);
+        out
     }
 
     /// The pane next to the focused one in `dir`: of those whose edge faces it and that share
     /// some of its side, the nearest, then the one sharing the most.
     pub fn neighbor(&self, dir: Dir) -> Option<PaneId> {
         let mut panes = Vec::new();
-        self.root.layout(
+        self.visible().layout(
             [0.0, 0.0, 10_000.0, 10_000.0],
             &mut Vec::new(),
             &mut panes,
@@ -387,6 +461,24 @@ impl Layout {
         self.zoomed = !self.zoomed;
         true
     }
+}
+
+/// Finds the split whose sides start with panes `a` and `b`, writing its path to `out`.
+fn find_pair(node: &Node, a: PaneId, b: PaneId, out: &mut Vec<bool>) -> bool {
+    let Node::Pair { a: na, b: nb, .. } = node else {
+        return false;
+    };
+    if na.first() == a && nb.first() == b {
+        return true;
+    }
+    for (side, child) in [(false, na), (true, nb)] {
+        out.push(side);
+        if find_pair(child, a, b, out) {
+            return true;
+        }
+        out.pop();
+    }
+    false
 }
 
 /// The grid that fits a pane of `w` × `h` points inside its padding.
@@ -799,6 +891,36 @@ mod tests {
         l.move_focus(Dir::Left);
         assert!(!l.zoomed);
         assert_eq!(l.layout(AREA).0.len(), 2);
+    }
+
+    #[test]
+    fn a_hidden_pane_gives_its_room_to_its_sibling() {
+        let mut l = Layout::default();
+        l.split(Split::Right);
+        let drawer = l.split_root(Split::Down, 0.3);
+        assert_eq!((drawer, l.focus, l.ids()), (2, 2, vec![0, 1, 2]));
+        assert_eq!(rect(&l, 2), [0.0, 281.0, 801.0, 120.0]);
+        l.hidden = Some(drawer);
+        l.focus = 1;
+        let (panes, dividers) = l.layout(AREA);
+        assert_eq!(panes.len(), 2);
+        assert_eq!(rect(&l, 1), [401.0, 0.0, 400.0, 401.0]);
+        assert_eq!(dividers.len(), 1);
+        assert_eq!(dividers[0].path, vec![false], "the drawn divider moves the real split");
+        assert!(!l.move_focus(Dir::Down), "focus does not go to the hidden pane");
+        l.hidden = None;
+        assert!(l.move_focus(Dir::Down));
+        assert_eq!(l.focus, 2);
+    }
+
+    #[test]
+    fn closing_the_last_visible_pane_shows_the_hidden_one() {
+        let mut l = Layout::default();
+        let drawer = l.split_root(Split::Down, 0.3);
+        l.hidden = Some(drawer);
+        l.focus = 0;
+        assert!(l.close(0));
+        assert_eq!((l.focus, l.hidden), (drawer, None));
     }
 
     #[test]

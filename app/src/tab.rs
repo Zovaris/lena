@@ -23,6 +23,8 @@ pub struct Tab {
     pub layout: Layout,
     /// The room the panes were last laid out in, which a new pane is sized from.
     area: Cell<Rect>,
+    /// The drawer pane along the bottom, once opened, and the pane focused before it.
+    drawer: Option<(PaneId, PaneId)>,
 }
 
 impl Tab {
@@ -31,6 +33,7 @@ impl Tab {
             panes: vec![Pane::new(0, PaneKind::Shell, argv, start_in, size)],
             layout: Layout::default(),
             area: Cell::new([0.0; 4]),
+            drawer: None,
         }
     }
 
@@ -116,11 +119,53 @@ impl Tab {
         }
     }
 
+    /// Toggles the drawer, a short shell along the bottom of the tab: opens it the first time,
+    /// hides it when it has focus (its shell keeps running), and otherwise shows and focuses it.
+    pub fn toggle_drawer(&mut self, wake: Option<&Waker>) {
+        let focus = self.layout.focus;
+        match self.drawer.filter(|(id, _)| self.pane(*id).is_some()) {
+            None => {
+                let id = self.add_with(PaneKind::Shell, Vec::new(), wake, |l| l.split_root(Split::Down, DRAWER));
+                self.drawer = Some((id, focus));
+            }
+            Some((id, back)) if focus == id && self.layout.hidden.is_none() => {
+                self.layout.hidden = Some(id);
+                self.layout.zoomed = false;
+                self.layout.focus = if back != id && self.pane(back).is_some() {
+                    back
+                } else {
+                    self.layout.first_visible()
+                };
+            }
+            Some((id, _)) => {
+                self.layout.hidden = None;
+                self.layout.zoomed = false;
+                self.layout.focus = id;
+                self.drawer = Some((id, focus));
+            }
+        }
+        if self.area.get()[2] > 0.0 {
+            self.fit(self.area.get(), self.focused().scale.get());
+        }
+    }
+
     fn add(&mut self, kind: PaneKind, argv: Vec<String>, split: Split, wake: Option<&Waker>) -> PaneId {
+        self.add_with(kind, argv, wake, |l| l.split(split))
+    }
+
+    /// Adds a pane where `place` puts it in the layout, sized as the focused one until the next
+    /// fit, and starts it when `wake` is given.
+    fn add_with(
+        &mut self,
+        kind: PaneKind,
+        argv: Vec<String>,
+        wake: Option<&Waker>,
+        place: impl FnOnce(&mut Layout) -> PaneId,
+    ) -> PaneId {
         let here = self.focused();
         let (cwd, size, scrollback) = (here.cwd().map(Path::to_path_buf), here.requested.get(), here.scrollback);
         let scale = here.scale.get();
-        let id = self.layout.split(split);
+        let id = place(&mut self.layout);
         let mut pane = Pane::new(id, kind, argv, cwd, size);
         pane.scrollback = scrollback;
         self.panes.push(pane);
@@ -167,6 +212,9 @@ impl DerefMut for Tab {
         self.focused_mut()
     }
 }
+
+/// The drawer's share of the tab's height.
+const DRAWER: f32 = 0.3;
 
 pub fn home() -> Option<PathBuf> {
     std::env::var_os("HOME").map(PathBuf::from)
@@ -302,6 +350,31 @@ mod tests {
         let mut tab = Tab::new(Vec::new(), Some(PathBuf::from("/tmp/start")), (10, 2));
         tab.place = place;
         tab
+    }
+
+    #[test]
+    fn the_drawer_opens_hides_and_comes_back_alive() {
+        let mut tab = tab(Place::default());
+        tab.split(Split::Right, None);
+        tab.toggle_drawer(None);
+        let drawer = tab.layout.focus;
+        assert_eq!((tab.panes(), drawer), (3, 2));
+        tab.toggle_drawer(None);
+        assert_eq!(tab.layout.hidden, Some(drawer));
+        assert_eq!(tab.layout.focus, 1, "focus goes back to the pane it came from");
+        assert_eq!(tab.panes(), 3, "the hidden drawer keeps its shell");
+        tab.toggle_drawer(None);
+        assert_eq!((tab.layout.hidden, tab.layout.focus), (None, drawer));
+        tab.layout.focus = 0;
+        tab.toggle_drawer(None);
+        assert_eq!(
+            (tab.layout.hidden, tab.layout.focus),
+            (None, drawer),
+            "a visible drawer takes focus"
+        );
+        tab.close_pane(drawer);
+        tab.toggle_drawer(None);
+        assert_eq!((tab.panes(), tab.layout.focus), (3, 3), "a closed drawer opens anew");
     }
 
     #[test]

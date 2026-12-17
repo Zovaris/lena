@@ -496,6 +496,10 @@ impl State {
             Action::Zoom => {
                 tab.layout.toggle_zoom();
             }
+            Action::Drawer => {
+                tab.toggle_drawer(self.wake.as_ref());
+                self.watch();
+            }
             Action::Tool(tool) => self.open_tool(tool, Split::Right),
             Action::Projects | Action::Palette => {
                 let kind = if action == Action::Projects {

@@ -31,6 +31,7 @@ pub enum Action {
     Tool(Tool),
     Projects,
     Palette,
+    Drawer,
     /// Clears the screen and the scrollback, and asks the shell to draw its prompt again.
     Clear,
     /// Sends these bytes to the program, as the line-editing shortcuts do.
@@ -184,6 +185,7 @@ pub const ACTIONS: &[Entry] = &[
     entry(A::LastTab, "Go to last tab", Chord::cmd(Char('9'))),
     entry(A::Split(Split::Right), "Split right", Chord::cmd(Char('d'))),
     entry(A::Split(Split::Down), "Split down", Chord::cmd(Char('d')).shift()),
+    entry(A::Drawer, "Toggle drawer", Chord::cmd(Char('j'))),
     entry(A::Zoom, "Zoom pane", Chord::cmd(Enter).shift()),
     entry(A::Focus(Dir::Left), "Focus pane left", Chord::cmd(Left).alt()),
     entry(A::Focus(Dir::Right), "Focus pane right", Chord::cmd(Right).alt()),
@@ -298,6 +300,7 @@ mod tests {
         assert_eq!(cmd(Key::Command('9')), Some(A::LastTab));
         assert_eq!(cmd(Key::Command('p')), Some(A::Projects));
         assert_eq!(cmd(Key::Command('P')), Some(A::Palette));
+        assert_eq!(cmd(Key::Command('j')), Some(A::Drawer));
         assert_eq!(cmd(Key::Command('k')), Some(A::Clear));
         assert_eq!(cmd(Key::Command('c')), Some(A::Copy));
     }
