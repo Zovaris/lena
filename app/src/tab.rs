@@ -282,7 +282,7 @@ fn chars(p: &PlainRow) -> Vec<char> {
 
 /// The row to draw for `p`, with the column ranges in `lit` drawn over its own fills and the
 /// columns in `underline` underlined.
-fn grid_row(p: &PlainRow, lit: &[(u16, u16, Rgb)], underline: Option<(u16, u16)>) -> GridRow {
+pub(crate) fn grid_row(p: &PlainRow, lit: &[(u16, u16, Rgb)], underline: Option<(u16, u16)>) -> GridRow {
     let mut spans: Vec<Span> = p
         .spans
         .iter()

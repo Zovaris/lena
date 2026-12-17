@@ -1,0 +1,205 @@
+//! A headless frame-time benchmark: `cargo xtask bench` (or `cargo run --release -- --bench`)
+//! streams dense emoji and CJK lines through a 200×60 grid, the terminal sending every row again
+//! each frame as it does while output scrolls, and prints p50 / p99 / max frame cost against the
+//! 120 Hz budget. Frame cost is building the rows plus Rune's update and paint (the instances it
+//! hands the GPU) on the UI thread; the terminal's parsing runs on its own thread and is left
+//! out.
+
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use rune::text::TextSystem;
+use rune::{Cx, El, Env, GridRow, Runtime, grid};
+
+use crate::tab::grid_row;
+use crate::theme::{ANSI, BG, CELL_H, CELL_W, FAMILY, FG};
+use crate::vt::{Cell, plain_row};
+
+const COLS: u16 = 200;
+const ROWS: u16 = 60;
+const WARMUP: usize = 60;
+const FRAMES: usize = 600;
+/// One frame at 120 Hz.
+const BUDGET: Duration = Duration::from_micros(8_333);
+
+/// Wide graphemes the screen is filled with: emoji (with modifiers, flags and ZWJ sequences),
+/// CJK ideographs, kana and hangul.
+const WIDE: &[&str] = &[
+    "😀",
+    "🚀",
+    "👍🏽",
+    "🇺🇸",
+    "👨‍👩‍👧",
+    "❤️",
+    "🎉",
+    "🔥",
+    "✅",
+    "🐛",
+    "📦",
+    "🦀",
+    "日",
+    "本",
+    "語",
+    "中",
+    "文",
+    "字",
+    "漢",
+    "測",
+    "試",
+    "東",
+    "京",
+    "の",
+    "テ",
+    "ス",
+    "ト",
+    "한",
+    "국",
+    "어",
+    "가",
+    "나",
+];
+
+struct Bench {
+    rows: Vec<Rc<GridRow>>,
+}
+
+fn view(s: &Bench, _: &mut Cx<Bench>) -> El {
+    grid(COLS, CELL_W, CELL_H, s.rows.clone())
+        .key("grid")
+        .size(f32::from(COLS) * CELL_W, f32::from(ROWS) * CELL_H)
+}
+
+/// Which wide graphemes the stream draws.
+#[derive(Clone, Copy)]
+enum Mix {
+    /// The few dozen in [`WIDE`], as a log or a chat repeats them: shaped once, then cached.
+    Repeated,
+    /// Any CJK ideograph or pictograph, so most graphemes are new to the caches.
+    Varied,
+}
+
+impl Mix {
+    fn name(self) -> &'static str {
+        match self {
+            Mix::Repeated => "repeated",
+            Mix::Varied => "varied",
+        }
+    }
+
+    fn grapheme(self, k: usize) -> String {
+        match self {
+            Mix::Repeated => WIDE[k % WIDE.len()].into(),
+            Mix::Varied if k.is_multiple_of(4) => {
+                char::from_u32(0x1F300 + (k % 0x250) as u32).map_or("?".into(), String::from)
+            }
+            Mix::Varied => char::from_u32(0x4E00 + (k % 0x5200) as u32).map_or("?".into(), String::from),
+        }
+    }
+}
+
+/// Row `n` of the stream: wide graphemes with a narrow letter now and then, in a few colors.
+fn cells(mix: Mix, n: usize) -> Vec<Cell> {
+    let mut out = Vec::with_capacity(usize::from(COLS));
+    let mut k = n.wrapping_mul(7);
+    while out.len() < usize::from(COLS) {
+        k = k.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        let fg = if k.is_multiple_of(5) {
+            ANSI[1 + (k >> 8) % 6]
+        } else {
+            FG
+        };
+        let cell = |text: String, wide| Cell {
+            text,
+            fg,
+            bg: BG,
+            bold: false,
+            italic: false,
+            underline: None,
+            wide,
+        };
+        if k.is_multiple_of(11) || out.len() + 1 == usize::from(COLS) {
+            out.push(cell("x".into(), false));
+        } else {
+            out.push(cell(mix.grapheme(k >> 4), true));
+            out.push(cell(String::new(), false));
+        }
+    }
+    out
+}
+
+/// The screen at `frame` with the stream scrolling `scroll` lines a frame.
+fn rows(mix: Mix, scroll: usize, frame: usize) -> Vec<Rc<GridRow>> {
+    (0..ROWS)
+        .map(|y| {
+            Rc::new(grid_row(
+                &plain_row(y, &cells(mix, frame * scroll + usize::from(y))),
+                &[],
+                None,
+            ))
+        })
+        .collect()
+}
+
+fn percentile(sorted: &[Duration], p: f64) -> Duration {
+    let i = ((sorted.len() as f64 - 1.0) * p).round() as usize;
+    sorted[i]
+}
+
+pub fn run() {
+    for mix in [Mix::Repeated, Mix::Varied] {
+        // A line a frame, a burst of output, and a whole new screen each frame.
+        for scroll in [1, 8, usize::from(ROWS)] {
+            measure(mix, scroll);
+        }
+    }
+}
+
+fn measure(mix: Mix, scroll: usize) {
+    let mut text = TextSystem::default();
+    for font in crate::FONTS {
+        text.add_font_bytes(font.to_vec());
+    }
+    text.set_families(FAMILY, FAMILY);
+    let size = (f32::from(COLS) * CELL_W, f32::from(ROWS) * CELL_H);
+    let env = Env {
+        system_dark: true,
+        scale: 2.0,
+    };
+    let mut rt = Runtime::with_text(
+        Bench {
+            rows: rows(mix, scroll, 0),
+        },
+        view,
+        size,
+        env,
+        text,
+    );
+    rt.frame(0.0);
+    let mut times = Vec::with_capacity(FRAMES);
+    for f in 1..=WARMUP + FRAMES {
+        let start = Instant::now();
+        rt.state.rows = rows(mix, scroll, f);
+        rt.invalidate();
+        rt.frame(f as f64 / 120.0);
+        std::hint::black_box(rt.instances().len());
+        if f > WARMUP {
+            times.push(start.elapsed());
+        }
+    }
+    times.sort_unstable();
+    let ms = |d: Duration| d.as_secs_f64() * 1000.0;
+    let (p50, p99, max) = (
+        percentile(&times, 0.5),
+        percentile(&times, 0.99),
+        times[times.len() - 1],
+    );
+    println!(
+        "{:<8} {scroll:>2} lines/frame, {COLS}x{ROWS}, {FRAMES} frames: p50 {:.2} ms, p99 {:.2} ms, max {:.2} ms (budget {:.2} ms): {}",
+        mix.name(),
+        ms(p50),
+        ms(p99),
+        ms(max),
+        ms(BUDGET),
+        if p99 <= BUDGET { "within budget" } else { "over budget" }
+    );
+}

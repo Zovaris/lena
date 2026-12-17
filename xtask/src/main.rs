@@ -4,6 +4,7 @@
 //! far it is from the reference terminal. `cargo xtask snapshot --apps` records the
 //! full-screen apps (vim, btop, lazygit, Zellij) into `snapshots/apps/`; they need those tools
 //! installed and their output changes from run to run, so they are recorded, not compared.
+//! `cargo xtask bench` prints frame cost for a screen of dense emoji and CJK.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
@@ -75,12 +76,28 @@ fn main() -> ExitCode {
         Some("snapshot") if args.iter().any(|a| a == "--apps") => apps(),
         Some("snapshot") => snapshot(args.iter().any(|a| a == "--update")),
         Some("compare") => compare_references(&args[1..]),
+        Some("bench") => bench(),
         _ => {
             eprintln!(
-                "usage: cargo xtask snapshot [--update | --apps]\n       cargo xtask compare [app...] [--image <png>]"
+                "usage: cargo xtask snapshot [--update | --apps]\n       cargo xtask compare [app...] [--image <png>]\n       cargo xtask bench"
             );
             ExitCode::FAILURE
         }
+    }
+}
+
+/// Measures frame cost for a screen of dense emoji and CJK in a release build; see
+/// `app/src/bench.rs`.
+fn bench() -> ExitCode {
+    let status = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
+        .current_dir(root())
+        .args(["run", "--release", "--quiet", "--", "--bench"])
+        .status()
+        .expect("run cargo");
+    if status.success() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
     }
 }
 

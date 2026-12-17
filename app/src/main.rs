@@ -2,8 +2,9 @@
 //!
 //! `cargo run` opens the window. With `--features tooling`, `cargo run --features tooling --
 //! --snap out.png --scene basics --realtime --settle` renders a scene headless; see `cargo xtask
-//! snapshot`.
+//! snapshot`. `cargo run --release -- --bench` measures frame cost; see `bench`.
 
+mod bench;
 mod chrome;
 mod find;
 mod keys;
@@ -588,6 +589,10 @@ fn scrollbar(tab: &Tab, w: f32, h: f32) -> Option<El> {
 }
 
 fn main() {
+    if std::env::args().any(|a| a == "--bench") {
+        bench::run();
+        return;
+    }
     let spec = AppSpec {
         fonts: FONTS,
         families: (FAMILY, MONO_FAMILIES),
