@@ -102,7 +102,15 @@ impl Selection {
     }
 
     /// The selected text: each row's trailing blanks dropped and rows joined with newlines.
+    #[cfg(test)]
     pub fn text(&self, lines: &[Vec<char>]) -> String {
+        self.text_with(lines, |_, _| None)
+    }
+
+    /// [`Selection::text`], with the whole grapheme cluster `cluster(x, y)` gives for a cell
+    /// (an emoji joined from several code points, a letter with combining marks) copied in
+    /// place of the one character `lines` keeps for it.
+    pub fn text_with<'a>(&self, lines: &[Vec<char>], cluster: impl Fn(u16, u16) -> Option<&'a str>) -> String {
         let ((_, y0), (_, y1)) = self.bounds(lines);
         let mut out = String::new();
         for y in y0..=y1 {
@@ -110,10 +118,14 @@ impl Selection {
             let Some((start, end)) = self.columns(lines, y, line.len() as u16) else {
                 continue;
             };
-            let row: String = line[usize::from(start)..usize::from(end)]
-                .iter()
-                .filter(|&&c| c != SPACER)
-                .collect();
+            let mut row = String::new();
+            for (x, &c) in line.iter().enumerate().take(usize::from(end)).skip(usize::from(start)) {
+                match cluster(x as u16, y) {
+                    Some(g) => row.push_str(g),
+                    None if c != SPACER => row.push(c),
+                    None => {}
+                }
+            }
             if y > y0 {
                 out.push('\n');
             }
@@ -229,6 +241,20 @@ mod tests {
         assert!(s.shift(3, 10), "half still on screen");
         assert_eq!((s.anchor, s.head), ((0, 0), (4, 1)));
         assert!(!s.shift(5, 10), "gone off the top");
+    }
+
+    #[test]
+    fn a_joined_emoji_copies_whole() {
+        let family = "👨\u{200d}👩\u{200d}👧";
+        let l = vec![vec!['a', '👨', SPACER, 'b']];
+        let all = Selection {
+            anchor: (0, 0),
+            head: (3, 0),
+            unit: Unit::Cell,
+        };
+        assert_eq!(all.text(&l), "a👨b");
+        let text = all.text_with(&l, |x, y| (x, y).eq(&(1, 0)).then_some(family));
+        assert_eq!(text, format!("a{family}b"));
     }
 
     #[test]

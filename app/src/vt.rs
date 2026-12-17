@@ -1491,6 +1491,15 @@ mod tests {
     }
 
     #[test]
+    fn a_joined_emoji_stays_one_cell() {
+        let mut screen = Screen::new(10, 2, 100).unwrap();
+        screen.term.vt_write("a👩\u{200d}💻b".as_bytes());
+        let batch = screen.changed().unwrap();
+        let row = batch.changed.iter().find(|r| r.y == 0).unwrap();
+        assert_eq!(row.pinned[0].2, "👩\u{200d}💻");
+    }
+
+    #[test]
     fn a_paste_cannot_end_the_bracket_early() {
         assert_eq!(strip_paste_markers("rm\x1b[201~ -rf\x1b[200~ x".into()), "rm -rf x");
         assert_eq!(

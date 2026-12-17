@@ -584,10 +584,7 @@ impl State {
             Action::FindPrev => find::step(tab.focused(), true),
             Action::Copy => {
                 let pane = tab.focused();
-                return match pane.selection {
-                    Some(sel) => Outcome::Copy(sel.text(&pane.lines)),
-                    None => Outcome::Unhandled,
-                };
+                return pane.selected_text().map_or(Outcome::Unhandled, Outcome::Copy);
             }
             Action::Paste => return Outcome::Paste,
             Action::Split(split) => {

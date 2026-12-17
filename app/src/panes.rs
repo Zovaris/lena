@@ -672,6 +672,16 @@ impl Pane {
         }
     }
 
+    /// The selected text, with every grapheme cluster the terminal kept in one cell (a joined
+    /// emoji, a letter with combining marks) copied whole.
+    pub fn selected_text(&self) -> Option<String> {
+        let sel = self.selection?;
+        Some(sel.text_with(&self.lines, |x, y| {
+            let row = self.plain.get(usize::from(y))?;
+            row.pinned.iter().find(|p| p.0 == x).map(|p| p.2.as_str())
+        }))
+    }
+
     /// The link under the pointer while Cmd is held, and its row.
     pub fn hovered(&self) -> Option<(u16, Link)> {
         let (x, y) = self.pointer?;
@@ -893,6 +903,21 @@ mod tests {
         assert_eq!(sel.text(&pane.lines), "two");
         pane.apply(batch(2, &["three", "four", "five"]));
         assert_eq!(pane.selection, None, "dropped once its line scrolled away");
+    }
+
+    #[test]
+    fn copying_a_joined_emoji_copies_the_whole_cluster() {
+        let family = "👩\u{200d}💻";
+        let mut pane = Pane::new(0, PaneKind::Shell, Vec::new(), None, (10, 1));
+        let mut b = batch(0, &["a   b"]);
+        b.changed[0].pinned = vec![(1, 2, family.to_string(), p().fg)];
+        pane.apply(b);
+        pane.selection = Some(Selection {
+            anchor: (0, 0),
+            head: (4, 0),
+            unit: selection::Unit::Cell,
+        });
+        assert_eq!(pane.selected_text().as_deref(), Some(format!("a{family} b").as_str()));
     }
 
     #[test]

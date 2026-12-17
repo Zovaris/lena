@@ -61,7 +61,7 @@ pub fn on_key(pane: &mut Pane, ev: &KeyEvent) -> Outcome {
             return Outcome::Exit;
         }
         (Key::Enter, _) | (_, Some('y')) => {
-            let text = pane.selection.map(|s| s.text(&pane.lines));
+            let text = pane.selected_text();
             close(pane);
             return text.filter(|t| !t.is_empty()).map_or(Outcome::Exit, Outcome::Copy);
         }
