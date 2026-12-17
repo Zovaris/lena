@@ -9,11 +9,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use rune::text::Span;
 use rune::{GridRow, TextStyle, Waker};
 
+use crate::find::{self, FindBar};
 use crate::links::{self, Link};
 use crate::probe::Place;
 use crate::selection::{HIGHLIGHT, Selection};
-use crate::theme::{CELL_H, FG, FONT_SIZE, MONO_FAMILIES, color};
-use crate::vt::{self, Handle, PlainRow};
+use crate::settings::DEFAULT_SCROLLBACK;
+use crate::theme::{CELL_H, FG, FONT_SIZE, MONO_FAMILIES, Rgb, color};
+use crate::vt::{self, Found, Handle, PlainRow, Scroll, Viewport};
 
 pub struct Tab {
     /// Command to run; the login shell when empty.
@@ -41,6 +43,16 @@ pub struct Tab {
     pub place: Place,
     /// The cell under the pointer while Cmd is held, where a link is underlined.
     pub pointer: Option<(u16, u16)>,
+    /// Rows of history the terminal keeps.
+    pub scrollback: usize,
+    /// Where the screen sits in the scrollback.
+    pub viewport: Viewport,
+    /// The find bar, while it is open.
+    pub find: Option<FindBar>,
+    /// What the search last found.
+    pub found: Option<Found>,
+    /// Wheel travel in points not yet turned into whole rows.
+    wheel: f32,
 }
 
 impl Tab {
@@ -61,13 +73,18 @@ impl Tab {
             preedit: String::new(),
             place: Place::default(),
             pointer: None,
+            scrollback: DEFAULT_SCROLLBACK,
+            viewport: Viewport::default(),
+            find: None,
+            found: None,
+            wheel: 0.0,
         }
     }
 
     /// Starts the shell at the size last requested.
     pub fn start(&mut self, wake: Waker) {
         let (cols, rows) = self.requested.get();
-        match vt::spawn(&self.argv, self.start_in.as_deref(), cols, rows, wake) {
+        match vt::spawn(&self.argv, self.start_in.as_deref(), cols, rows, self.scrollback, wake) {
             Ok(term) => self.term = Some(term),
             Err(e) => eprintln!("terminal: cannot start the shell: {e}"),
         }
@@ -83,6 +100,11 @@ impl Tab {
             if let Some(cursor) = batch.cursor {
                 self.cursor = cursor;
             }
+            if batch.viewport.offset != self.viewport.offset && !batch.viewport.at_bottom() {
+                self.selection = None;
+            }
+            self.viewport = batch.viewport;
+            self.found = batch.found;
             let rows = usize::from(batch.rows);
             self.rows.resize_with(rows, || Rc::new(empty_row()));
             self.plain.resize_with(rows, PlainRow::default);
@@ -100,7 +122,7 @@ impl Tab {
                 {
                     self.selection = None;
                 }
-                self.rows[y] = Rc::new(grid_row(&row, None, None));
+                self.rows[y] = Rc::new(grid_row(&row, &[], None));
                 self.lines[y] = line;
                 self.plain[y] = row;
             }
@@ -117,29 +139,60 @@ impl Tab {
         links::at(row, line, x).map(|link| (y, link))
     }
 
-    /// The rows to draw, with the selection highlighted and the hovered link underlined.
+    /// The rows to draw, with the selection and the search matches highlighted and the hovered
+    /// link underlined. Only rows with a highlight are built again; the rest are the cached rows.
     pub fn visible_rows(&self) -> Vec<Rc<GridRow>> {
         let hovered = self.hovered();
-        if self.selection.is_none() && hovered.is_none() {
+        let marks = self.found.as_ref().map_or(&[][..], |f| &f.marks[..]);
+        if self.selection.is_none() && hovered.is_none() && marks.is_empty() {
             return self.rows.clone();
         }
+        let mut lit: Vec<(u16, u16, Rgb)> = Vec::new();
         (0..self.rows.len())
             .map(|y| {
-                let cols = self
-                    .selection
-                    .and_then(|sel| sel.columns(&self.lines, y as u16, self.cols));
+                lit.clear();
+                lit.extend(marks.iter().filter(|m| usize::from(m.y) == y).map(find::fill));
+                if let Some(cols) = self.selection.and_then(|s| s.columns(&self.lines, y as u16, self.cols)) {
+                    lit.push((cols.0, cols.1, HIGHLIGHT));
+                }
                 let link = hovered
                     .as_ref()
                     .filter(|(ly, _)| usize::from(*ly) == y)
                     .map(|(_, l)| (l.start, l.end));
-                match (cols, link, self.plain.get(y)) {
-                    (None, None, _) => self.rows[y].clone(),
-                    (_, _, Some(plain)) => Rc::new(grid_row(plain, cols, link)),
-                    (Some(cols), _, None) => Rc::new(empty_row().fill(cols.0, cols.1, color(HIGHLIGHT))),
-                    (None, Some(_), None) => self.rows[y].clone(),
+                if lit.is_empty() && link.is_none() {
+                    return self.rows[y].clone();
                 }
+                let plain = self.plain.get(y).cloned().unwrap_or_default();
+                Rc::new(grid_row(&plain, &lit, link))
             })
             .collect()
+    }
+
+    /// Scrolls through history for a wheel or trackpad move of `dy` points (positive pulls the
+    /// content down, toward older rows); false when the screen does not scroll, so the event
+    /// goes on.
+    pub fn wheel(&mut self, dy: f32) -> bool {
+        let Some(term) = self.term.as_ref().filter(|t| t.scrollable()) else {
+            return false;
+        };
+        self.wheel += dy;
+        let rows = (self.wheel / CELL_H).trunc();
+        if rows != 0.0 {
+            self.wheel -= rows * CELL_H;
+            term.scroll(Scroll::Lines(-(rows as isize)));
+        }
+        true
+    }
+
+    /// Scrolls through history by `pages` screens; false when the screen does not scroll.
+    pub fn page(&mut self, pages: isize) -> bool {
+        match self.term.as_ref().filter(|t| t.scrollable()) {
+            Some(term) => {
+                term.scroll(Scroll::Pages(pages));
+                true
+            }
+            None => false,
+        }
     }
 
     /// Asks the terminal for a new grid size or display scale when either differs from the
@@ -227,9 +280,9 @@ fn chars(p: &PlainRow) -> Vec<char> {
     line
 }
 
-/// The row to draw for `p`, with the columns in `selected` highlighted and those in `underline`
-/// underlined.
-fn grid_row(p: &PlainRow, selected: Option<(u16, u16)>, underline: Option<(u16, u16)>) -> GridRow {
+/// The row to draw for `p`, with the column ranges in `lit` drawn over its own fills and the
+/// columns in `underline` underlined.
+fn grid_row(p: &PlainRow, lit: &[(u16, u16, Rgb)], underline: Option<(u16, u16)>) -> GridRow {
     let mut spans: Vec<Span> = p
         .spans
         .iter()
@@ -256,8 +309,8 @@ fn grid_row(p: &PlainRow, selected: Option<(u16, u16)>, underline: Option<(u16, 
     for &(a, b, c) in &p.fills {
         row = row.fill(a, b, color(c));
     }
-    if let Some((a, b)) = selected {
-        row = row.fill(a, b, color(HIGHLIGHT));
+    for &(a, b, c) in lit {
+        row = row.fill(a, b, color(c));
     }
     for (x, text, c) in &p.pinned {
         row = row.cell(*x, 2, text.clone(), style(), color(*c));

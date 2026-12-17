@@ -10,10 +10,12 @@ use std::time::{Duration, Instant};
 
 use ghostty_vt::key::{self, Encoder};
 use ghostty_vt::mouse;
-use ghostty_vt::render::{CellIterator, RowIterator};
-use ghostty_vt::screen::CellWide;
+use ghostty_vt::render::{CellIterator, Dirty, RowIterator};
+use ghostty_vt::screen::{CellWide, Screen as Buffer};
+use ghostty_vt::search::{Search, Status};
+use ghostty_vt::selection::Selection;
 use ghostty_vt::style::{Palette, RgbColor, StyleColor, Underline};
-use ghostty_vt::terminal::{Mode, Point, PointCoordinate};
+use ghostty_vt::terminal::{Mode, Point, PointCoordinate, PointSpace, ScrollViewport};
 use ghostty_vt::{RenderState, Terminal, TerminalOptions};
 use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
 use rune::Waker;
@@ -25,6 +27,10 @@ pub const DEFAULT_SCALE: f32 = 2.0;
 
 /// The longest the thread parses queued output before it publishes a batch.
 const PARSE_BUDGET: Duration = Duration::from_millis(4);
+
+/// The longest the thread searches between batches, so a search over a full scrollback never
+/// holds up output.
+const SEARCH_BUDGET: Duration = Duration::from_millis(2);
 
 /// One screen row as the UI draws it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -60,6 +66,71 @@ pub struct Batch {
     pub changed: Vec<PlainRow>,
     /// Cursor column and row, when it is visible.
     pub cursor: Option<(u16, u16)>,
+    /// Where the screen sits in the scrollback.
+    pub viewport: Viewport,
+    /// The search results, while a search is open.
+    pub found: Option<Found>,
+}
+
+/// The visible rows' place in the scrollback, in rows: `offset` from the top of `total`, `len`
+/// on screen. At the bottom when `offset + len == total`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Viewport {
+    pub offset: u64,
+    pub total: u64,
+    pub len: u64,
+}
+
+impl Viewport {
+    /// Whether the screen shows the newest rows.
+    pub fn at_bottom(&self) -> bool {
+        self.offset + self.len >= self.total
+    }
+}
+
+/// What a search found.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Found {
+    /// Matches in the whole scrollback so far.
+    pub total: usize,
+    /// The selected match, counted from the oldest as 1, when one is selected.
+    pub current: Option<usize>,
+    /// Whether the search is still going through the scrollback.
+    pub searching: bool,
+    /// The matches on screen.
+    pub marks: Vec<Mark>,
+}
+
+/// The part of a match on one screen row: columns `from..to`, and whether it is the selected
+/// match.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Mark {
+    pub y: u16,
+    pub from: u16,
+    pub to: u16,
+    pub current: bool,
+}
+
+/// A request to move the screen through the scrollback.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scroll {
+    /// Rows up (negative) or down.
+    Lines(isize),
+    /// Screens up (negative) or down, keeping one row of the last screen.
+    Pages(isize),
+}
+
+/// A request to the search.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Find {
+    /// Search for this text; empty clears the matches.
+    Query(String),
+    /// Select the next older match.
+    Next,
+    /// Select the next newer match.
+    Prev,
+    /// End the search.
+    Close,
 }
 
 /// A key press, as plain data the terminal thread encodes with the terminal's current modes.
@@ -87,6 +158,8 @@ enum ToVt {
     Text(String),
     Paste(String),
     Mouse(MouseInput),
+    Scroll(Scroll),
+    Find(Find),
 }
 
 /// The UI side of a running terminal.
@@ -102,6 +175,8 @@ pub struct Handle {
     last_output: Arc<Mutex<Option<Instant>>>,
     /// Whether the app on the screen asked for mouse reports.
     mouse_tracking: Arc<AtomicBool>,
+    /// Whether the screen scrolls through history: the primary screen without mouse reports.
+    scrollable: Arc<AtomicBool>,
     /// The shell's process id.
     pub pid: Option<u32>,
 }
@@ -149,6 +224,22 @@ impl Handle {
         self.mouse_tracking.load(Ordering::Acquire)
     }
 
+    /// Moves the screen through the scrollback.
+    pub fn scroll(&self, scroll: Scroll) {
+        let _ = self.control.send(ToVt::Scroll(scroll));
+    }
+
+    /// Searches the scrollback.
+    pub fn find(&self, find: Find) {
+        let _ = self.control.send(ToVt::Find(find));
+    }
+
+    /// Whether the wheel and Shift+PageUp/PageDown scroll through history: false on the
+    /// alternate screen and while the app asked for mouse reports.
+    pub fn scrollable(&self) -> bool {
+        self.scrollable.load(Ordering::Acquire)
+    }
+
     /// Whether the PTY has produced output and then been quiet for `quiet`, counting a key as
     /// output since its echo is on the way.
     pub fn is_quiet(&self, quiet: Duration) -> bool {
@@ -164,6 +255,7 @@ pub fn spawn(
     cwd: Option<&std::path::Path>,
     cols: u16,
     rows: u16,
+    scrollback: usize,
     wake: Waker,
 ) -> std::io::Result<Handle> {
     let pty = native_pty_system()
@@ -194,6 +286,7 @@ pub fn spawn(
     let exited = Arc::new(AtomicBool::new(false));
     let last_output = Arc::new(Mutex::new(None));
     let mouse_tracking = Arc::new(AtomicBool::new(false));
+    let scrollable = Arc::new(AtomicBool::new(true));
     let handle = Handle {
         batches,
         control,
@@ -201,6 +294,7 @@ pub fn spawn(
         exited: exited.clone(),
         last_output: last_output.clone(),
         mouse_tracking: mouse_tracking.clone(),
+        scrollable: scrollable.clone(),
         pid: child.process_id(),
     };
 
@@ -222,8 +316,9 @@ pub fn spawn(
             wake: wake.clone(),
             last_output,
             mouse_tracking,
+            scrollable,
         };
-        if let Err(e) = run(master, cols, rows, &bytes_rx, &control_rx, &shared) {
+        if let Err(e) = run(master, (cols, rows, scrollback), &bytes_rx, &control_rx, &shared) {
             eprintln!("terminal: {e}");
         }
         let _ = child.kill();
@@ -254,18 +349,18 @@ struct Shared {
     wake: Waker,
     last_output: Arc<Mutex<Option<Instant>>>,
     mouse_tracking: Arc<AtomicBool>,
+    scrollable: Arc<AtomicBool>,
 }
 
 fn run(
     master: Box<dyn MasterPty + Send>,
-    cols: u16,
-    rows: u16,
+    (cols, rows, scrollback): (u16, u16, usize),
     bytes: &Receiver<Vec<u8>>,
     control: &Receiver<ToVt>,
     shared: &Shared,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut writer = master.take_writer()?;
-    let mut screen = Screen::new(cols, rows)?;
+    let mut screen = Screen::new(cols, rows, scrollback)?;
     let mut encoder = Encoder::new()?;
     let mut mice = mouse::Encoder::new()?;
     let mut scale = DEFAULT_SCALE;
@@ -285,6 +380,9 @@ fn run(
                 *shared.last_output.lock().unwrap() = Some(Instant::now());
                 let tracking = screen.term.is_mouse_tracking().unwrap_or(false);
                 shared.mouse_tracking.store(tracking, Ordering::Release);
+                let primary = screen.term.active_screen().is_ok_and(|s| s == Buffer::Primary);
+                shared.scrollable.store(primary && !tracking, Ordering::Release);
+                screen.feed();
                 dirty = true;
             }
             Err(RecvTimeoutError::Disconnected) => eof = true,
@@ -310,15 +408,31 @@ fn run(
                     dirty = true;
                 }
                 ToVt::Key(input) => {
+                    dirty |= screen.jump_to_bottom();
                     let out = encode(&mut encoder, &screen.term, &input)?;
                     writer.write_all(&out)?;
                 }
-                ToVt::Text(text) => writer.write_all(text.as_bytes())?,
-                ToVt::Paste(text) => writer.write_all(&paste(&screen.term, text)?)?,
+                ToVt::Text(text) => {
+                    dirty |= screen.jump_to_bottom();
+                    writer.write_all(text.as_bytes())?;
+                }
+                ToVt::Paste(text) => {
+                    dirty |= screen.jump_to_bottom();
+                    writer.write_all(&paste(&screen.term, text)?)?;
+                }
+                ToVt::Scroll(scroll) => {
+                    screen.scroll(scroll)?;
+                    dirty = true;
+                }
+                ToVt::Find(find) => {
+                    screen.find(find)?;
+                    dirty = true;
+                }
                 ToVt::Mouse(input) => writer.write_all(&report(&mut mice, &screen.term, &input, scale)?)?,
             }
         }
         writer.flush()?;
+        dirty |= screen.search_step()?;
         if (dirty || eof) && shared.ready.swap(false, Ordering::AcqRel) {
             let batch = screen.changed()?;
             if shared.batches.send(batch).is_err() {
@@ -409,15 +523,23 @@ struct Screen {
     cells: CellIterator,
     /// Cursor row drawn in the last batch, redrawn when the cursor leaves it.
     cursor_row: Option<u16>,
+    /// The viewport sent in the last batch; every row is sent again when it moves.
+    viewport: Viewport,
+    /// The open search, if any.
+    search: Option<Search>,
 }
 
 impl Screen {
-    fn new(cols: u16, rows: u16) -> ghostty_vt::error::Result<Self> {
+    /// A terminal of `cols` × `rows` that keeps about `scrollback` rows of history.
+    fn new(cols: u16, rows: u16, scrollback: usize) -> ghostty_vt::error::Result<Self> {
         let mut term = Terminal::new(TerminalOptions {
             cols,
             rows,
-            ..Default::default()
+            max_scrollback: if scrollback == 0 { 0 } else { usize::MAX },
         })?;
+        if scrollback > 0 {
+            term.set_scrollback_max_lines(Some(scrollback))?;
+        }
         term.set_default_fg_color(Some(rgb(FG)))?;
         term.set_default_bg_color(Some(rgb(BG)))?;
         term.set_default_cursor_color(Some(rgb(CURSOR)))?;
@@ -432,27 +554,165 @@ impl Screen {
             rows: RowIterator::new()?,
             cells: CellIterator::new()?,
             cursor_row: None,
+            viewport: Viewport::default(),
+            search: None,
         })
+    }
+
+    /// Moves the screen to the newest rows; true when it was scrolled back.
+    fn jump_to_bottom(&mut self) -> bool {
+        if self.term.is_viewport_active().unwrap_or(true) {
+            return false;
+        }
+        self.term.scroll_viewport(ScrollViewport::Bottom);
+        true
+    }
+
+    fn scroll(&mut self, scroll: Scroll) -> ghostty_vt::error::Result<()> {
+        let page = self.term.rows()?.saturating_sub(1).max(1) as isize;
+        self.term.scroll_viewport(match scroll {
+            Scroll::Lines(n) => ScrollViewport::Delta(n),
+            Scroll::Pages(n) => ScrollViewport::Delta(n * page),
+        });
+        Ok(())
+    }
+
+    fn find(&mut self, find: Find) -> ghostty_vt::error::Result<()> {
+        match find {
+            Find::Query(text) => {
+                let search = match &mut self.search {
+                    Some(search) => search,
+                    None => self.search.insert(Search::new(&self.term)?),
+                };
+                search.set_needle(&self.term, (!text.is_empty()).then_some(text.as_str()))?;
+                search.feed(&self.term)?;
+            }
+            Find::Next | Find::Prev => {
+                if let Some(search) = &mut self.search {
+                    search.run(&self.term)?;
+                    if find == Find::Next {
+                        search.select_next(&self.term)?;
+                    } else {
+                        search.select_prev(&self.term)?;
+                    }
+                }
+            }
+            Find::Close => self.search = None,
+        }
+        Ok(())
+    }
+
+    /// Lets the open search see output written since it last looked.
+    fn feed(&mut self) {
+        if let Some(search) = &mut self.search {
+            search.feed(&self.term).ok();
+        }
+    }
+
+    /// Searches for up to [`SEARCH_BUDGET`]; true when the search is still going, so the
+    /// results the next batch carries have changed.
+    fn search_step(&mut self) -> ghostty_vt::error::Result<bool> {
+        let Some(search) = &mut self.search else {
+            return Ok(false);
+        };
+        let start = Instant::now();
+        let mut status = search.status()?;
+        let busy = status != Status::Complete;
+        while status != Status::Complete && start.elapsed() < SEARCH_BUDGET {
+            status = match status {
+                Status::FeedRequired => {
+                    search.feed(&self.term)?;
+                    search.tick()?
+                }
+                _ => search.tick()?,
+            };
+        }
+        Ok(busy)
+    }
+
+    /// The search results on screen, in screen rows.
+    fn found(&self, cols: u16) -> ghostty_vt::error::Result<Option<Found>> {
+        let Some(search) = &self.search else { return Ok(None) };
+        if search.needle()?.is_none() {
+            return Ok(Some(Found::default()));
+        }
+        let total = search.total_matches()?;
+        let selected = search.selected_match(&self.term)?;
+        let mut marks = Vec::new();
+        for m in search.viewport_matches(&self.term)? {
+            let current = match &selected {
+                Some(s) => m.equals(&self.term, s)?,
+                None => false,
+            };
+            self.mark(&m, cols, current, &mut marks)?;
+        }
+        Ok(Some(Found {
+            total,
+            current: search.selected_index()?.map(|i| total.saturating_sub(i)),
+            searching: search.status()? != Status::Complete,
+            marks,
+        }))
+    }
+
+    /// Adds the screen rows `m` covers to `marks`, clipped to the screen.
+    fn mark(
+        &self,
+        m: &Selection<'_>,
+        cols: u16,
+        current: bool,
+        marks: &mut Vec<Mark>,
+    ) -> ghostty_vt::error::Result<()> {
+        let rows = u32::from(self.term.rows()?);
+        let at = |r| self.term.point_from_grid_ref(r, PointSpace::Screen);
+        let (Some(a), Some(b), Some(top)) = (at(&m.start())?, at(&m.end())?, self.top()?) else {
+            return Ok(());
+        };
+        for y in a.y.max(top)..=b.y.min(top + rows - 1) {
+            let from = if y == a.y { a.x } else { 0 };
+            let to = if y == b.y { b.x + 1 } else { cols };
+            marks.push(Mark {
+                y: (y - top) as u16,
+                from,
+                to: to.min(cols),
+                current,
+            });
+        }
+        Ok(())
+    }
+
+    /// The screen row of the top of the viewport.
+    fn top(&self) -> ghostty_vt::error::Result<Option<u32>> {
+        let origin = Point::Viewport(PointCoordinate { x: 0, y: 0 });
+        let r = self.term.grid_ref(origin)?;
+        Ok(self.term.point_from_grid_ref(&r, PointSpace::Screen)?.map(|p| p.y))
     }
 
     /// Rows that changed since the last call, the cursor drawn as an inverted cell.
     fn changed(&mut self) -> ghostty_vt::error::Result<Batch> {
         let cols = self.term.cols()?;
         let rows = self.term.rows()?;
-        let cursor = if self.term.is_cursor_visible()? {
-            Some((self.term.cursor_x()?, self.term.cursor_y()?))
-        } else {
-            None
+        let bar = self.term.scrollbar()?;
+        let viewport = Viewport {
+            offset: bar.offset,
+            total: bar.total,
+            len: bar.len,
+        };
+        let moved = std::mem::replace(&mut self.viewport, viewport) != viewport;
+        let found = self.found(cols)?;
+        let snap = self.render.update(&self.term)?;
+        let full = moved || snap.dirty()? == Dirty::Full;
+        let cursor = match snap.cursor_viewport()? {
+            Some(c) if snap.cursor_visible()? => Some((c.x, c.y)),
+            _ => None,
         };
         let previous = std::mem::replace(&mut self.cursor_row, cursor.map(|c| c.1));
-        let snap = self.render.update(&self.term)?;
         let mut it = self.rows.update(&snap)?;
         let mut changed = Vec::new();
         let mut cells: Vec<Cell> = Vec::with_capacity(usize::from(cols));
         let mut y = 0u16;
         while let Some(row) = it.next() {
             let has_cursor = cursor.is_some_and(|c| c.1 == y);
-            if row.dirty().unwrap_or(true) || has_cursor || previous == Some(y) {
+            if full || row.dirty().unwrap_or(true) || has_cursor || previous == Some(y) {
                 cells.clear();
                 let linked = row.raw_row().and_then(|r| r.has_hyperlink()).unwrap_or(false);
                 let mut links: Vec<(u16, u16, String)> = Vec::new();
@@ -490,6 +750,8 @@ impl Screen {
             rows,
             changed,
             cursor,
+            viewport,
+            found,
         })
     }
 }
@@ -684,7 +946,7 @@ mod tests {
 
     #[test]
     fn the_terminal_answers_and_draws_on_its_own_thread() {
-        let mut screen = Screen::new(10, 2).unwrap();
+        let mut screen = Screen::new(10, 2, 100).unwrap();
         screen.term.vt_write(b"\x1b[31mhi\x1b[0m");
         let batch = screen.changed().unwrap();
         assert_eq!((batch.cols, batch.rows), (10, 2));
@@ -694,9 +956,71 @@ mod tests {
         assert_eq!(first.fills, vec![(2, 3, CURSOR)], "the cursor sits after the text");
     }
 
+    /// Writes `n` numbered lines.
+    fn lines(screen: &mut Screen, n: usize) {
+        for i in 0..n {
+            screen.term.vt_write(format!("line {i}\r\n").as_bytes());
+        }
+    }
+
+    #[test]
+    fn the_screen_scrolls_back_through_history_and_returns_on_input() {
+        let mut screen = Screen::new(10, 3, 1000).unwrap();
+        lines(&mut screen, 50);
+        let batch = screen.changed().unwrap();
+        assert!(batch.viewport.at_bottom());
+        assert_eq!((batch.viewport.offset, batch.viewport.total), (48, 51));
+        screen.scroll(Scroll::Pages(-1)).unwrap();
+        let batch = screen.changed().unwrap();
+        assert_eq!(batch.viewport.offset, 46, "a page keeps one row of the last screen");
+        assert_eq!(batch.changed.len(), 3, "every row is sent again when the screen moves");
+        assert_eq!(batch.changed[0].text.trim_end(), "line 46");
+        assert_eq!(batch.cursor, None, "the cursor is below the screen");
+        screen.scroll(Scroll::Lines(-100)).unwrap();
+        assert_eq!(screen.changed().unwrap().changed[0].text.trim_end(), "line 0");
+        assert!(screen.jump_to_bottom());
+        assert!(!screen.jump_to_bottom());
+        assert!(screen.changed().unwrap().viewport.at_bottom());
+    }
+
+    #[test]
+    fn history_is_capped_near_the_scrollback_setting() {
+        let mut screen = Screen::new(10, 3, 100).unwrap();
+        lines(&mut screen, 50_000);
+        let kept = screen.term.scrollback_rows().unwrap();
+        assert!((100..50_000).contains(&kept), "kept {kept} rows");
+        let mut none = Screen::new(10, 3, 0).unwrap();
+        lines(&mut none, 100);
+        assert_eq!(none.term.scrollback_rows().unwrap(), 0);
+    }
+
+    #[test]
+    fn a_search_finds_matches_in_history_and_steps_through_them() {
+        let mut screen = Screen::new(20, 3, 1000).unwrap();
+        lines(&mut screen, 30);
+        screen.find(Find::Query("line 1".into())).unwrap();
+        while screen.search_step().unwrap() {}
+        let found = screen.changed().unwrap().found.unwrap();
+        assert_eq!(found.total, 11, "line 1 and line 10 to 19");
+        assert_eq!(found.current, None);
+        screen.find(Find::Next).unwrap();
+        let batch = screen.changed().unwrap();
+        let found = batch.found.unwrap();
+        assert_eq!(found.current, Some(11), "the newest match comes first");
+        let current: Vec<_> = found.marks.iter().filter(|m| m.current).collect();
+        assert_eq!(current.len(), 1);
+        let row = &batch.changed[usize::from(current[0].y)];
+        assert_eq!(row.text.trim_end(), "line 19");
+        assert_eq!((current[0].from, current[0].to), (0, 6));
+        screen.find(Find::Prev).unwrap();
+        assert_eq!(screen.changed().unwrap().found.unwrap().current, Some(1), "it wraps");
+        screen.find(Find::Close).unwrap();
+        assert_eq!(screen.changed().unwrap().found, None);
+    }
+
     #[test]
     fn italic_underline_and_dim_reach_the_row() {
-        let mut screen = Screen::new(10, 2).unwrap();
+        let mut screen = Screen::new(10, 2, 100).unwrap();
         screen
             .term
             .vt_write(b"\x1b[3ma\x1b[23;4mb\x1b[58;5;1mc\x1b[0;2md\x1b[0m\r\n");
@@ -729,7 +1053,7 @@ mod tests {
 
     #[test]
     fn osc8_hyperlinks_reach_the_row() {
-        let mut screen = Screen::new(20, 2).unwrap();
+        let mut screen = Screen::new(20, 2, 100).unwrap();
         screen
             .term
             .vt_write(b"a \x1b]8;;https://example.com\x1b\\link\x1b]8;;\x1b\\ b");
@@ -739,7 +1063,7 @@ mod tests {
 
     #[test]
     fn arrows_follow_the_cursor_key_mode() {
-        let mut screen = Screen::new(10, 2).unwrap();
+        let mut screen = Screen::new(10, 2, 100).unwrap();
         let mut encoder = Encoder::new().unwrap();
         let up = KeyInput {
             key: key::Key::ArrowUp,
@@ -763,7 +1087,7 @@ mod tests {
 
     #[test]
     fn option_as_meta_prefixes_escape() {
-        let screen = Screen::new(10, 2).unwrap();
+        let screen = Screen::new(10, 2, 100).unwrap();
         let mut encoder = Encoder::new().unwrap();
         let meta_b = press(key::Key::B, Some("b"), 'b', key::Mods::ALT);
         assert_eq!(encode(&mut encoder, &screen.term, &meta_b).unwrap(), b"\x1bb");
@@ -771,7 +1095,7 @@ mod tests {
 
     #[test]
     fn layout_characters_pass_through_as_utf8() {
-        let screen = Screen::new(10, 2).unwrap();
+        let screen = Screen::new(10, 2, 100).unwrap();
         let mut encoder = Encoder::new().unwrap();
         let enye = press(key::Key::Unidentified, Some("ñ"), 'ñ', key::Mods::empty());
         assert_eq!(encode(&mut encoder, &screen.term, &enye).unwrap(), "ñ".as_bytes());
@@ -779,7 +1103,7 @@ mod tests {
 
     #[test]
     fn the_kitty_protocol_follows_the_flags_the_app_pushes() {
-        let mut screen = Screen::new(10, 2).unwrap();
+        let mut screen = Screen::new(10, 2, 100).unwrap();
         let mut encoder = Encoder::new().unwrap();
         let esc = press(key::Key::Escape, None, '\0', key::Mods::empty());
         let ctrl_a = press(key::Key::A, Some("a"), 'a', key::Mods::CTRL);
@@ -795,7 +1119,7 @@ mod tests {
 
     #[test]
     fn the_terminal_answers_a_kitty_flags_query() {
-        let mut screen = Screen::new(10, 2).unwrap();
+        let mut screen = Screen::new(10, 2, 100).unwrap();
         screen.term.vt_write(b"\x1b[>5u\x1b[?u");
         let replies: Vec<u8> = screen
             .term
@@ -811,7 +1135,7 @@ mod tests {
 
     #[test]
     fn a_paste_is_bracketed_only_when_the_app_asks() {
-        let mut screen = Screen::new(10, 2).unwrap();
+        let mut screen = Screen::new(10, 2, 100).unwrap();
         assert_eq!(paste(&screen.term, "a\nb".into()).unwrap(), b"a\rb");
         screen.term.vt_write(b"\x1b[?2004h");
         assert_eq!(
@@ -822,7 +1146,7 @@ mod tests {
 
     #[test]
     fn mouse_reports_follow_the_mode_the_app_asks_for() {
-        let mut screen = Screen::new(10, 4).unwrap();
+        let mut screen = Screen::new(10, 4, 100).unwrap();
         let mut encoder = mouse::Encoder::new().unwrap();
         let press = MouseInput {
             action: mouse::Action::Press,

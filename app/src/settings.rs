@@ -4,10 +4,18 @@
 //! - `ssh-tint = #3a3034` tints the window while the active tab is on SSH; `off` keeps the
 //!   normal background.
 //! - `ligatures = off` draws `->`, `!=` and the like as separate characters; on by default.
+//! - `scrollback = 10000` is how many rows of history each tab keeps; `0` keeps none. A change
+//!   applies to tabs opened after the next start.
 
 use std::path::PathBuf;
 
 use crate::theme::{Rgb, SSH_TINT};
+
+/// Rows of history a tab keeps unless the config says otherwise.
+pub const DEFAULT_SCROLLBACK: usize = 10_000;
+
+/// The most rows of history a tab may keep, so a typo cannot exhaust memory.
+const MAX_SCROLLBACK: usize = 1_000_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
@@ -15,6 +23,8 @@ pub struct Settings {
     pub ssh_tint: Option<Rgb>,
     /// Whether the grid draws ligatures.
     pub ligatures: bool,
+    /// Rows of history each tab keeps.
+    pub scrollback: usize,
 }
 
 impl Default for Settings {
@@ -22,6 +32,7 @@ impl Default for Settings {
         Settings {
             ssh_tint: Some(SSH_TINT),
             ligatures: true,
+            scrollback: DEFAULT_SCROLLBACK,
         }
     }
 }
@@ -61,6 +72,10 @@ impl Settings {
                 ("ligatures", value) => match flag(value) {
                     Some(on) => settings.ligatures = on,
                     None => warn(n + 1, "ligatures takes `on` or `off`"),
+                },
+                ("scrollback", value) => match value.replace('_', "").parse::<usize>() {
+                    Ok(rows) if rows <= MAX_SCROLLBACK => settings.scrollback = rows,
+                    _ => warn(n + 1, "scrollback takes a number of rows from 0 to 1000000"),
                 },
                 (key, _) => warn(n + 1, &format!("unknown setting `{key}`")),
             }
@@ -117,6 +132,15 @@ mod tests {
         let (settings, warned) = parse("ligatures = maybe");
         assert!(settings.ligatures);
         assert_eq!(warned, vec![1]);
+    }
+
+    #[test]
+    fn the_scrollback_takes_a_row_count() {
+        assert_eq!(parse("").0.scrollback, DEFAULT_SCROLLBACK);
+        assert_eq!(parse("scrollback = 50_000").0.scrollback, 50_000);
+        assert_eq!(parse("scrollback = 0").0.scrollback, 0);
+        let (settings, warned) = parse("scrollback = lots\nscrollback = 2000000");
+        assert_eq!((settings.scrollback, warned), (DEFAULT_SCROLLBACK, vec![1, 2]));
     }
 
     #[test]

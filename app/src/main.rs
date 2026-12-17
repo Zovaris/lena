@@ -5,6 +5,7 @@
 //! snapshot`.
 
 mod chrome;
+mod find;
 mod keys;
 mod links;
 mod probe;
@@ -21,7 +22,7 @@ use ghostty_vt::key::Mods as VMods;
 use ghostty_vt::mouse::Action;
 use rune::{
     Align, App, AppSpec, Cursor, Cx, Drag, El, Ime, ImePurpose, Key, KeyEvent, OptionAsAlt, Phase, Side, Tx, Waker,
-    col, grid,
+    WheelEvent, col, grid,
 };
 
 use probe::{Battery, Git, Place, Probe, System};
@@ -73,9 +74,14 @@ const SCENES: &[Scene] = &[
     }),
     ("chrome", chrome_scene),
     ("ssh", ssh_scene),
+    ("scrollback", |s| scene(s, SCROLLBACK)),
     ("flood", |s| scene(s, "seq -f '%.0f' 1 1000000; exec cat")),
     ("flood-cat", |s| scene(s, FLOOD_CAT)),
 ];
+
+/// Three hundred numbered lines to scroll back and search through, then `cat`.
+const SCROLLBACK: &str = r#"i=1; while [ $i -le 300 ]; do printf 'row %03d \033[2mof the scrollback\033[0m\r\n' $i; i=$((i + 1)); done
+exec cat"#;
 
 /// About 56 MB of long colored lines: a file printed twenty times with `cat`.
 const FLOOD_CAT: &str = r#"f=$(mktemp)
@@ -224,6 +230,7 @@ impl State {
     fn open_tab(&mut self) {
         let here = self.tabs.get(self.active).and_then(|t| t.place.cwd.clone());
         let mut tab = Tab::new(Vec::new(), here, self.tabs[self.active].requested.get());
+        tab.scrollback = self.settings.scrollback;
         if let Some(wake) = &self.wake {
             tab.start(wake.clone());
         }
@@ -286,6 +293,9 @@ fn init() -> State {
 fn setup(s: &mut State, wake: Waker) {
     if s.probing {
         s.settings = Settings::load();
+        for tab in &mut s.tabs {
+            tab.scrollback = s.settings.scrollback;
+        }
     }
     tab::LIGATURES.store(s.settings.ligatures, std::sync::atomic::Ordering::Relaxed);
     for tab in &mut s.tabs {
@@ -332,7 +342,15 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         && !ev.mods.ctrl
     {
         let tab = &mut s.tabs[s.active];
-        match c {
+        match c.to_ascii_lowercase() {
+            'f' => {
+                find::open(tab);
+                return true;
+            }
+            'g' => {
+                find::step(tab, ev.mods.shift);
+                return true;
+            }
             'c' => {
                 let Some(sel) = tab.selection else { return false };
                 tx.copy(sel.text(&tab.lines));
@@ -341,7 +359,9 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             'v' => {
                 tx.read_clipboard(|s: &mut State, content, _| {
                     let tab = &mut s.tabs[s.active];
-                    if let Some(term) = &tab.term
+                    if tab.find.is_some() {
+                        find::type_text(tab, content.text());
+                    } else if let Some(term) = &tab.term
                         && !content.text().is_empty()
                     {
                         tab.selection = None;
@@ -361,7 +381,22 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             None => false,
         };
     }
-    match (&s.tabs[s.active].term, keys::input(ev, tx.key_base())) {
+    let tab = &mut s.tabs[s.active];
+    if ev.mods.shift && !ev.mods.ctrl && !ev.mods.alt {
+        let pages = match ev.key {
+            Key::PageUp => -1,
+            Key::PageDown => 1,
+            _ => 0,
+        };
+        if pages != 0 && tab.page(pages) {
+            return true;
+        }
+    }
+    if tab.find.is_some() {
+        find::on_key(tab, ev);
+        return true;
+    }
+    match (&tab.term, keys::input(ev, tx.key_base())) {
         (Some(term), Some(input)) => {
             term.key(input);
             true
@@ -393,7 +428,9 @@ fn on_ime(s: &mut State, ev: &Ime, _: &mut Tx) -> bool {
         Ime::Preedit(text, ..) => tab.preedit.clone_from(text),
         Ime::Commit(text) => {
             tab.preedit.clear();
-            if let Some(term) = &tab.term {
+            if tab.find.is_some() {
+                find::type_text(tab, text);
+            } else if let Some(term) = &tab.term {
                 term.text(text.clone());
             }
         }
@@ -508,7 +545,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             if !inside {
                 s.tabs[s.active].pointer = None;
             }
-        });
+        })
+        .on_wheel(|s: &mut State, ev: WheelEvent, _: &mut Tx| s.tabs[s.active].wheel(ev.dy));
     let body = rune::el()
         .key("body")
         .w_full()
@@ -525,6 +563,28 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(body)
         .child(chrome::statusbar::view(s))
         .child(caret(tab, s.surface()))
+        .children(find::view(tab, GRID_ORIGIN, w))
+        .children(scrollbar(tab, w, h))
+}
+
+/// A thin thumb along the grid's right edge showing where the screen is in the scrollback,
+/// while it is scrolled back.
+fn scrollbar(tab: &Tab, w: f32, h: f32) -> Option<El> {
+    let v = tab.viewport;
+    if v.at_bottom() || v.total == 0 {
+        return None;
+    }
+    let len = (h * v.len as f32 / v.total as f32).max(12.0);
+    let y = (h - len) * v.offset as f32 / (v.total - v.len).max(1) as f32;
+    let x = GRID_ORIGIN.0 + w + chrome::PAD - 4.0;
+    Some(
+        rune::el()
+            .key("scrollbar")
+            .anchored_rect([x, GRID_ORIGIN.1 + y, 0.0, 0.0], Side::Right, Align::Start, 0.0)
+            .size(3.0, len)
+            .radius(1.5)
+            .fill(color(FG).alpha(0.35)),
+    )
 }
 
 fn main() {
