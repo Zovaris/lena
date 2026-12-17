@@ -26,7 +26,7 @@ use probe::{Battery, Git, Place, Probe, System};
 use selection::{Point, Selection, Unit};
 use settings::Settings;
 use tab::{Tab, style};
-use theme::{BG, CELL_H, CELL_W, FAMILY, FG, Rgb, color};
+use theme::{BG, CELL_H, CELL_W, FAMILY, FG, MONO_FAMILIES, Rgb, color};
 use vt::{Handle, MouseInput};
 
 /// Window size in points.
@@ -38,6 +38,9 @@ const QUIET: Duration = Duration::from_millis(400);
 static FONTS: &[&[u8]] = &[
     include_bytes!("../fonts/JetBrainsMono-Regular.ttf"),
     include_bytes!("../fonts/JetBrainsMono-Bold.ttf"),
+    include_bytes!("../fonts/JetBrainsMono-Italic.ttf"),
+    include_bytes!("../fonts/JetBrainsMono-BoldItalic.ttf"),
+    include_bytes!("../fonts/SymbolsNerdFontMono-Regular.ttf"),
 ];
 
 /// A scene's name and how it sets up the state.
@@ -162,7 +165,7 @@ const ZELLIJ: &str = "cd /tmp && PS1='$ ' exec zellij options --default-shell /b
 /// Colors, attributes, wide glyphs and box drawing, then `cat` to echo scripted input.
 const BASICS: &str = r#"printf '\033[1mbold\033[0m \033[31mred\033[0m \033[32mgreen\033[0m \033[38;5;214m256-color\033[0m \033[38;2;97;175;239mtruecolor\033[0m \033[7minverse\033[0m\r\n'
 for i in $(seq 0 15); do printf "\033[48;5;${i}m  "; done; printf '\033[0m\r\n'
-printf '┌──────┐ ▁▂▃▄▅▆▇█ λ → 漢字 ✓\r\n└──────┘\r\n'
+printf '┌──────┐ ▁▂▃▄▅▆▇█ λ → 漢字 ✓ \356\202\240 \357\220\230 \363\260\212\242 \356\202\260\r\n└──────┘\r\n'
 exec cat"#;
 
 fn sh(script: &str) -> Vec<String> {
@@ -470,7 +473,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
 fn main() {
     let spec = AppSpec {
         fonts: FONTS,
-        families: (FAMILY, FAMILY),
+        families: (FAMILY, MONO_FAMILIES),
         scenes: SCENES,
         setup: Some(setup),
         poll: Some(poll),

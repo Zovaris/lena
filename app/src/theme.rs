@@ -28,6 +28,9 @@ pub const ANSI: [Rgb; 16] = [
 ];
 
 pub const FAMILY: &str = "JetBrains Mono";
+/// The grid's families: JetBrains Mono, then the bundled Nerd Font symbols for the icons
+/// prompts and file managers draw from the Private Use Area.
+pub const MONO_FAMILIES: &str = "JetBrains Mono, Symbols Nerd Font Mono";
 pub const FONT_SIZE: f32 = 13.0;
 pub const CELL_W: f32 = FONT_SIZE * 0.6;
 pub const CELL_H: f32 = 16.0;
