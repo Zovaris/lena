@@ -8,8 +8,18 @@ use std::sync::mpsc::{Receiver, channel};
 
 use rune::Waker;
 
-/// The repository whose releases are checked.
-pub const REPO: &str = "Zovaris/terminal";
+/// The repository whose releases are checked, as `owner/name`: the one place it is written.
+macro_rules! repo {
+    () => {
+        "Zovaris/terminal"
+    };
+}
+
+/// The repository whose releases are checked, as `gh --repo` takes it.
+pub const REPO: &str = repo!();
+
+/// The GitHub API address of [`REPO`]'s latest release, for the HTTPS fallback.
+const LATEST_URL: &str = concat!("https://api.github.com/repos/", repo!(), "/releases/latest");
 
 /// The running version.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -84,9 +94,8 @@ fn latest() -> Result<Option<String>, ()> {
             return Ok(None);
         }
     }
-    let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
     let out = Command::new("curl")
-        .args(["-sS", "--max-time", "10", "-w", "\n%{http_code}", &url])
+        .args(["-sS", "--max-time", "10", "-w", "\n%{http_code}", LATEST_URL])
         .stdin(Stdio::null())
         .output()
         .map_err(|_| ())?;
@@ -141,6 +150,16 @@ fn newer(a: &str, b: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn both_ways_ask_about_the_same_repository() {
+        let (owner, name) = REPO.split_once('/').expect("owner/name");
+        assert!(!owner.is_empty() && !name.is_empty() && !name.contains('/'));
+        assert_eq!(
+            LATEST_URL,
+            format!("https://api.github.com/repos/{REPO}/releases/latest")
+        );
+    }
 
     #[test]
     fn versions_compare_by_number() {
