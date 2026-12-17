@@ -23,6 +23,8 @@ pub enum Action {
     /// Hides the sidebar, title bar and status bar, leaving the terminal; again restores them.
     FocusMode,
     Settings,
+    /// Opens the keyboard shortcuts and about overlay, or closes it.
+    Help,
     Find,
     FindNext,
     FindPrev,
@@ -226,6 +228,7 @@ pub const ACTIONS: &[Entry] = &[
     entry(A::ContextPanel, "Toggle context panel", Chord::cmd(Char('b')).shift()),
     entry(A::FocusMode, "Toggle focus mode", Chord::cmd(Char('.'))),
     entry(A::Settings, "Settings", Chord::cmd(Char(','))),
+    entry(A::Help, "Keyboard shortcuts and help", Chord::cmd(Char('/'))),
     entry(A::Find, "Find", Chord::cmd(Char('f'))),
     entry(A::FindNext, "Find next", Chord::cmd(Char('g'))),
     entry(A::FindPrev, "Find previous", Chord::cmd(Char('g')).shift()),
@@ -254,6 +257,68 @@ pub const ACTIONS: &[Entry] = &[
     entry(A::Send("\x15"), "Delete line", Chord::cmd(Backspace)),
     entry(A::Send("\x1f"), "Undo", Chord::cmd(Char('z'))),
 ];
+
+/// A group of actions, as the help overlay lists them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Category {
+    General,
+    Tabs,
+    Panes,
+    Window,
+    Search,
+    Clipboard,
+    Commands,
+    LineEditing,
+}
+
+impl Category {
+    /// The groups in the order the help overlay shows them.
+    pub const ALL: [Category; 8] = [
+        Category::General,
+        Category::Tabs,
+        Category::Panes,
+        Category::Window,
+        Category::Search,
+        Category::Clipboard,
+        Category::Commands,
+        Category::LineEditing,
+    ];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Category::General => "General",
+            Category::Tabs => "Tabs",
+            Category::Panes => "Panes",
+            Category::Window => "Window",
+            Category::Search => "Search",
+            Category::Clipboard => "Clipboard",
+            Category::Commands => "Commands",
+            Category::LineEditing => "Line editing",
+        }
+    }
+}
+
+/// The group `action` belongs to.
+pub fn category(action: Action) -> Category {
+    use Category as C;
+    match action {
+        A::Palette | A::Projects | A::Settings | A::Help => C::General,
+        A::NewTab | A::NextTab | A::PrevTab | A::GoToTab(_) | A::LastTab => C::Tabs,
+        A::ClosePane | A::Split(_) | A::Focus(_) | A::Resize(_) | A::Zoom | A::Drawer | A::Tool(_) => C::Panes,
+        A::ToggleSidebar | A::ContextPanel | A::FocusMode => C::Window,
+        A::Find | A::FindNext | A::FindPrev => C::Search,
+        A::Copy | A::Paste | A::CopyMode | A::QuickSelect => C::Clipboard,
+        A::PrevPrompt
+        | A::NextPrompt
+        | A::CopyOutput
+        | A::CopyCommand
+        | A::Rerun
+        | A::PrevFailed
+        | A::NextFailed
+        | A::Clear => C::Commands,
+        A::Send(_) => C::LineEditing,
+    }
+}
 
 /// The action a key press is the shortcut for, if any.
 pub fn of(ev: &KeyEvent) -> Option<Action> {
@@ -334,6 +399,7 @@ mod tests {
         assert_eq!(cmd(Key::Command('C')), Some(A::CopyMode));
         assert_eq!(cmd(Key::Command('c')), Some(A::Copy));
         assert_eq!(cmd(Key::Up), Some(A::PrevPrompt));
+        assert_eq!(cmd(Key::Command('/')), Some(A::Help));
         assert_eq!(cmd(Key::Down), Some(A::NextPrompt));
     }
 

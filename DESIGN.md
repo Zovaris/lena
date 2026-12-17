@@ -66,5 +66,9 @@
   the terminal's ANSI colors together.
 - The window background can be translucent (opacity 0.5–1, 0.95 by default) over a blur of the
   desktop; text always stays opaque.
+- **Help** (⌘/, or "Keyboard shortcuts and help" in the palette): every shortcut, read from
+  the same table the keys and the palette use, grouped by category and filtered as you type,
+  then the running version and "Check for updates", which asks GitHub for the latest release
+  in the background and says so when there is none yet or it cannot reach it.
 - **Focus mode** (⌘.) hides the sidebar, title bar and status bar and leaves only the terminal
   under a thin centred title line (program and folder, and ⌘. to leave). ⌘. again restores them.

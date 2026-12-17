@@ -7,6 +7,7 @@
 //! all of it.
 
 pub mod context;
+pub mod help;
 pub mod icons;
 pub mod settings;
 pub mod sidebar;
@@ -315,6 +316,11 @@ pub fn hover_card(s: &State) -> Option<El> {
 
 /// A keyboard shortcut drawn as a small keycap.
 fn keycap(keys: &'static str) -> El {
+    keycap_text(keys.to_string())
+}
+
+/// [`keycap`] for a label built at run time.
+fn keycap_text(keys: String) -> El {
     el().px(4.0)
         .radius(4.0)
         .border(1.0, color(p().line))

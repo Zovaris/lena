@@ -26,6 +26,7 @@ mod settings;
 mod shell;
 mod tab;
 mod theme;
+mod update;
 mod vt;
 
 use std::path::PathBuf;
@@ -131,6 +132,11 @@ const SCENES: &[Scene] = &[
     ("blocks", |s| {
         scene(s, BLOCKS);
         s.tabs[0].block = Some(0);
+    }),
+    ("help", |s| {
+        chrome_scene(s);
+        s.help = Some(chrome::help::Help::default());
+        s.update = update::Status::NoReleases;
     }),
     ("palette", |s| {
         scene(s, PROMPT);
@@ -427,6 +433,11 @@ pub struct State {
     config: Option<PathBuf>,
     /// The projects picker or the command palette, while one is open.
     picker: Option<Picker>,
+    /// The help overlay (⌘/), while it is open.
+    help: Option<chrome::help::Help>,
+    /// The last update check's answer, and the check while it runs.
+    update: update::Status,
+    check: Option<update::Check>,
 }
 
 impl State {
@@ -595,6 +606,7 @@ impl State {
                 self.hovered = None;
             }
             Action::Settings => self.modal = true,
+            Action::Help => chrome::help::toggle(self),
             Action::Find => find::open(tab.focused_mut()),
             Action::FindNext => find::step(tab.focused(), false),
             Action::FindPrev => find::step(tab.focused(), true),
@@ -739,6 +751,9 @@ fn init() -> State {
         section: chrome::settings::Section::default(),
         config: None,
         picker: None,
+        help: None,
+        update: update::Status::default(),
+        check: None,
     }
 }
 
@@ -789,6 +804,7 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
         changed = true;
     }
     changed |= track(s);
+    changed |= chrome::help::poll(s);
     let title = s.tabs[s.active].title();
     if title != s.title {
         tx.set_title(title.clone());
@@ -843,6 +859,12 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
     if s.modal {
         return false;
+    }
+    if s.help.is_some() {
+        if actions::of(ev) == Some(Action::Help) {
+            return perform(s, Action::Help, tx);
+        }
+        return chrome::help::on_key(s, ev, tx);
     }
     if s.picker.is_some() {
         return on_picker_key(s, ev, tx);
@@ -1121,6 +1143,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .flatten(),
         )
         .children(chrome::settings::view(s))
+        .children(chrome::help::view(s))
 }
 
 /// A blur of the desktop behind the window while it is translucent, as WezTerm's
@@ -1487,6 +1510,25 @@ mod tests {
                 .collect();
             assert!(near.is_empty(), "{name}: {near:?} near the window buttons");
         }
+    }
+
+    #[test]
+    fn the_help_overlay_toggles_and_filters() {
+        let mut s = init();
+        chrome_scene(&mut s);
+        assert_eq!(s.run(Action::Help), Outcome::Done);
+        let rt = frame_with(s);
+        assert!(rt.presented("help").is_some());
+        assert!(rt.presented("help-group-tabs").is_some());
+        assert!(rt.presented("help-check-updates").is_some());
+        let mut s = rt.state;
+        s.help.as_mut().unwrap().query = "split".into();
+        let rt = frame_with(s);
+        assert!(rt.presented("help-group-tabs").is_none());
+        assert!(rt.presented("help-group-panes").is_some());
+        let mut s = rt.state;
+        s.run(Action::Help);
+        assert!(frame_with(s).presented("help").is_none());
     }
 
     #[test]
