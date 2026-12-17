@@ -30,6 +30,10 @@ const SCENES: &[Scene] = &[
         at: 2.5,
     },
     Scene {
+        name: "attributes",
+        at: 2.5,
+    },
+    Scene {
         name: "chrome",
         at: 2.5,
     },

@@ -64,6 +64,7 @@ const SCENES: &[Scene] = &[
     ("lazygit", |s| scene(s, LAZYGIT)),
     ("zellij", |s| scene(s, ZELLIJ)),
     ("keyboard", |s| scene(s, KEYBOARD)),
+    ("attributes", |s| scene(s, ATTRIBUTES)),
     ("chrome", chrome_scene),
     ("ssh", ssh_scene),
 ];
@@ -161,6 +162,13 @@ printf 'startuppopupversion: 5\nlastversion: %s\n' "$(lazygit --version | sed -n
 /// Zellij with a plain prompt; the session quits when the terminal closes.
 const ZELLIJ: &str = "cd /tmp && PS1='$ ' exec zellij options --default-shell /bin/sh --show-startup-tips false \
     --show-release-notes false --on-force-close quit";
+
+/// Each text attribute on its own and combined, ligatures and Nerd Font icons.
+const ATTRIBUTES: &str = r#"printf 'plain \033[1mbold\033[0m \033[3mitalic\033[0m \033[1;3mbold italic\033[0m \033[2mdim\033[0m \033[2;31mdim red\033[0m\r\n'
+printf '\033[4munderline\033[0m \033[4:3;58;2;224;108;117mcurly red\033[0m \033[4;32mgreen\033[0m \033[3;4;34mitalic underlined\033[0m\r\n'
+printf 'ligatures: -> => != === <= >= :: www /* */ |>\r\n'
+printf 'icons: \356\202\240 main \357\220\230 \363\260\212\242 \356\230\225 \357\200\223 \356\202\260\r\n'
+exec cat"#;
 
 /// Colors, attributes, wide glyphs and box drawing, then `cat` to echo scripted input.
 const BASICS: &str = r#"printf '\033[1mbold\033[0m \033[31mred\033[0m \033[32mgreen\033[0m \033[38;5;214m256-color\033[0m \033[38;2;97;175;239mtruecolor\033[0m \033[7minverse\033[0m\r\n'
