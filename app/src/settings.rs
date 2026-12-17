@@ -4,7 +4,9 @@
 //! know are kept.
 //!
 //! - `layout = minimal | balanced | full`: tabs on top only with no status bar, the sidebar with
-//!   the status bar (default), or that plus the status bar's extra readings.
+//!   the status bar (default), or that plus the context panel on the right.
+//! - `context-panel = on` shows the context panel whatever the layout; it follows the layout
+//!   (on only for `full`) unless set.
 //! - `theme = graphite | graphite-light | rose-pine | ayu` colors the chrome and the terminal.
 //! - `font = jetbrains-mono | menlo | sf-mono` and `font-size = 13` (9 to 24 points).
 //! - `ligatures = off` draws `->`, `!=` and the like as separate characters; on by default.
@@ -39,7 +41,8 @@ pub enum Layout {
     /// The sidebar and the status bar.
     #[default]
     Balanced,
-    /// Balanced, with the status bar's extra readings: both IP addresses and the date.
+    /// Balanced, with the context panel on the right and the status bar's extra readings (both
+    /// IP addresses and the date).
     Full,
 }
 
@@ -78,6 +81,8 @@ pub struct Settings {
     /// Whether the grid draws ligatures.
     pub ligatures: bool,
     pub status_bar: bool,
+    /// Whether the context panel shows on the right.
+    pub context_panel: bool,
     /// Whether the sidebar groups tabs by project.
     pub group_tabs: bool,
     /// How opaque the window background is, from 0.5 to 1.
@@ -99,6 +104,7 @@ impl Default for Settings {
             font_size: theme::DEFAULT_SIZE,
             ligatures: true,
             status_bar: true,
+            context_panel: false,
             group_tabs: true,
             opacity: DEFAULT_OPACITY,
             show_ip: true,
@@ -125,6 +131,7 @@ impl Settings {
     /// Settings from config `text`; `warn` gets the line number and reason of each line it skips.
     pub fn parse(text: &str, mut warn: impl FnMut(usize, &str)) -> Self {
         let mut s = Self::default();
+        let mut context_panel = None;
         for (n, line) in text.lines().enumerate() {
             let line = line.trim();
             if line.is_empty() || line.starts_with('#') {
@@ -150,6 +157,10 @@ impl Settings {
                 ("status-bar", v) => on_off(v, &mut s.status_bar, &mut bad),
                 ("group-tabs", v) => on_off(v, &mut s.group_tabs, &mut bad),
                 ("show-ip", v) => on_off(v, &mut s.show_ip, &mut bad),
+                ("context-panel", v) => match flag(v) {
+                    Some(on) => context_panel = Some(on),
+                    None => bad("`on` or `off`"),
+                },
                 ("scrollback", value) => match value.replace('_', "").parse::<usize>() {
                     Ok(rows) if rows <= MAX_SCROLLBACK => s.scrollback = rows,
                     _ => bad("a number of rows from 0 to 1000000"),
@@ -177,6 +188,7 @@ impl Settings {
                 (key, _) => warn(n + 1, &format!("unknown setting `{key}`")),
             }
         }
+        s.context_panel = context_panel.unwrap_or(s.layout == Layout::Full);
         s
     }
 
@@ -201,6 +213,7 @@ impl Settings {
             "status-bar" => on(self.status_bar),
             "group-tabs" => on(self.group_tabs),
             "show-ip" => on(self.show_ip),
+            "context-panel" => on(self.context_panel),
             "opacity" => trim(self.opacity),
             _ => return None,
         })
@@ -366,6 +379,21 @@ mod tests {
         ];
         let pairs: Vec<(&str, String)> = keys.iter().map(|k| (*k, s.value(k).unwrap())).collect();
         assert_eq!(parse(&rewrite("", &pairs)), (s, vec![]));
+    }
+
+    #[test]
+    fn the_context_panel_follows_the_layout_unless_set() {
+        assert!(!parse("").0.context_panel);
+        assert!(parse("layout = full").0.context_panel);
+        assert!(!parse("layout = full\ncontext-panel = off").0.context_panel);
+        assert!(parse("context-panel = on\nlayout = balanced").0.context_panel);
+        let (s, warned) = parse("context-panel = maybe");
+        assert_eq!((s.context_panel, warned), (false, vec![1]));
+        let on = Settings {
+            context_panel: true,
+            ..Settings::default()
+        };
+        assert_eq!(on.value("context-panel").as_deref(), Some("on"));
     }
 
     #[test]
