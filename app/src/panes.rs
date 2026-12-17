@@ -70,42 +70,71 @@ impl Dir {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Tool {
     Git,
+    /// The working tree's changes in `hunk`.
+    Diff,
+    /// The repository's pull requests: `gh dash` when installed, else `gh pr status` and
+    /// `gh pr list`.
+    PullRequests,
     Docker,
     System,
 }
 
+/// Says `tool` is missing, with the command that installs it, and waits for Return to close.
+fn missing(tool: &str, install: &str) -> String {
+    format!(
+        "printf '\\033[1m%s is not installed.\\033[0m\\n\\nInstall it with:\\n\\n    %s\\n\\nPress Return to close.' '{tool}' '{install}'; read _; exit"
+    )
+}
+
 impl Tool {
-    /// The script that runs the tool, saying so and waiting when it is not installed.
-    fn script(self) -> &'static str {
+    /// The script that runs the tool, saying how to install it and waiting when it is not.
+    fn script(self) -> String {
         match self {
-            Tool::Git => {
-                "command -v lazygit >/dev/null 2>&1 && exec lazygit; \
-                 printf 'lazygit is not installed. Press Return to close.'; read _"
-            }
-            Tool::Docker => {
-                "command -v lazydocker >/dev/null 2>&1 && exec lazydocker; \
+            Tool::Git => format!(
+                "command -v lazygit >/dev/null 2>&1 && exec lazygit; {}",
+                missing("lazygit", "brew install lazygit")
+            ),
+            Tool::Diff => format!(
+                "command -v hunk >/dev/null 2>&1 && exec hunk diff; {}",
+                missing("hunk", "brew install hunk")
+            ),
+            Tool::PullRequests => format!(
+                "command -v gh >/dev/null 2>&1 || {{ {}; }}; \
+                 gh extension list 2>/dev/null | grep -q 'gh-dash' && exec gh dash; \
+                 while :; do printf '\\033[H\\033[2J'; gh pr status; echo; gh pr list; \
+                 printf '\\nReturn refreshes, q and Return closes. '; read k; [ \"$k\" = q ] && exit; done",
+                missing("gh", "brew install gh")
+            ),
+            Tool::Docker => "command -v lazydocker >/dev/null 2>&1 && exec lazydocker; \
                  command -v docker >/dev/null 2>&1 || { printf 'docker is not installed. Press Return to close.'; read _; exit; }; \
                  while :; do printf '\\033[H\\033[2J'; docker ps; sleep 2; done"
-            }
-            Tool::System => {
-                "command -v btop >/dev/null 2>&1 && exec btop; \
-                 printf 'btop is not installed. Press Return to close.'; read _"
-            }
+                .into(),
+            Tool::System => format!(
+                "command -v btop >/dev/null 2>&1 && exec btop; {}",
+                missing("btop", "brew install btop")
+            ),
         }
     }
 
     /// The command line: the script in a login shell, so the tools on the user's `PATH` are found.
     pub fn argv(self) -> Vec<String> {
         let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
-        vec![shell, "-lc".into(), self.script().into()]
+        vec![shell, "-lc".into(), self.script()]
     }
 
     pub fn name(self) -> &'static str {
         match self {
             Tool::Git => "git",
+            Tool::Diff => "diff",
+            Tool::PullRequests => "pull requests",
             Tool::Docker => "docker",
             Tool::System => "system",
         }
+    }
+
+    /// Whether the tool works on a repository, and so starts at its top folder.
+    pub fn in_repo(self) -> bool {
+        matches!(self, Tool::Git | Tool::Diff | Tool::PullRequests)
     }
 }
 
@@ -825,6 +854,15 @@ impl Pane {
         self.term.as_ref().and_then(|t| t.pid)
     }
 
+    /// Where a tool panel opened from this pane starts: the top of its git work tree for the
+    /// tools that work on one, else its folder.
+    pub fn dir_for(&self, kind: PaneKind) -> Option<PathBuf> {
+        match (kind, &self.place.git) {
+            (PaneKind::Tool(tool), Some(git)) if tool.in_repo() => Some(git.root.clone()),
+            _ => self.cwd().map(std::path::Path::to_path_buf),
+        }
+    }
+
     /// The folder the pane is in: where the probe last saw it, else where it started.
     pub fn cwd(&self) -> Option<&std::path::Path> {
         self.place.cwd.as_deref().or(self.start_in.as_deref())
@@ -1056,6 +1094,22 @@ mod tests {
         l.focus = 0;
         assert!(l.close(0));
         assert_eq!((l.focus, l.hidden), (drawer, None));
+    }
+
+    #[test]
+    fn a_missing_tool_says_how_to_install_it() {
+        for (tool, install) in [
+            (Tool::Git, "brew install lazygit"),
+            (Tool::Diff, "brew install hunk"),
+            (Tool::PullRequests, "brew install gh"),
+            (Tool::System, "brew install btop"),
+        ] {
+            let script = tool.script();
+            assert!(script.contains(install), "{script}");
+        }
+        assert!(Tool::Diff.script().contains("exec hunk diff"));
+        assert!(Tool::PullRequests.script().contains("exec gh dash"));
+        assert!(Tool::Git.in_repo() && !Tool::Docker.in_repo());
     }
 
     #[test]

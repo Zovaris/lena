@@ -169,16 +169,29 @@ impl Chord {
     }
 }
 
-/// An action, what the palette calls it and its shortcut.
+/// An action, what the palette calls it and its shortcut, if it has one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Entry {
     pub action: Action,
     pub title: &'static str,
-    pub chord: Chord,
+    pub chord: Option<Chord>,
 }
 
 const fn entry(action: Action, title: &'static str, chord: Chord) -> Entry {
-    Entry { action, title, chord }
+    Entry {
+        action,
+        title,
+        chord: Some(chord),
+    }
+}
+
+/// An action only the palette runs.
+const fn unbound(action: Action, title: &'static str) -> Entry {
+    Entry {
+        action,
+        title,
+        chord: None,
+    }
 }
 
 use Action as A;
@@ -214,6 +227,8 @@ pub const ACTIONS: &[Entry] = &[
     entry(A::Resize(Dir::Up), "Move divider up", Chord::cmd(Up).ctrl()),
     entry(A::Resize(Dir::Down), "Move divider down", Chord::cmd(Down).ctrl()),
     entry(A::Tool(Tool::Git), "Toggle git panel", Chord::cmd(Char('l')).shift()),
+    unbound(A::Tool(Tool::Diff), "Review diff"),
+    unbound(A::Tool(Tool::PullRequests), "Pull requests"),
     entry(
         A::Tool(Tool::Docker),
         "Toggle docker panel",
@@ -323,7 +338,7 @@ pub fn category(action: Action) -> Category {
 /// The action a key press is the shortcut for, if any.
 pub fn of(ev: &KeyEvent) -> Option<Action> {
     let chord = Chord::of(ev)?;
-    ACTIONS.iter().find(|e| e.chord == chord).map(|e| e.action)
+    ACTIONS.iter().find(|e| e.chord == Some(chord)).map(|e| e.action)
 }
 
 #[cfg(test)]
@@ -352,14 +367,16 @@ mod tests {
     fn every_chord_is_bound_once() {
         for (i, a) in ACTIONS.iter().enumerate() {
             for b in &ACTIONS[i + 1..] {
-                assert_ne!(
-                    a.chord,
-                    b.chord,
-                    "{} and {} share {}",
-                    a.title,
-                    b.title,
-                    a.chord.label()
-                );
+                if let Some(chord) = a.chord {
+                    assert_ne!(
+                        Some(chord),
+                        b.chord,
+                        "{} and {} share {}",
+                        a.title,
+                        b.title,
+                        chord.label()
+                    );
+                }
                 assert_ne!(a.action, b.action, "{} is listed twice", a.title);
             }
         }
@@ -444,6 +461,14 @@ mod tests {
     }
 
     #[test]
+    fn the_git_tools_are_in_the_palette_without_a_shortcut() {
+        for (tool, title) in [(Tool::Diff, "Review diff"), (Tool::PullRequests, "Pull requests")] {
+            let e = ACTIONS.iter().find(|e| e.action == A::Tool(tool)).unwrap();
+            assert_eq!((e.title, e.chord), (title, None));
+        }
+    }
+
+    #[test]
     fn font_size_shortcuts_stay_free() {
         for c in ['+', '=', '-', '0'] {
             assert_eq!(cmd(Key::Command(c)), None, "⌘{c}");
@@ -452,7 +477,7 @@ mod tests {
 
     #[test]
     fn labels_read_as_macos_menus_write_them() {
-        let label = |a| ACTIONS.iter().find(|e| e.action == a).unwrap().chord.label();
+        let label = |a| ACTIONS.iter().find(|e| e.action == a).unwrap().chord.unwrap().label();
         assert_eq!(label(A::Palette), "⇧⌘P");
         assert_eq!(label(A::QuickSelect), "⇧⌘Space");
         assert_eq!(label(A::Send("\x1bb")), "⌥←");

@@ -112,17 +112,28 @@ impl Tab {
         self.add(PaneKind::Shell, Vec::new(), split, wake)
     }
 
-    /// Opens `tool` in a pane split off the focused one, or closes it when the tab already
-    /// shows it.
+    /// Opens `tool` in a pane split off the focused one, at the top of the focused pane's
+    /// repository for the git tools. A tab keeps one panel per tool: when it already shows
+    /// `tool` for the same folder (or the panel has focus), the panel closes; when the focused
+    /// pane is now in another repository, the panel opens again there in place of the old one.
     pub fn open_tool(&mut self, tool: Tool, split: Split, wake: Option<&Waker>) {
-        match self.panes.iter().find(|p| p.kind == PaneKind::Tool(tool)) {
-            Some(pane) => {
-                let id = pane.id;
-                self.close_pane(id);
-            }
-            None => {
-                self.add(PaneKind::Tool(tool), tool.argv(), split, wake);
-            }
+        let kind = PaneKind::Tool(tool);
+        let Some((id, dir)) = self
+            .panes
+            .iter()
+            .find(|p| p.kind == kind)
+            .map(|p| (p.id, p.start_in.clone()))
+        else {
+            self.add(kind, tool.argv(), split, wake);
+            return;
+        };
+        let focused = self.layout.focus == id;
+        let here = self.focused().dir_for(kind);
+        if !self.close_pane(id) {
+            return;
+        }
+        if !focused && here.is_some() && here != dir {
+            self.add(kind, tool.argv(), split, wake);
         }
     }
 
@@ -170,7 +181,7 @@ impl Tab {
         place: impl FnOnce(&mut Layout) -> PaneId,
     ) -> PaneId {
         let here = self.focused();
-        let (cwd, size, scrollback) = (here.cwd().map(Path::to_path_buf), here.requested.get(), here.scrollback);
+        let (cwd, size, scrollback) = (here.dir_for(kind), here.requested.get(), here.scrollback);
         let scale = here.scale.get();
         let id = place(&mut self.layout);
         let mut pane = Pane::new(id, kind, argv, cwd, size);
@@ -386,6 +397,78 @@ mod tests {
         tab.close_pane(drawer);
         tab.toggle_drawer(None);
         assert_eq!((tab.panes(), tab.layout.focus), (3, 3), "a closed drawer opens anew");
+    }
+
+    fn repo(root: &str, cwd: &str) -> Place {
+        Place {
+            cwd: Some(PathBuf::from(cwd)),
+            git: Some(crate::probe::Git {
+                branch: "main".into(),
+                dirty: false,
+                changed: 0,
+                untracked: 0,
+                root: PathBuf::from(root),
+                repo: "app".into(),
+                worktree: None,
+            }),
+            ..Place::default()
+        }
+    }
+
+    fn tools(tab: &Tab, tool: Tool) -> Vec<Option<PathBuf>> {
+        tab.panes
+            .iter()
+            .filter(|p| p.kind == PaneKind::Tool(tool))
+            .map(|p| p.start_in.clone())
+            .collect()
+    }
+
+    #[test]
+    fn the_git_panel_opens_at_the_repository_root_and_follows_it() {
+        let mut tab = tab(repo("/src/app", "/src/app/crates/core"));
+        tab.open_tool(Tool::Git, Split::Right, None);
+        assert_eq!(tools(&tab, Tool::Git), [Some(PathBuf::from("/src/app"))]);
+        assert_eq!(tab.focused().kind, PaneKind::Tool(Tool::Git));
+
+        // The shell moves to another repository: the panel reopens there instead of stacking.
+        tab.layout.focus = 0;
+        tab.place = repo("/src/web", "/src/web");
+        tab.open_tool(Tool::Git, Split::Right, None);
+        assert_eq!(tools(&tab, Tool::Git), [Some(PathBuf::from("/src/web"))]);
+        assert_eq!(tab.panes(), 2);
+
+        // Same repository: the shortcut toggles it closed.
+        tab.layout.focus = 0;
+        tab.open_tool(Tool::Git, Split::Right, None);
+        assert!(tools(&tab, Tool::Git).is_empty());
+        assert_eq!(tab.panes(), 1);
+    }
+
+    #[test]
+    fn a_focused_panel_closes_and_tools_keep_one_pane_each() {
+        let mut tab = tab(repo("/src/app", "/src/app"));
+        tab.open_tool(Tool::Diff, Split::Right, None);
+        tab.layout.focus = 0;
+        tab.open_tool(Tool::PullRequests, Split::Down, None);
+        assert_eq!(tab.panes(), 3);
+        assert_eq!(tools(&tab, Tool::Diff), [Some(PathBuf::from("/src/app"))]);
+        assert_eq!(tab.focused().kind, PaneKind::Tool(Tool::PullRequests));
+        tab.open_tool(Tool::PullRequests, Split::Down, None);
+        assert!(
+            tools(&tab, Tool::PullRequests).is_empty(),
+            "pressed from the panel, it closes"
+        );
+        assert_eq!(tab.panes(), 2);
+    }
+
+    #[test]
+    fn outside_a_repository_tools_start_in_the_folder() {
+        let mut tab = tab(Place {
+            cwd: Some(PathBuf::from("/tmp/notes")),
+            ..Place::default()
+        });
+        tab.open_tool(Tool::Git, Split::Right, None);
+        assert_eq!(tools(&tab, Tool::Git), [Some(PathBuf::from("/tmp/notes"))]);
     }
 
     #[test]

@@ -97,7 +97,7 @@ impl Picker {
             .filter(|e| e.action != Action::Palette)
             .map(|e| Item {
                 title: e.title.into(),
-                detail: e.chord.label(),
+                detail: e.chord.map(|c| c.label()).unwrap_or_default(),
                 pick: Pick::Run(e.action),
             })
             .collect();

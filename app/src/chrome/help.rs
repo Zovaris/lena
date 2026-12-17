@@ -21,7 +21,7 @@ pub struct Help {
     pub query: String,
 }
 
-/// The shortcuts matching `query`, grouped in [`Category::ALL`]'s order; empty groups are
+/// The shortcuts matching `query` (actions only the palette runs have none), grouped in [`Category::ALL`]'s order; empty groups are
 /// left out.
 pub fn groups(query: &str) -> Vec<(Category, Vec<&'static Entry>)> {
     let hits = fuzzy::filter(query, ACTIONS, |e| e.title);
@@ -31,7 +31,7 @@ pub fn groups(query: &str) -> Vec<(Category, Vec<&'static Entry>)> {
             // Keep the table's order inside a group, so related keys stay together.
             let rows: Vec<&Entry> = ACTIONS
                 .iter()
-                .filter(|e| category(e.action) == c && hits.iter().any(|h| h.action == e.action))
+                .filter(|e| e.chord.is_some() && category(e.action) == c && hits.iter().any(|h| h.action == e.action))
                 .collect();
             (!rows.is_empty()).then_some((c, rows))
         })
@@ -213,7 +213,7 @@ fn group(c: Category, rows: Vec<&'static Entry>) -> El {
                         .grow(1.0)
                         .shrink(),
                 )
-                .child(keycap_text(e.chord.label()))
+                .children(e.chord.map(|c| keycap_text(c.label())))
         }))
 }
 
@@ -278,7 +278,7 @@ mod tests {
     fn every_action_is_listed_once_under_its_category() {
         let all = groups("");
         let listed: usize = all.iter().map(|(_, rows)| rows.len()).sum();
-        assert_eq!(listed, ACTIONS.len());
+        assert_eq!(listed, ACTIONS.iter().filter(|e| e.chord.is_some()).count());
         assert_eq!(all[0].0, Category::General, "the general keys come first");
         assert!(all[0].1.iter().any(|e| e.action == Action::Help));
     }
