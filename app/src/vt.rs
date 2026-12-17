@@ -579,15 +579,25 @@ fn encode(encoder: &mut Encoder, term: &Terminal, input: &KeyInput) -> ghostty_v
     Ok(out)
 }
 
-/// `text` as the app expects a paste: control bytes blanked, and wrapped in bracketed-paste
-/// markers when the app turned them on, otherwise with newlines sent as returns.
+/// `text` as the app expects a paste: any bracketed-paste markers inside it removed so the
+/// paste cannot end itself early, other control bytes blanked, and wrapped in bracketed-paste
+/// markers when the app turned them on (?2004), otherwise with newlines sent as returns.
 fn paste(term: &Terminal, text: String) -> ghostty_vt::error::Result<Vec<u8>> {
     let bracketed = term.mode(Mode::BRACKETED_PASTE)?;
-    let mut data = text.into_bytes();
+    let mut data = strip_paste_markers(text).into_bytes();
     let mut out = vec![0; data.len() + 16];
     let n = ghostty_vt::paste::encode(&mut data, bracketed, &mut out)?;
     out.truncate(n);
     Ok(out)
+}
+
+/// `text` without the bracketed-paste start and end markers, removed until none is left so
+/// removing one cannot join the halves of another.
+fn strip_paste_markers(mut text: String) -> String {
+    while let Some(at) = text.find("\x1b[201~").or_else(|| text.find("\x1b[200~")) {
+        text.replace_range(at..at + 6, "");
+    }
+    text
 }
 
 /// The bytes that report `input` in the mouse mode and format the app asked for; empty when
@@ -1476,7 +1486,23 @@ mod tests {
         screen.term.vt_write(b"\x1b[?2004h");
         assert_eq!(
             paste(&screen.term, "a\nb\x1b[201~".into()).unwrap(),
-            b"\x1b[200~a\nb [201~\x1b[201~"
+            b"\x1b[200~a\nb\x1b[201~"
+        );
+    }
+
+    #[test]
+    fn a_paste_cannot_end_the_bracket_early() {
+        assert_eq!(strip_paste_markers("rm\x1b[201~ -rf\x1b[200~ x".into()), "rm -rf x");
+        assert_eq!(
+            strip_paste_markers("\x1b[20\x1b[201~1~ok".into()),
+            "ok",
+            "a marker hidden inside another goes too"
+        );
+        let mut screen = Screen::new(10, 2, 100).unwrap();
+        screen.term.vt_write(b"\x1b[?2004h");
+        assert_eq!(
+            paste(&screen.term, "ls\x1b[201~\rwhoami".into()).unwrap(),
+            b"\x1b[200~ls\rwhoami\x1b[201~"
         );
     }
 
