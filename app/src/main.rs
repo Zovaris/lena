@@ -7,6 +7,7 @@
 mod actions;
 mod activity;
 mod bench;
+mod blocks;
 mod chrome;
 mod copymode;
 mod find;

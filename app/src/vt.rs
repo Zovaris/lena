@@ -11,9 +11,10 @@ use std::time::{Duration, Instant};
 use ghostty_vt::key::{self, Encoder};
 use ghostty_vt::mouse;
 use ghostty_vt::render::{CellIterator, Dirty, RowIterator};
+use ghostty_vt::screen::TrackedGridRef;
 use ghostty_vt::screen::{CellWide, RowSemanticPrompt, Screen as Buffer};
 use ghostty_vt::search::{Search, Status};
-use ghostty_vt::selection::Selection;
+use ghostty_vt::selection::{FormatOptions, Selection};
 use ghostty_vt::style::{Palette, RgbColor, StyleColor, Underline};
 use ghostty_vt::terminal::{Mode, Point, PointCoordinate, PointSpace, ScrollViewport};
 use ghostty_vt::{RenderState, Terminal, TerminalOptions};
@@ -21,6 +22,7 @@ use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
 use rune::Waker;
 
 use crate::activity::{OscScanner, Signal};
+use crate::blocks::{Blocks, Mark as BlockMark, Shown};
 use crate::theme::{Rgb, cell_h, cell_w, p};
 
 /// Pixels per point assumed for the PTY's pixel size until the UI reports the display's.
@@ -73,6 +75,8 @@ pub struct Batch {
     pub found: Option<Found>,
     /// What the output said about the tab's activity since the last batch.
     pub signals: Vec<Signal>,
+    /// The command blocks on screen.
+    pub blocks: Vec<Shown>,
 }
 
 /// The visible rows' place in the scrollback, in rows: `offset` from the top of `total`, `len`
@@ -124,6 +128,15 @@ pub enum Scroll {
     /// To the previous prompt (negative) or the next one, the prompt at the top; past the last
     /// prompt, to the bottom. Needs a shell that marks its prompts with OSC 133.
     Prompts(isize),
+    /// To the previous failed command (negative) or the next one, its prompt at the top.
+    Failed(isize),
+}
+
+/// What of a command block to read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BlockText {
+    Command,
+    Output,
 }
 
 /// A request to the search.
@@ -169,6 +182,11 @@ enum ToVt {
     /// Apply the current palette and send every row again.
     Repaint,
     Clear,
+    /// Read the command or output of block `id`, the last finished one when `None`.
+    Read(BlockText, Option<u64>, Sender<Option<String>>),
+    /// Type the command of block `id` (the last finished one when `None`) at the prompt again
+    /// and run it.
+    Rerun(Option<u64>),
 }
 
 /// The UI side of a running terminal.
@@ -255,6 +273,21 @@ impl Handle {
     /// Applies the current palette and sends every row again.
     pub fn repaint(&self) {
         let _ = self.control.send(ToVt::Repaint);
+    }
+
+    /// The command line or the output of block `id`, the last finished one when `None`. Waits
+    /// briefly for the terminal thread, which holds the scrollback.
+    pub fn block_text(&self, what: BlockText, id: Option<u64>) -> Option<String> {
+        let (tx, rx) = channel();
+        self.control.send(ToVt::Read(what, id, tx)).ok()?;
+        rx.recv_timeout(Duration::from_millis(250)).ok().flatten()
+    }
+
+    /// Runs the command of block `id` (the last finished one when `None`) again, when the shell
+    /// waits at its prompt.
+    pub fn rerun(&self, id: Option<u64>) {
+        *self.last_output.lock().unwrap() = Some(Instant::now());
+        let _ = self.control.send(ToVt::Rerun(id));
     }
 
     pub fn scrollable(&self) -> bool {
@@ -396,15 +429,11 @@ fn run(
     while !eof {
         match bytes.recv_timeout(PARSE_BUDGET) {
             Ok(b) => {
-                osc.feed(&b, &mut signals);
-                screen.term.vt_write(&b);
+                screen.write(&b, &mut osc, &mut signals);
                 let start = Instant::now();
                 while start.elapsed() < PARSE_BUDGET {
                     match bytes.try_recv() {
-                        Ok(b) => {
-                            osc.feed(&b, &mut signals);
-                            screen.term.vt_write(&b);
-                        }
+                        Ok(b) => screen.write(&b, &mut osc, &mut signals),
                         Err(_) => break,
                     }
                 }
@@ -414,6 +443,7 @@ fn run(
                 let primary = screen.term.active_screen().is_ok_and(|s| s == Buffer::Primary);
                 shared.scrollable.store(primary && !tracking, Ordering::Release);
                 screen.feed();
+                screen.sync_lines();
                 dirty = true;
             }
             Err(RecvTimeoutError::Disconnected) => eof = true,
@@ -474,6 +504,20 @@ fn run(
                     screen.clear();
                     writer.write_all(b"\x0c")?;
                     dirty = true;
+                }
+                ToVt::Read(what, id, reply) => {
+                    let _ = reply.send(screen.block_text(what, id));
+                }
+                ToVt::Rerun(id) => {
+                    let command = screen
+                        .blocks
+                        .at_prompt()
+                        .and(screen.blocks.pick(id))
+                        .and_then(|b| b.command.clone());
+                    if let Some(command) = command.filter(|c| !c.is_empty()) {
+                        dirty |= screen.jump_to_bottom();
+                        writer.write_all(format!("\x15{command}\r").as_bytes())?;
+                    }
                 }
                 ToVt::Mouse(input) => writer.write_all(&report(&mut mice, &screen.term, &input, scale)?)?,
             }
@@ -577,6 +621,13 @@ struct Screen {
     search: Option<Search>,
     /// Send every row in the next batch, as after a palette change.
     full: bool,
+    /// The command blocks, in absolute lines.
+    blocks: Blocks,
+    /// The absolute line of the scrollback's first row.
+    first: u64,
+    /// A row that follows the scrollback as it is trimmed, and its absolute line, which keeps
+    /// [`Self::first`] right.
+    anchor: Option<(TrackedGridRef, u64)>,
 }
 
 impl Screen {
@@ -599,6 +650,9 @@ impl Screen {
             viewport: Viewport::default(),
             search: None,
             full: false,
+            blocks: Blocks::default(),
+            first: 0,
+            anchor: None,
         };
         screen.colors()?;
         Ok(screen)
@@ -635,6 +689,103 @@ impl Screen {
             self.term.vt_write(b"\x1b[H\x1b[2J");
         }
         self.term.vt_write(b"\x1b[3J");
+        self.blocks.clear();
+        self.sync_lines();
+    }
+
+    /// Writes PTY output to the terminal, stopping at each OSC 133 mark to note it where the
+    /// cursor stands.
+    fn write(&mut self, bytes: &[u8], osc: &mut OscScanner, signals: &mut Vec<Signal>) {
+        let mut rest = bytes;
+        while !rest.is_empty() {
+            let (n, mark) = osc.feed_until_mark(rest, signals);
+            self.term.vt_write(&rest[..n]);
+            rest = &rest[n..];
+            if let Some(mark) = mark {
+                self.on_mark(mark);
+            }
+        }
+    }
+
+    fn primary(&self) -> bool {
+        self.term.active_screen().is_ok_and(|s| s == Buffer::Primary)
+    }
+
+    /// Notes an OSC 133 mark at the cursor, on the primary screen.
+    fn on_mark(&mut self, mark: BlockMark) {
+        if !self.primary() {
+            return;
+        }
+        self.sync_lines();
+        let Some(at) = self.cursor_line() else { return };
+        let cols = self.term.cols().unwrap_or(1);
+        let (term, first) = (&self.term, self.first);
+        self.blocks.mark(mark, at, Instant::now(), |from, to| {
+            text(term, first, from, (to - 1, cols.saturating_sub(1))).unwrap_or_default()
+        });
+    }
+
+    /// The cursor's absolute line and column.
+    fn cursor_line(&self) -> Option<(u64, u16)> {
+        let total = self.term.total_rows().ok()? as u64;
+        let rows = u64::from(self.term.rows().ok()?);
+        let (x, y) = (self.term.cursor_x().ok()?, u64::from(self.term.cursor_y().ok()?));
+        Some((self.first + total.saturating_sub(rows) + y, x))
+    }
+
+    /// Brings [`Self::first`] up to date with the rows trimmed off the top of the scrollback
+    /// since the last call, drops the blocks they held, and anchors again at the cursor's row.
+    /// Costs one walk of the scrollback's pages, so it runs once per read of output, not per
+    /// frame.
+    fn sync_lines(&mut self) {
+        if !self.primary() {
+            return;
+        }
+        if let Some((anchor, line)) = &self.anchor {
+            match anchor.point(PointSpace::Screen) {
+                Ok(Some(p)) => self.first = line.saturating_sub(u64::from(p.y)),
+                // The anchored row went, along with everything above it: more output than the
+                // scrollback holds arrived at once. The blocks went with it, and lines count on
+                // from past it.
+                _ => {
+                    self.blocks.clear();
+                    self.first = line + 1;
+                }
+            }
+        }
+        let Ok(y) = self.term.cursor_y() else { return };
+        let Some((line, _)) = self.cursor_line() else { return };
+        self.anchor = self
+            .term
+            .track_grid_ref(Point::Active(PointCoordinate { x: 0, y: u32::from(y) }))
+            .ok()
+            .map(|r| (r, line));
+        self.blocks.trim(self.first);
+    }
+
+    /// The command line or the output of block `id`, the last finished one when `None`.
+    fn block_text(&self, what: BlockText, id: Option<u64>) -> Option<String> {
+        let block = self.blocks.pick(id)?;
+        match what {
+            BlockText::Command => block.command.clone(),
+            BlockText::Output => {
+                let (from, to) = block.output_lines()?;
+                if to <= from {
+                    return Some(String::new());
+                }
+                let cols = self.term.cols().ok()?;
+                text(&self.term, self.first, (from, 0), (to - 1, cols.saturating_sub(1)))
+            }
+        }
+    }
+
+    /// The command blocks on the screen.
+    fn shown_blocks(&self, viewport: Viewport) -> Vec<Shown> {
+        if !self.primary() {
+            return Vec::new();
+        }
+        let cursor = self.cursor_line().map_or(u64::MAX - 1, |(line, _)| line);
+        self.blocks.shown(self.first + viewport.offset, viewport.len, cursor)
     }
 
     fn scroll(&mut self, scroll: Scroll) -> ghostty_vt::error::Result<()> {
@@ -647,6 +798,18 @@ impl Screen {
                 None if n > 0 => ScrollViewport::Bottom,
                 None => return Ok(()),
             },
+            Scroll::Failed(n) => {
+                let Some(top) = self.top()? else { return Ok(()) };
+                // From the bottom, the newest failure counts as above, even when on screen.
+                let line = match self.cursor_line() {
+                    Some((cursor, _)) if n < 0 && self.term.is_viewport_active().unwrap_or(true) => cursor + 1,
+                    _ => self.first + u64::from(top),
+                };
+                match self.blocks.failed(line, n < 0) {
+                    Some(b) if b.prompt >= self.first => ScrollViewport::Row((b.prompt - self.first) as usize),
+                    _ => return Ok(()),
+                }
+            }
         });
         Ok(())
     }
@@ -846,8 +1009,26 @@ impl Screen {
             viewport,
             found,
             signals: Vec::new(),
+            blocks: self.shown_blocks(viewport),
         })
     }
+}
+
+/// The text from absolute line and column `from` to `to`, both included, soft-wrapped lines
+/// joined and trailing blanks trimmed; `first` is the absolute line of the scrollback's first
+/// row. `None` when either end has left the scrollback.
+fn text(term: &Terminal, first: u64, from: (u64, u16), to: (u64, u16)) -> Option<String> {
+    let at = |(line, x): (u64, u16)| {
+        let y = u32::try_from(line.checked_sub(first)?).ok()?;
+        term.grid_ref(Point::Screen(PointCoordinate { x, y })).ok()
+    };
+    let selection = Selection::new(at(from)?, at(to)?, false);
+    let options = FormatOptions::new()
+        .with_selection(&selection)
+        .with_unwrap(true)
+        .with_trim(true);
+    let bytes = term.format_selection_alloc(options).ok()??;
+    Some(String::from_utf8_lossy(&bytes).trim_end().to_string())
 }
 
 /// The URI of the OSC 8 hyperlink on the viewport cell at `x`, `y`.
@@ -1267,6 +1448,60 @@ mod tests {
             report(&mut encoder, &screen.term, &release, 2.0).unwrap(),
             b"\x1b[<0;3;2m"
         );
+    }
+
+    /// Runs `cmd` at a marked prompt: its output `out`, then its end with `exit`.
+    fn command(screen: &mut Screen, osc: &mut OscScanner, cmd: &str, out: &str, exit: i32) {
+        let mut signals = Vec::new();
+        let text = format!("\x1b]133;A\x07$ \x1b]133;B\x07{cmd}\r\n\x1b]133;C\x07{out}\x1b]133;D;{exit}\x07");
+        // Split mid-sequence, as reads from the PTY may be.
+        let (a, b) = text.as_bytes().split_at(text.len() / 2);
+        screen.write(a, osc, &mut signals);
+        screen.write(b, osc, &mut signals);
+        screen.sync_lines();
+    }
+
+    #[test]
+    fn command_blocks_follow_the_marks_through_scrolling_and_trimming() {
+        let mut screen = Screen::new(20, 4, 2000).unwrap();
+        let mut osc = OscScanner::default();
+        command(&mut screen, &mut osc, "ls", "a\r\nb\r\n", 0);
+        command(&mut screen, &mut osc, "false", "oops\r\n", 1);
+        let mut signals = Vec::new();
+        screen.write(b"\x1b]133;A\x07$ ", &mut osc, &mut signals);
+        assert_eq!(screen.block_text(BlockText::Command, None).as_deref(), Some("false"));
+        assert_eq!(screen.block_text(BlockText::Output, None).as_deref(), Some("oops"));
+        assert_eq!(screen.block_text(BlockText::Output, Some(0)).as_deref(), Some("a\nb"));
+        let batch = screen.changed().unwrap();
+        // Lines: 0 `$ ls`, 1 a, 2 b, 3 `$ false`, 4 oops, 5 `$ `; the screen shows 2..6.
+        let at = |b: &Shown| (b.id, b.top, b.bottom, b.exit);
+        assert_eq!(
+            batch.blocks.iter().map(at).collect::<Vec<_>>(),
+            vec![(0, -2, 1, Some(0)), (1, 1, 3, Some(1)), (2, 3, 4, None)]
+        );
+        screen.scroll(Scroll::Lines(-2)).unwrap();
+        let batch = screen.changed().unwrap();
+        assert_eq!(batch.blocks.first().map(at), Some((0, 0, 3, Some(0))));
+        screen.jump_to_bottom();
+        command(&mut screen, &mut osc, "seq 6", &"n\r\n".repeat(6), 0);
+        screen.scroll(Scroll::Failed(-1)).unwrap();
+        assert_eq!(screen.changed().unwrap().changed[0].text.trim_end(), "$ false");
+
+        // Enough output to trim the first blocks off the top of the scrollback.
+        screen.jump_to_bottom();
+        for _ in 0..30 {
+            command(&mut screen, &mut osc, "seq", &"n\r\n".repeat(400), 0);
+        }
+        assert!(screen.first > 0, "rows were trimmed");
+        assert_eq!(screen.blocks.get(0), None, "blocks in trimmed rows go");
+        let last = screen.blocks.last_finished().unwrap();
+        assert_eq!(last.output_lines().map(|(a, b)| b - a), Some(400));
+        let out = screen.block_text(BlockText::Output, None).unwrap();
+        assert_eq!(out.lines().count(), 400);
+        command(&mut screen, &mut osc, "echo hi", "hi\r\n", 0);
+        assert_eq!(screen.block_text(BlockText::Output, None).as_deref(), Some("hi"));
+        let batch = screen.changed().unwrap();
+        assert!(batch.blocks.iter().any(|b| b.bottom - b.top == 2 && b.exit == Some(0)));
     }
 
     #[test]

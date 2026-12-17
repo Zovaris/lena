@@ -323,6 +323,8 @@ pub struct OscScanner {
     buf: Vec<u8>,
     /// An OSC 99 notification sent in parts: title and body so far.
     kitty: (String, String),
+    /// The OSC 133 mark the last byte completed, for [`Self::feed_until_mark`].
+    mark: Option<crate::blocks::Mark>,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -339,8 +341,20 @@ const MAX_OSC: usize = 4096;
 
 impl OscScanner {
     /// Reads `bytes`, pushing the signals they complete onto `out`.
+    #[cfg(test)]
     pub fn feed(&mut self, bytes: &[u8], out: &mut Vec<Signal>) {
-        for &b in bytes {
+        let mut rest = bytes;
+        while !rest.is_empty() {
+            let (n, _) = self.feed_until_mark(rest, out);
+            rest = &rest[n..];
+        }
+    }
+
+    /// Reads `bytes` up to and including the end of the first OSC 133 mark in them, pushing
+    /// the signals they complete onto `out`; returns how many bytes it read and the mark, so
+    /// the caller can see where the cursor stood when the shell sent it.
+    pub fn feed_until_mark(&mut self, bytes: &[u8], out: &mut Vec<Signal>) -> (usize, Option<crate::blocks::Mark>) {
+        for (i, &b) in bytes.iter().enumerate() {
             self.state = match (self.state, b) {
                 (Scan::Ground, 0x1b) => Scan::Esc,
                 (Scan::Ground, _) => Scan::Ground,
@@ -371,7 +385,11 @@ impl OscScanner {
                 }
                 (Scan::OscEsc, _) => Scan::Ground,
             };
+            if let Some(mark) = self.mark.take() {
+                return (i + 1, Some(mark));
+            }
         }
+        (bytes.len(), None)
     }
 
     fn end(&mut self, out: &mut Vec<Signal>) {
@@ -380,11 +398,19 @@ impl OscScanner {
         }
         let payload = String::from_utf8_lossy(&self.buf).into_owned();
         if let Some(mark) = payload.strip_prefix("133;") {
+            use crate::blocks::Mark;
             let mut parts = mark.split(';');
-            match parts.next() {
-                Some("A") => out.push(Signal::Prompt),
-                Some("C") => out.push(Signal::CommandStart),
-                Some("D") => out.push(Signal::CommandEnd(parts.next().and_then(|s| s.trim().parse().ok()))),
+            self.mark = match parts.next() {
+                Some("A") => Some(Mark::Prompt),
+                Some("B") => Some(Mark::Input),
+                Some("C") => Some(Mark::Command),
+                Some("D") => Some(Mark::End(parts.next().and_then(|s| s.trim().parse().ok()))),
+                _ => None,
+            };
+            match self.mark {
+                Some(Mark::Prompt) => out.push(Signal::Prompt),
+                Some(Mark::Command) => out.push(Signal::CommandStart),
+                Some(Mark::End(code)) => out.push(Signal::CommandEnd(code)),
                 _ => {}
             }
         } else if let Some(rest) = payload.strip_prefix("99;") {

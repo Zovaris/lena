@@ -538,6 +538,12 @@ pub struct Pane {
     pub copy: Option<CopyMode>,
     /// Quick select's matches, while it is on.
     pub quick: Option<Vec<Hit>>,
+    /// The command blocks on screen.
+    pub blocks: Vec<crate::blocks::Shown>,
+    /// The block picked by a click on its gutter mark, which the block actions act on.
+    pub block: Option<u64>,
+    /// The block whose gutter mark is under the pointer.
+    pub block_hover: Option<u64>,
     /// Wheel travel in points not yet turned into whole rows.
     wheel: f32,
     /// What the pane is doing, for the tab list and notifications.
@@ -577,6 +583,9 @@ impl Pane {
             found: None,
             copy: None,
             quick: None,
+            blocks: Vec::new(),
+            block: None,
+            block_hover: None,
             wheel: 0.0,
             tracker: Tracker::default(),
         }
@@ -606,6 +615,7 @@ impl Pane {
             }
             self.viewport = batch.viewport;
             self.found = batch.found;
+            self.blocks = batch.blocks;
             self.tracker.queue(batch.signals);
             let rows = usize::from(batch.rows);
             self.rows.resize_with(rows, || Rc::new(empty_row()));
