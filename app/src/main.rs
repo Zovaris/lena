@@ -67,6 +67,10 @@ const SCENES: &[Scene] = &[
     ("zellij", |s| scene(s, ZELLIJ)),
     ("keyboard", |s| scene(s, KEYBOARD)),
     ("attributes", |s| scene(s, ATTRIBUTES)),
+    ("links", |s| {
+        scene(s, LINKS);
+        s.tabs[0].pointer = Some((8, 0));
+    }),
     ("chrome", chrome_scene),
     ("ssh", ssh_scene),
 ];
@@ -170,6 +174,11 @@ const ATTRIBUTES: &str = r#"printf 'plain \033[1mbold\033[0m \033[3mitalic\033[0
 printf '\033[4munderline\033[0m \033[4:3;58;2;224;108;117mcurly red\033[0m \033[4;32mgreen\033[0m \033[3;4;34mitalic underlined\033[0m\r\n'
 printf 'ligatures: -> => != === <= >= :: www /* */ |>\r\n'
 printf 'icons: \356\202\240 main \357\220\230 \363\260\212\242 \356\230\225 \357\200\223 \356\202\260\r\n'
+exec cat"#;
+
+/// An OSC 8 hyperlink and URLs in plain text; the scene hovers the first one with Cmd held.
+const LINKS: &str = r#"printf 'see \033]8;;https://example.com/docs\033\\the docs\033]8;;\033\\ or \033[34mhttps://example.com/a?b=1\033[0m.\r\n'
+printf 'mail mailto:me@example.com, file:///tmp/notes.txt (http://x.org/wiki/A_(b))\r\n'
 exec cat"#;
 
 /// Colors, attributes, wide glyphs and box drawing, then `cat` to echo scripted input.
