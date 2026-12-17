@@ -8,6 +8,7 @@ mod actions;
 mod activity;
 mod bench;
 mod blocks;
+mod bundle;
 mod chrome;
 mod copymode;
 mod find;
@@ -1265,8 +1266,9 @@ fn main() {
         bench::run();
         return;
     }
+    bundle::adopt_login_env();
     let spec = AppSpec {
-        fonts: FONTS,
+        fonts: bundle::fonts(FONTS),
         families: (theme::FAMILY, theme::Font::JetBrainsMono.families()),
         scenes: SCENES,
         setup: Some(setup),

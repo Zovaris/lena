@@ -1,5 +1,6 @@
 //! Shell integration shipped with the app. When the login shell is zsh, the terminal writes
-//! `shell/zsh/.zshenv` and `shell/terminal.zsh` to its cache folder and starts zsh with
+//! `shell/zsh/.zshenv` and `shell/terminal.zsh` to its cache folder (or, in the app bundle, uses
+//! the copies in `Contents/Resources/shell`) and starts zsh with
 //! `ZDOTDIR` pointing there: that `.zshenv` puts the user's `ZDOTDIR` back (zsh then reads their
 //! own startup files as usual), loads their `.zshenv`, and sources `terminal.zsh`, which marks
 //! prompts and commands with OSC 133 and reports the folder with OSC 7. `TERMINAL_SHELL_INTEGRATION`
@@ -23,16 +24,26 @@ pub fn install(dir: &Path) -> std::io::Result<(PathBuf, PathBuf)> {
     Ok((zdotdir, script))
 }
 
-/// The scripts in the cache folder, written once per run; `None` when they cannot be.
+/// The scripts in the app bundle's `Resources/shell`, else written to the cache folder once per
+/// run; `None` when they cannot be.
 fn installed() -> Option<&'static (PathBuf, PathBuf)> {
     static DIRS: OnceLock<Option<(PathBuf, PathBuf)>> = OnceLock::new();
     DIRS.get_or_init(|| {
+        if let Some(bundled) = crate::bundle::resources().and_then(|r| bundled(&r.join("shell"))) {
+            return Some(bundled);
+        }
         let dir = crate::tab::home()?.join("Library/Caches/terminal/shell");
         install(&dir)
             .map_err(|e| eprintln!("terminal: cannot write the shell integration: {e}"))
             .ok()
     })
     .as_ref()
+}
+
+/// The scripts shipped under `dir` in the app bundle, when both are there.
+fn bundled(dir: &Path) -> Option<(PathBuf, PathBuf)> {
+    let (zdotdir, script) = (dir.join("zsh"), dir.join("terminal.zsh"));
+    (zdotdir.join(".zshenv").is_file() && script.is_file()).then_some((zdotdir, script))
 }
 
 /// Points a login zsh at the integration; other shells start untouched.
@@ -77,5 +88,16 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
         let out = String::from_utf8_lossy(&out.stdout);
         assert_eq!(out.lines().last(), Some("yes unset _terminal_precmd"), "{out}");
+    }
+
+    #[test]
+    fn bundled_scripts_are_used_only_when_both_are_there() {
+        let root = std::env::temp_dir().join(format!("terminal-bundled-shell-{}", std::process::id()));
+        let missing = bundled(&root);
+        install(&root).unwrap();
+        let found = bundled(&root);
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(missing, None);
+        assert_eq!(found, Some((root.join("zsh"), root.join("terminal.zsh"))));
     }
 }
