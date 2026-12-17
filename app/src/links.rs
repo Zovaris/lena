@@ -1,0 +1,159 @@
+//! Links on the screen: OSC 8 hyperlinks the app wrote and URLs found in the text. Cmd+hover
+//! underlines one and Cmd+click opens it with `open`.
+
+use crate::vt::PlainRow;
+
+/// Schemes that are found in the text and opened; any other link is ignored.
+const SCHEMES: &[&str] = &["https://", "http://", "file://", "mailto:"];
+
+/// A link on one row: columns `start..end` and where it goes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Link {
+    pub start: u16,
+    pub end: u16,
+    pub uri: String,
+}
+
+/// Whether `uri` uses a scheme the terminal opens.
+pub fn allowed(uri: &str) -> bool {
+    SCHEMES
+        .iter()
+        .any(|s| uri.get(..s.len()).is_some_and(|p| p.eq_ignore_ascii_case(s)) && uri.len() > s.len())
+}
+
+/// URLs in `line` (one character per column), as half-open column ranges.
+pub fn detect(line: &[char]) -> Vec<Link> {
+    let mut out = Vec::new();
+    let mut x = 0;
+    while x < line.len() {
+        let starts_word = x == 0 || !line[x - 1].is_alphanumeric();
+        let scheme = SCHEMES.iter().find(|s| {
+            s.chars()
+                .enumerate()
+                .all(|(i, c)| line.get(x + i).is_some_and(|l| l.eq_ignore_ascii_case(&c)))
+        });
+        let Some(scheme) = scheme.filter(|_| starts_word) else {
+            x += 1;
+            continue;
+        };
+        let mut end = x + scheme.len();
+        while end < line.len() && url_char(line[end]) {
+            end += 1;
+        }
+        end = trim(&line[x..end]) + x;
+        if end > x + scheme.len() {
+            out.push(Link {
+                start: x as u16,
+                end: end as u16,
+                uri: line[x..end].iter().collect(),
+            });
+        }
+        x = end.max(x + 1);
+    }
+    out
+}
+
+fn url_char(c: char) -> bool {
+    !c.is_whitespace() && !c.is_control() && !matches!(c, '<' | '>' | '"' | '\'' | '`' | '│')
+}
+
+/// The length of `url` without trailing punctuation and closing brackets it doesn't open.
+fn trim(url: &[char]) -> usize {
+    let mut end = url.len();
+    while end > 0 {
+        let c = url[end - 1];
+        let unbalanced = |open, close| {
+            c == close
+                && url[..end].iter().filter(|&&d| d == open).count()
+                    < url[..end].iter().filter(|&&d| d == close).count()
+        };
+        if matches!(c, '.' | ',' | ';' | ':' | '!' | '?')
+            || unbalanced('(', ')')
+            || unbalanced('[', ']')
+            || unbalanced('{', '}')
+        {
+            end -= 1;
+        } else {
+            break;
+        }
+    }
+    end
+}
+
+/// The link at column `x` of a row: an OSC 8 hyperlink first, else a URL in the text.
+pub fn at(row: &PlainRow, line: &[char], x: u16) -> Option<Link> {
+    if let Some((start, end, uri)) = row.links.iter().find(|(a, b, _)| (*a..*b).contains(&x)) {
+        return allowed(uri).then(|| Link {
+            start: *start,
+            end: *end,
+            uri: uri.clone(),
+        });
+    }
+    detect(line).into_iter().find(|l| (l.start..l.end).contains(&x))
+}
+
+/// Opens `uri` with the default app for its scheme.
+pub fn open(uri: &str) {
+    if !allowed(uri) {
+        return;
+    }
+    if let Err(e) = std::process::Command::new("/usr/bin/open").arg(uri).spawn() {
+        eprintln!("terminal: cannot open {uri}: {e}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn found(text: &str) -> Vec<String> {
+        detect(&text.chars().collect::<Vec<_>>())
+            .into_iter()
+            .map(|l| l.uri)
+            .collect()
+    }
+
+    #[test]
+    fn urls_are_found_without_trailing_punctuation() {
+        assert_eq!(found("see https://example.com/a?b=1."), ["https://example.com/a?b=1"]);
+        assert_eq!(found("(http://x.org/wiki/A_(b)) ok"), ["http://x.org/wiki/A_(b)"]);
+        assert_eq!(
+            found("mail mailto:me@example.com, file:///tmp/a.txt"),
+            ["mailto:me@example.com", "file:///tmp/a.txt"]
+        );
+        assert_eq!(found("<https://a.b/c>"), ["https://a.b/c"]);
+    }
+
+    #[test]
+    fn other_schemes_and_bare_prefixes_are_ignored() {
+        assert!(found("ftp://example.com ssh://host javascript:alert(1)").is_empty());
+        assert!(found("https:// xhttps://a.b").is_empty());
+        assert!(!allowed("javascript:alert(1)"));
+        assert!(!allowed("-a"));
+        assert!(allowed("HTTPS://example.com"));
+    }
+
+    #[test]
+    fn columns_count_characters_not_bytes() {
+        let line: Vec<char> = "ñ é https://a.b".chars().collect();
+        let link = &detect(&line)[0];
+        assert_eq!((link.start, link.end), (4, 15));
+    }
+
+    #[test]
+    fn a_hyperlink_wins_over_the_text_under_it() {
+        let row = PlainRow {
+            text: "docs https://a.b".into(),
+            links: vec![(0, 4, "https://docs.rs".into()), (5, 16, "javascript:x".into())],
+            ..PlainRow::default()
+        };
+        let line: Vec<char> = row.text.chars().collect();
+        assert_eq!(at(&row, &line, 2).map(|l| l.uri), Some("https://docs.rs".into()));
+        assert_eq!(
+            at(&row, &line, 7),
+            None,
+            "a hyperlink with another scheme is not opened"
+        );
+        assert_eq!(at(&row, &line, 4), None);
+    }
+}

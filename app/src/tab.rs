@@ -9,9 +9,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use rune::text::Span;
 use rune::{GridRow, TextStyle, Waker};
 
+use crate::links::{self, Link};
 use crate::probe::Place;
 use crate::selection::{HIGHLIGHT, Selection};
-use crate::theme::{CELL_H, FONT_SIZE, MONO_FAMILIES, color};
+use crate::theme::{CELL_H, FG, FONT_SIZE, MONO_FAMILIES, color};
 use crate::vt::{self, Handle, PlainRow};
 
 pub struct Tab {
@@ -38,6 +39,8 @@ pub struct Tab {
     /// What the input method is composing, drawn at the cursor until it commits.
     pub preedit: String,
     pub place: Place,
+    /// The cell under the pointer while Cmd is held, where a link is underlined.
+    pub pointer: Option<(u16, u16)>,
 }
 
 impl Tab {
@@ -57,6 +60,7 @@ impl Tab {
             cursor: (0, 0),
             preedit: String::new(),
             place: Place::default(),
+            pointer: None,
         }
     }
 
@@ -96,7 +100,7 @@ impl Tab {
                 {
                     self.selection = None;
                 }
-                self.rows[y] = Rc::new(grid_row(&row, None));
+                self.rows[y] = Rc::new(grid_row(&row, None, None));
                 self.lines[y] = line;
                 self.plain[y] = row;
             }
@@ -105,18 +109,34 @@ impl Tab {
         changed
     }
 
-    /// The rows to draw, with the selection highlighted.
+    /// The link under the pointer while Cmd is held, and its row.
+    pub fn hovered(&self) -> Option<(u16, Link)> {
+        let (x, y) = self.pointer?;
+        let row = self.plain.get(usize::from(y))?;
+        let line = self.lines.get(usize::from(y))?;
+        links::at(row, line, x).map(|link| (y, link))
+    }
+
+    /// The rows to draw, with the selection highlighted and the hovered link underlined.
     pub fn visible_rows(&self) -> Vec<Rc<GridRow>> {
-        let Some(sel) = self.selection else {
+        let hovered = self.hovered();
+        if self.selection.is_none() && hovered.is_none() {
             return self.rows.clone();
-        };
+        }
         (0..self.rows.len())
             .map(|y| {
-                let cols = sel.columns(&self.lines, y as u16, self.cols);
-                match (cols, self.plain.get(y)) {
-                    (Some(cols), Some(plain)) => Rc::new(grid_row(plain, Some(cols))),
-                    (Some(cols), None) => Rc::new(empty_row().fill(cols.0, cols.1, color(HIGHLIGHT))),
-                    (None, _) => self.rows[y].clone(),
+                let cols = self
+                    .selection
+                    .and_then(|sel| sel.columns(&self.lines, y as u16, self.cols));
+                let link = hovered
+                    .as_ref()
+                    .filter(|(ly, _)| usize::from(*ly) == y)
+                    .map(|(_, l)| (l.start, l.end));
+                match (cols, link, self.plain.get(y)) {
+                    (None, None, _) => self.rows[y].clone(),
+                    (_, _, Some(plain)) => Rc::new(grid_row(plain, cols, link)),
+                    (Some(cols), _, None) => Rc::new(empty_row().fill(cols.0, cols.1, color(HIGHLIGHT))),
+                    (None, Some(_), None) => self.rows[y].clone(),
                 }
             })
             .collect()
@@ -207,9 +227,10 @@ fn chars(p: &PlainRow) -> Vec<char> {
     line
 }
 
-/// The row to draw for `p`, with the columns in `selected` highlighted.
-fn grid_row(p: &PlainRow, selected: Option<(u16, u16)>) -> GridRow {
-    let spans = p
+/// The row to draw for `p`, with the columns in `selected` highlighted and those in `underline`
+/// underlined.
+fn grid_row(p: &PlainRow, selected: Option<(u16, u16)>, underline: Option<(u16, u16)>) -> GridRow {
+    let mut spans: Vec<Span> = p
         .spans
         .iter()
         .map(|t| {
@@ -220,6 +241,17 @@ fn grid_row(p: &PlainRow, selected: Option<(u16, u16)>) -> GridRow {
             if t.bold { s.bold() } else { s }
         })
         .collect();
+    if let Some((a, b)) = underline {
+        let byte = |col: u16| {
+            p.text
+                .char_indices()
+                .nth(usize::from(col))
+                .map_or(p.text.len(), |(i, _)| i)
+        };
+        let mut s = Span::new(byte(a), byte(b));
+        s.underline = Some(color(FG));
+        spans.push(s);
+    }
     let mut row = GridRow::new(p.text.clone(), spans, style()).byte_order(true);
     for &(a, b, c) in &p.fills {
         row = row.fill(a, b, color(c));

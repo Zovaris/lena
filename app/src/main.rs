@@ -6,6 +6,7 @@
 
 mod chrome;
 mod keys;
+mod links;
 mod probe;
 mod selection;
 mod settings;
@@ -19,7 +20,8 @@ use std::time::Duration;
 use ghostty_vt::key::Mods as VMods;
 use ghostty_vt::mouse::Action;
 use rune::{
-    Align, App, AppSpec, Cx, Drag, El, Ime, ImePurpose, Key, KeyEvent, OptionAsAlt, Phase, Side, Tx, Waker, col, grid,
+    Align, App, AppSpec, Cursor, Cx, Drag, El, Ime, ImePurpose, Key, KeyEvent, OptionAsAlt, Phase, Side, Tx, Waker,
+    col, grid,
 };
 
 use probe::{Battery, Git, Place, Probe, System};
@@ -425,6 +427,15 @@ fn cell_at(tab: &Tab, x: f32, y: f32) -> Point {
 fn on_drag(tab: &mut Tab, d: &Drag) {
     let at = cell_at(tab, d.x, d.y);
     let mods = d.press_mods();
+    if d.phase == Phase::Down && mods.cmd {
+        tab.pointer = Some(at);
+        if let Some((_, link)) = tab.hovered() {
+            tab.selection = None;
+            tab.reporting = false;
+            links::open(&link.uri);
+            return;
+        }
+    }
     if d.phase == Phase::Down {
         tab.reporting = !mods.shift && tab.term.as_ref().is_some_and(Handle::mouse_tracking);
         tab.selection = (!tab.reporting).then(|| Selection::new(at, Unit::from_clicks(d.clicks)));
@@ -462,7 +473,26 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let screen = grid(tab.cols, CELL_W, CELL_H, tab.visible_rows())
         .key("grid")
         .size(w, h)
-        .on_drag(|s: &mut State, d: &mut Drag, _: &mut Tx| on_drag(&mut s.tabs[s.active], d));
+        .cursor(if tab.hovered().is_some() {
+            Cursor::Pointer
+        } else {
+            Cursor::Default
+        })
+        .on_drag(|s: &mut State, d: &mut Drag, _: &mut Tx| on_drag(&mut s.tabs[s.active], d))
+        .on_pointer_move_local(|s: &mut State, p, tx: &mut Tx| {
+            let tab = &mut s.tabs[s.active];
+            let pointer = tx.mods().cmd.then(|| cell_at(tab, p.x, p.y));
+            if pointer != tab.pointer {
+                tab.pointer = pointer;
+            } else {
+                tx.live_only();
+            }
+        })
+        .on_hover_change(|s: &mut State, inside, _: &mut Tx| {
+            if !inside {
+                s.tabs[s.active].pointer = None;
+            }
+        });
     let body = rune::el()
         .key("body")
         .w_full()
