@@ -13,7 +13,7 @@ use ghostty_vt::mouse;
 use ghostty_vt::render::{CellIterator, RowIterator};
 use ghostty_vt::screen::CellWide;
 use ghostty_vt::style::{Palette, RgbColor, StyleColor, Underline};
-use ghostty_vt::terminal::Mode;
+use ghostty_vt::terminal::{Mode, Point, PointCoordinate};
 use ghostty_vt::{RenderState, Terminal, TerminalOptions};
 use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
 use rune::Waker;
@@ -37,6 +37,8 @@ pub struct PlainRow {
     pub fills: Vec<(u16, u16, Rgb)>,
     /// Wide or multi-codepoint cells drawn on their own: column, text, color.
     pub pinned: Vec<(u16, String, Rgb)>,
+    /// Column ranges of OSC 8 hyperlinks and their URIs.
+    pub links: Vec<(u16, u16, String)>,
 }
 
 /// A byte range of a row's text with its color and attributes.
@@ -452,8 +454,20 @@ impl Screen {
             let has_cursor = cursor.is_some_and(|c| c.1 == y);
             if row.dirty().unwrap_or(true) || has_cursor || previous == Some(y) {
                 cells.clear();
+                let linked = row.raw_row().and_then(|r| r.has_hyperlink()).unwrap_or(false);
+                let mut links: Vec<(u16, u16, String)> = Vec::new();
                 let mut ci = self.cells.update(row)?;
                 while let Some(cell) = ci.next() {
+                    let x = cells.len() as u16;
+                    if linked
+                        && cell.raw_cell().and_then(|c| c.has_hyperlink()).unwrap_or(false)
+                        && let Some(uri) = hyperlink(&self.term, x, y)
+                    {
+                        match links.last_mut() {
+                            Some((_, end, last)) if *end == x && *last == uri => *end = x + 1,
+                            _ => links.push((x, x + 1, uri)),
+                        }
+                    }
                     cells.push(read_cell(cell)?);
                 }
                 if let Some((x, _)) = cursor.filter(|_| has_cursor)
@@ -462,7 +476,10 @@ impl Screen {
                     c.fg = c.bg;
                     c.bg = CURSOR;
                 }
-                changed.push(plain_row(y, &cells));
+                changed.push(PlainRow {
+                    links,
+                    ..plain_row(y, &cells)
+                });
                 row.set_dirty(false).ok();
             }
             y += 1;
@@ -475,6 +492,23 @@ impl Screen {
             cursor,
         })
     }
+}
+
+/// The URI of the OSC 8 hyperlink on the viewport cell at `x`, `y`.
+fn hyperlink(term: &Terminal, x: u16, y: u16) -> Option<String> {
+    let cell = term
+        .grid_ref(Point::Viewport(PointCoordinate { x, y: u32::from(y) }))
+        .ok()?;
+    let mut buf = vec![0; 256];
+    let n = match cell.hyperlink_uri(&mut buf) {
+        Err(ghostty_vt::error::Error::OutOfSpace { required }) => {
+            buf.resize(required, 0);
+            cell.hyperlink_uri(&mut buf).ok()?
+        }
+        r => r.ok()?,
+    };
+    buf.truncate(n);
+    String::from_utf8(buf).ok().filter(|s| !s.is_empty())
 }
 
 fn rgb(c: Rgb) -> RgbColor {
@@ -582,6 +616,7 @@ pub fn plain_row(y: u16, cells: &[Cell]) -> PlainRow {
         spans,
         fills,
         pinned,
+        links: Vec::new(),
     }
 }
 
@@ -690,6 +725,16 @@ mod tests {
             (2 * plain.pixel_width, 2 * plain.pixel_height)
         );
         assert_eq!(plain.pixel_height, 2 * CELL_H as u16);
+    }
+
+    #[test]
+    fn osc8_hyperlinks_reach_the_row() {
+        let mut screen = Screen::new(20, 2).unwrap();
+        screen
+            .term
+            .vt_write(b"a \x1b]8;;https://example.com\x1b\\link\x1b]8;;\x1b\\ b");
+        let batch = screen.changed().unwrap();
+        assert_eq!(batch.changed[0].links, vec![(2, 6, "https://example.com".into())]);
     }
 
     #[test]
