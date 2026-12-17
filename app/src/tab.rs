@@ -4,13 +4,14 @@
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use rune::text::Span;
 use rune::{GridRow, TextStyle, Waker};
 
 use crate::probe::Place;
 use crate::selection::{HIGHLIGHT, Selection};
-use crate::theme::{CELL_H, FONT_SIZE, color};
+use crate::theme::{CELL_H, FONT_SIZE, MONO_FAMILIES, color};
 use crate::vt::{self, Handle, PlainRow};
 
 pub struct Tab {
@@ -168,8 +169,22 @@ pub fn tilde(path: &Path) -> String {
     }
 }
 
+/// Whether the grid joins character sequences such as `->` and `!=` into ligatures; the
+/// `ligatures` setting, set once at startup before any row is drawn.
+pub static LIGATURES: AtomicBool = AtomicBool::new(true);
+
+/// The grid's text style. The families are named rather than Rune's mono slot, which always
+/// turns ligatures off.
 pub fn style() -> TextStyle {
-    TextStyle::new(FONT_SIZE, 400.0).family(rune::Family::Mono).lh(CELL_H)
+    let features = if LIGATURES.load(Ordering::Relaxed) {
+        "'calt' 1, 'liga' 1"
+    } else {
+        "'calt' 0, 'liga' 0, 'clig' 0"
+    };
+    TextStyle::new(FONT_SIZE, 400.0)
+        .family(rune::Family::Named(MONO_FAMILIES))
+        .lh(CELL_H)
+        .features(features)
 }
 
 fn empty_row() -> GridRow {

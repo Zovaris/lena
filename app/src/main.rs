@@ -258,11 +258,14 @@ fn init() -> State {
 }
 
 fn setup(s: &mut State, wake: Waker) {
+    if s.probing {
+        s.settings = Settings::load();
+    }
+    tab::LIGATURES.store(s.settings.ligatures, std::sync::atomic::Ordering::Relaxed);
     for tab in &mut s.tabs {
         tab.start(wake.clone());
     }
     if s.probing {
-        s.settings = Settings::load();
         match Probe::start(wake.clone()) {
             Ok(probe) => s.probe = Some(probe),
             Err(e) => eprintln!("terminal: cannot start the status probe: {e}"),
