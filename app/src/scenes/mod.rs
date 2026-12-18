@@ -171,7 +171,62 @@ pub const SCENES: &[Scene] = &[
             p.type_text("split");
         }
     }),
+    // The same chrome in Spanish, to catch text that runs longer than the English it replaces.
+    ("es-chrome", |s| {
+        chrome_scene(s);
+        spanish(s);
+    }),
+    ("es-full", |s| {
+        chrome_scene(s);
+        s.settings.layout = settings::Layout::Full;
+        s.settings.context_panel = true;
+        s.settings.show_ip = false;
+        spanish(s);
+    }),
+    ("es-settings", |s| {
+        chrome_scene(s);
+        s.modal = true;
+        spanish(s);
+    }),
+    ("es-settings-appearance", |s| {
+        chrome_scene(s);
+        s.modal = true;
+        s.section = crate::chrome::settings_view::Section::Appearance;
+        spanish(s);
+    }),
+    ("es-status-settings", |s| {
+        settings_scene(s);
+        spanish(s);
+    }),
+    ("es-help", |s| {
+        chrome_scene(s);
+        s.help = Some(crate::chrome::help::Help::default());
+        s.update = update::Status::NoReleases;
+        spanish(s);
+    }),
+    ("git-es", |s| {
+        git_scene(s, "git-a");
+        spanish(s);
+    }),
+    ("es-system", |s| {
+        strip_scene(s);
+        spanish(s);
+    }),
+    ("es-palette", |s| {
+        scene(s, PROMPT);
+        spanish(s);
+        s.picker = Some(Picker::palette());
+        if let Some(p) = &mut s.picker {
+            p.type_text("div");
+        }
+    }),
 ];
+
+/// Shows the chrome in Spanish.
+fn spanish(s: &mut State) {
+    s.settings.language = crate::i18n::Language::Es;
+    crate::i18n::set(crate::i18n::Language::Es);
+}
 
 /// One tab running `script`, with no probe so the bars show the same on every machine.
 pub fn scene(s: &mut State, script: &str) {

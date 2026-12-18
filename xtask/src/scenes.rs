@@ -180,6 +180,42 @@ pub(crate) const SCENES: &[Scene] = &[
         name: "password-prompt",
         at: 2.5,
     },
+    Scene {
+        name: "es-chrome",
+        at: 2.5,
+    },
+    Scene {
+        name: "es-full",
+        at: 2.5,
+    },
+    Scene {
+        name: "es-settings",
+        at: 2.5,
+    },
+    Scene {
+        name: "es-settings-appearance",
+        at: 2.5,
+    },
+    Scene {
+        name: "es-status-settings",
+        at: 2.5,
+    },
+    Scene {
+        name: "es-help",
+        at: 2.5,
+    },
+    Scene {
+        name: "git-es",
+        at: 2.5,
+    },
+    Scene {
+        name: "es-system",
+        at: 2.5,
+    },
+    Scene {
+        name: "es-palette",
+        at: 2.5,
+    },
 ];
 
 /// Full-screen apps, recorded into `snapshots/apps/` and compared with `references/`.
