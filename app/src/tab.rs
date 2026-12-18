@@ -9,10 +9,8 @@ use rune::Waker;
 
 use crate::panes::{self, Layout, Pane, PaneId, PaneKind, Rect, Split, Tool};
 
-mod rows;
-
+pub use crate::panes::rows::{LIGATURES, Shaped, style};
 pub use crate::paths::{home, tilde};
-pub use rows::{LIGATURES, Shaped, chars, empty_row, grid_row, style};
 
 /// A tab: its panes and how they are laid out. It reads as its focused pane, so code that works
 /// on "the terminal" of a tab works on the one with focus.

@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use rune::{GridRow, Waker};
 
+use super::rows::{Shaped, chars, empty_row};
 use super::*;
 use crate::activity::Tracker;
 use crate::copymode::CopyMode;
@@ -14,7 +15,6 @@ use crate::probe::Place;
 use crate::quick::Hit;
 use crate::selection::Selection;
 use crate::settings::DEFAULT_SCROLLBACK;
-use crate::tab::{Shaped, chars, empty_row};
 use crate::vt::{self, Found, Handle, PlainRow, Viewport};
 
 /// What a pane runs.

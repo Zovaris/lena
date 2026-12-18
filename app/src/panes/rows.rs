@@ -38,7 +38,7 @@ pub fn empty_row() -> GridRow {
 /// it, so only rows new to the screen are shaped again. Wide and multi-codepoint cells are
 /// shaped one by one, so reshaping a screen of them costs far more than plain text.
 #[derive(Default)]
-pub struct Shaped(pub(super) HashMap<PlainRow, Rc<GridRow>>);
+pub struct Shaped(pub(crate) HashMap<PlainRow, Rc<GridRow>>);
 
 impl Shaped {
     /// The row to draw for `p`, the one already built for the same content when there is one.

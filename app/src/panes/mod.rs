@@ -4,6 +4,7 @@
 
 mod layout;
 mod pane;
+pub mod rows;
 mod tool;
 mod tree;
 mod types;
