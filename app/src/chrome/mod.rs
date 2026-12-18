@@ -209,30 +209,37 @@ pub fn kind(tab: &crate::panes::Pane) -> Kind {
     }
 }
 
-/// The tab's (or a pane's) icon, in the SSH color on a remote host.
-fn kind_icon(tab: &crate::panes::Pane, size: f32, active: bool) -> El {
+/// Every row icon sits in the same 16-point box, so glyphs of different shapes line up.
+pub(crate) fn icon_box(glyph: El) -> El {
+    el().w(16.0).h(16.0).center().child(glyph)
+}
+
+/// The tab's (or a pane's) icon in its box: in the SSH color on a remote host, else `fg` on the
+/// active row and `fg3` on the others. Glyphs that fill more of Lucide's grid (sparkles, the
+/// container) draw a point smaller so they look the same size as the square ones.
+fn kind_icon(tab: &crate::panes::Pane, active: bool) -> El {
     let k = kind(tab);
-    let glyph = match k {
-        Kind::Shell => &icons::SQUARE_TERMINAL,
-        Kind::Editor => &icons::FILE_CODE,
-        Kind::Agent => &icons::SPARKLES,
-        Kind::Docker => &icons::CONTAINER,
-        Kind::Ssh => &icons::SERVER,
-        Kind::Git => &icons::GIT_BRANCH,
-        Kind::System => &icons::GAUGE,
+    let (glyph, size) = match k {
+        Kind::Shell => (&icons::SQUARE_TERMINAL, 15.0),
+        Kind::Editor => (&icons::FILE_CODE, 15.0),
+        Kind::Agent => (&icons::SPARKLES, 14.0),
+        Kind::Docker => (&icons::CONTAINER, 14.0),
+        Kind::Ssh => (&icons::SERVER, 15.0),
+        Kind::Git => (&icons::GIT_BRANCH, 15.0),
+        Kind::System => (&icons::GAUGE, 15.0),
     };
     let ink = match k {
         Kind::Ssh => p().ssh,
-        _ if active => p().dim,
+        _ if active => p().fg,
         _ => p().faint,
     };
-    icon(glyph, size).color(color(ink)).icon_stroke_scale(0.875)
+    icon_box(icon(glyph, size).color(color(ink)).icon_stroke_scale(0.875))
 }
 
 /// The mark for what the tab is doing: an agent waiting (amber), output not yet seen (cyan), or
 /// a spinner while a command runs in a shell. Editors and agents run for long, so they spin not.
 fn activity_mark(tab: &crate::panes::Pane) -> Option<El> {
-    let dot = |c| el().w(6.0).h(6.0).radius(3.0).fill(color(c));
+    let dot = |c| el().w(7.0).h(7.0).radius(3.5).fill(color(c));
     let a = tab.activity();
     if a.waiting {
         Some(dot(p().warn).key("waiting"))
@@ -240,7 +247,7 @@ fn activity_mark(tab: &crate::panes::Pane) -> Option<El> {
         Some(dot(p().cyan).key("unseen"))
     } else if a.running && kind(tab) == Kind::Shell {
         Some(
-            icon(&icons::LOADER_CIRCLE, 11.0)
+            icon(&icons::LOADER_CIRCLE, 13.0)
                 .key("spinner")
                 .color(color(p().faint))
                 .looping(rune::LoopSpec::rotation(1.0)),
@@ -250,15 +257,21 @@ fn activity_mark(tab: &crate::panes::Pane) -> Option<El> {
     }
 }
 
-/// The tab's label: an agent with its task as "claude · Fix login", else the tab's title.
+/// The tab's label: what runs in it, as its caption names it; a split tab joins its panes'
+/// programs, as `zsh + bun run dev`.
 pub(crate) fn label(tab: &Tab) -> String {
-    match &tab.activity().agent {
-        Some(agent) => match &agent.title {
-            Some(task) => format!("{} · {task}", agent.name),
-            None => agent.name.clone(),
-        },
-        None => tab.title(),
+    if tab.splits() < 2 {
+        return caption::heading(tab.focused()).0;
     }
+    let drawer = tab.drawer().map(|(id, _)| id);
+    tab.layout
+        .all()
+        .into_iter()
+        .filter(|&id| Some(id) != drawer)
+        .filter_map(|id| tab.pane(id))
+        .map(|p| caption::heading(p).0)
+        .collect::<Vec<_>>()
+        .join(" + ")
 }
 
 /// How long the pointer rests on a tab before its preview card opens.
@@ -292,7 +305,7 @@ pub fn hover_card(s: &State) -> Option<El> {
     let tab = &s.tabs[i];
     let place = &tab.place;
     let a = tab.activity();
-    let header = rune::row().gap(8.0).center_y().child(kind_icon(tab, 14.0, true)).child(
+    let header = rune::row().gap(8.0).center_y().child(kind_icon(tab, true)).child(
         // The full title, wrapped: a crowded top tab shows only its start.
         text(label(tab))
             .key("hover-card-title")
@@ -370,10 +383,14 @@ fn keycap(keys: &'static str) -> El {
 
 /// [`keycap`] for a label built at run time.
 fn keycap_text(keys: String) -> El {
-    el().px(4.0)
+    el().px(5.0)
+        .min_w(18.0)
+        .h(16.0)
+        .center()
         .radius(4.0)
-        .border(1.0, color(p().line))
-        .child(text(keys).font(mono(10.0, 400.0)).color(color(p().faint)))
+        .fill(color(p().hover))
+        .border(1.0, color(p().line2))
+        .child(text(keys).font(mono(11.0, 400.0)).color(color(p().dim)))
 }
 
 #[cfg(test)]

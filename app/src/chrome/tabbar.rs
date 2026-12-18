@@ -210,7 +210,7 @@ fn top_tab(s: &State, i: usize, width: Option<f32>) -> El {
         .no_window_drag()
         .label(title.clone())
         .on_press(move |s: &mut State| s.active = i)
-        .child(kind_icon(tab, 14.0, active))
+        .child(kind_icon(tab, active))
         .child(
             text(title.clone())
                 .font(ui(13.0, if active { 500.0 } else { 400.0 }))

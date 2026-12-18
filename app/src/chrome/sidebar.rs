@@ -6,14 +6,16 @@
 
 use rune::{El, el, icon, row, text, text_input};
 
-use super::{SIDEBAR_W, TOP, activity_mark, hover_preview, icons, keycap, kind_icon, label, mono, ui};
+use super::{SIDEBAR_W, TOP, activity_mark, hover_preview, icon_box, icons, keycap, kind_icon, label, mono, ui};
 use crate::State;
 use crate::groups::{GroupId, Origin};
+use crate::panes::Pane;
 use crate::tab::Tab;
 use crate::theme::{backdrop, color, p};
 
-const ROW_H: f32 = 28.0;
-const PANE_H: f32 = 24.0;
+const ROW_H: f32 = 30.0;
+const PANE_H: f32 = 26.0;
+const GROUP_H: f32 = 26.0;
 
 /// What a tab row carries while it is dragged: the tab's index.
 #[derive(Clone, Copy, Debug)]
@@ -43,7 +45,8 @@ pub fn view(s: &State) -> El {
             rune::col()
                 .w_full()
                 .px(8.0)
-                .children((0..s.tabs.len()).flat_map(|i| tab_rows(s, i))),
+                .pt(2.0)
+                .children((0..s.tabs.len()).flat_map(|i| tab_rows(s, i, None))),
         ]
     };
     let new_tab = row()
@@ -57,8 +60,8 @@ pub fn view(s: &State) -> El {
         .hover(color(p().hover))
         .label("New tab")
         .on_press(|s: &mut State| s.open_tab())
-        .child(icon(&icons::PLUS, 12.0).color(color(p().faint)))
-        .child(text("New tab").font(ui(12.0, 400.0)).color(color(p().faint)).grow(1.0))
+        .child(icon_box(icon(&icons::PLUS, 14.0).color(color(p().faint))))
+        .child(text("New tab").font(ui(13.0, 400.0)).color(color(p().faint)).grow(1.0))
         .child(keycap("⌘T"));
     rune::col()
         .key("sidebar")
@@ -128,7 +131,7 @@ fn branch(s: &State, origin: Option<&Origin>, tabs: &[usize]) -> Option<String> 
         let git = s.tabs[i].place.git.as_ref()?;
         match origin {
             Some(Origin::Repo(root)) if *root != git.root => None,
-            Some(Origin::Host(_) | Origin::Folder(_)) => None,
+            Some(Origin::Host(_) | Origin::Folder(_) | Origin::Home) => None,
             _ => Some(git),
         }
     })?;
@@ -138,11 +141,37 @@ fn branch(s: &State, origin: Option<&Origin>, tabs: &[usize]) -> Option<String> 
     })
 }
 
+/// The folder hint after a row's title: nothing while the pane sits at its group's root, else
+/// the folder's last name, or the repository's name when it is in another one. With no group
+/// (grouping off), every row says where it is.
+pub fn hint(pane: &Pane, origin: Option<&Origin>, grouped: bool) -> Option<String> {
+    if pane.place.ssh.is_some() || matches!(pane.kind, crate::panes::PaneKind::Tool(_)) {
+        return None;
+    }
+    let cwd = pane.cwd()?;
+    let last = || cwd.file_name().map(|n| n.to_string_lossy().into_owned());
+    let git = pane.place.git.as_ref();
+    if !grouped {
+        return git.map(|g| g.repo.clone()).or_else(|| Some(crate::tab::tilde(cwd)));
+    }
+    match origin {
+        Some(Origin::Repo(root)) => match git {
+            Some(g) if g.root != *root => Some(g.repo.clone()),
+            _ if cwd == root.as_path() => None,
+            _ => last(),
+        },
+        Some(Origin::Home) if Some(cwd) == crate::tab::home().as_deref() => None,
+        Some(Origin::Folder(dir)) if cwd == dir.as_path() => None,
+        Some(Origin::Host(_)) => None,
+        _ => last(),
+    }
+}
+
 /// The dots a collapsed group shows for its tabs: an agent waiting, output not seen, or a
 /// spinner while a command runs.
 fn group_marks(s: &State, id: GroupId, tabs: &[usize]) -> Vec<El> {
     let panes = || tabs.iter().flat_map(|&i| s.tabs[i].panes.iter());
-    let dot = |c, key: String| el().key(key).w(6.0).h(6.0).radius(3.0).fill(color(c));
+    let dot = |c, key: String| el().key(key).w(7.0).h(7.0).radius(3.5).fill(color(c));
     let mut marks = Vec::new();
     if panes().any(|p| p.activity().waiting) {
         marks.push(dot(p().warn, format!("group-waiting-{id}")));
@@ -152,7 +181,7 @@ fn group_marks(s: &State, id: GroupId, tabs: &[usize]) -> Vec<El> {
     }
     if marks.is_empty() && panes().any(|p| p.activity().running) {
         marks.push(
-            icon(&icons::LOADER_CIRCLE, 11.0)
+            icon(&icons::LOADER_CIRCLE, 13.0)
                 .key(format!("group-spinner-{id}"))
                 .color(color(p().faint))
                 .looping(rune::LoopSpec::rotation(1.0)),
@@ -167,6 +196,7 @@ fn group_view(s: &State, at: usize, id: GroupId, tabs: &[usize]) -> El {
     let origin = group.and_then(|g| g.origin.as_ref());
     let collapsed = group.is_some_and(|g| g.collapsed);
     let renaming = s.groups.renaming.as_ref().filter(|r| r.id == id);
+    // Shown while the pointer is on the header, or while the group is collapsed.
     let chevron = el()
         .key(format!("group-toggle-{id}"))
         .w(16.0)
@@ -174,6 +204,7 @@ fn group_view(s: &State, at: usize, id: GroupId, tabs: &[usize]) -> El {
         .radius(4.0)
         .center()
         .hover(color(p().hover))
+        .group_opacity(if collapsed { 1.0 } else { 0.0 }, 1.0)
         .label(if collapsed {
             format!("Expand {name}")
         } else {
@@ -187,57 +218,54 @@ fn group_view(s: &State, at: usize, id: GroupId, tabs: &[usize]) -> El {
                 } else {
                     &icons::CHEVRON_DOWN
                 },
-                11.0,
+                12.0,
             )
             .color(color(p().faint)),
         );
     let title = match renaming {
-        Some(r) => text_input(&r.edit, ui(11.5, 600.0))
+        Some(r) => text_input(&r.edit, ui(12.0, 600.0))
             .key("group-rename")
             .single_line()
             .grow(1.0)
             .shrink()
             .px(4.0)
             .radius(4.0)
-            .border(1.0, color(p().line))
+            .border(1.0, color(p().line2))
             .color(color(p().fg))
             .label("Group name")
             .on_edit(|s: &mut State| &mut s.groups.renaming.as_mut().expect("renaming").edit)
             .on_submit(|s: &mut State, _: &mut rune::Tx| s.finish_rename(true)),
         None => text(name.clone())
             .key(format!("group-name-{id}"))
-            .font(ui(11.5, 600.0))
+            .font(ui(12.0, 600.0))
             .color(color(p().dim))
             .max_lines(1)
             .on_double_press(move |s: &mut State| s.start_rename(id)),
     };
+    let meta = |glyph: Option<&'static rune::Icon>, label: String, ink| {
+        row()
+            .gap(4.0)
+            .center_y()
+            .shrink()
+            .children(glyph.map(|g| icon(g, 12.0).color(color(ink))))
+            .child(
+                text(label)
+                    .font(mono(12.0, 400.0))
+                    .color(color(ink))
+                    .max_lines(1)
+                    .shrink(),
+            )
+    };
     let end = if renaming.is_some() {
         None
     } else if collapsed {
-        Some(row().gap(4.0).center_y().children(group_marks(s, id, tabs)))
-    } else if let Some(Origin::Host(_)) = origin {
-        Some(
-            row()
-                .gap(4.0)
-                .center_y()
-                .child(icon(&icons::SERVER, 11.0).color(color(p().ssh)))
-                .child(text("ssh").font(mono(10.5, 400.0)).color(color(p().ssh))),
-        )
+        Some(row().gap(6.0).center_y().children(group_marks(s, id, tabs)))
     } else {
-        branch(s, origin, tabs).map(|label| {
-            row()
-                .gap(4.0)
-                .center_y()
-                .shrink()
-                .child(icon(&icons::GIT_BRANCH, 11.0).color(color(p().faint)))
-                .child(
-                    text(label)
-                        .font(mono(10.5, 400.0))
-                        .color(color(p().faint))
-                        .max_lines(1)
-                        .shrink(),
-                )
-        })
+        match origin {
+            Some(Origin::Host(_)) => Some(meta(Some(&icons::SERVER), "ssh".into(), p().ssh)),
+            Some(Origin::Home) => Some(meta(None, "~".into(), p().faint)),
+            _ => branch(s, origin, tabs).map(|b| meta(Some(&icons::GIT_BRANCH), b, p().faint)),
+        }
     };
     let close = (id != 0).then(|| {
         el().key(format!("group-close-{id}"))
@@ -245,24 +273,23 @@ fn group_view(s: &State, at: usize, id: GroupId, tabs: &[usize]) -> El {
             .h(16.0)
             .radius(4.0)
             .center()
-            .hover(color(p().line))
+            .hover(color(p().line2))
             .group_opacity(0.0, 1.0)
             .label(format!("Close {name}"))
             .on_press(move |s: &mut State, tx: &mut rune::Tx| s.ask_close_group(id, tx))
-            .child(icon(&icons::X, 11.0).color(color(p().dim)))
+            .child(icon(&icons::X, 12.0).color(color(p().dim)))
     });
     let header = row()
         .key(format!("group-{at}"))
-        .h(24.0)
-        .pl(2.0)
-        .pr(4.0)
-        .gap(4.0)
+        .h(GROUP_H)
+        .px(8.0)
+        .gap(6.0)
         .center_y()
         .hover_group()
         .label(name)
         .on_payload_drop_as(move |s: &mut State, d: &TabDrag, _, _: &mut rune::Tx| s.move_tab(d.0, id, None))
-        .child(chevron)
         .child(title)
+        .child(chevron)
         .child(el().grow(1.0))
         .children(end)
         .children(close);
@@ -271,11 +298,11 @@ fn group_view(s: &State, at: usize, id: GroupId, tabs: &[usize]) -> El {
         .iter()
         .copied()
         .filter(|&i| !collapsed || i == s.active)
-        .flat_map(|i| tab_rows(s, i));
+        .flat_map(|i| tab_rows(s, i, Some(origin)));
     rune::col()
         .w_full()
         .px(8.0)
-        .pt(if at == 0 { 0.0 } else { 8.0 })
+        .pt(if at == 0 { 2.0 } else { 14.0 })
         .child(header)
         .children(shown)
 }
@@ -286,83 +313,112 @@ fn panes_open(s: &State, i: usize) -> bool {
     tab.splits() > 1 && tab.group.expanded.unwrap_or(i == s.active)
 }
 
-/// Tab `i`'s row, then its panes' rows while they are open.
-fn tab_rows(s: &State, i: usize) -> Vec<El> {
-    let mut rows = vec![tab_row(s, i)];
+/// Tab `i`'s row, then its panes' rows behind a guide line while they are open. `group` is the
+/// tab's group's origin, `None` while tabs are not grouped.
+fn tab_rows(s: &State, i: usize, group: Option<Option<&Origin>>) -> Vec<El> {
+    let mut rows = vec![tab_row(s, i, group)];
     if panes_open(s, i) {
         let tab = &s.tabs[i];
-        rows.extend(
-            tab.layout
-                .all()
-                .into_iter()
-                .filter(|&id| tab.layout.hidden != Some(id))
-                .map(|id| pane_row(s, i, tab, id)),
+        rows.push(
+            rune::col()
+                .key(format!("panes-of-{i}"))
+                .w_full()
+                .ml(15.0)
+                .my(2.0)
+                .pl(8.0)
+                .border_sides([0.0, 0.0, 0.0, 1.0], color(p().line2))
+                .children(
+                    tab.layout
+                        .all()
+                        .into_iter()
+                        .filter(|&id| tab.layout.hidden != Some(id))
+                        .map(|id| pane_row(s, i, tab, id, group)),
+                ),
         );
     }
     rows
 }
 
-fn pane_row(s: &State, i: usize, tab: &Tab, id: crate::panes::PaneId) -> El {
+/// A hint's text after a title: mono, faint, cut before the title is.
+fn hint_text(h: String, ink: crate::theme::Rgb) -> El {
+    text(h)
+        .font(mono(12.0, 400.0))
+        .color(color(ink))
+        .max_lines(1)
+        .max_w(96.0)
+        .shrink()
+}
+
+fn pane_row(s: &State, i: usize, tab: &Tab, id: crate::panes::PaneId, group: Option<Option<&Origin>>) -> El {
     let Some(pane) = tab.pane(id) else { return el() };
     let focused = i == s.active && tab.layout.focus == id;
-    let title = pane.title();
+    let title = super::caption::heading(pane).0;
+    let hint = hint(pane, group.flatten(), group.is_some());
     row()
         .key(format!("pane-{i}-{id}"))
         .h(PANE_H)
-        .ml(22.0)
-        .pl(8.0)
-        .pr(8.0)
+        .px(8.0)
         .gap(8.0)
         .radius(6.0)
         .center_y()
         .hover(color(p().hover))
         .label(format!("Focus {title}"))
         .on_press(move |s: &mut State| s.focus_pane(i, id))
-        .child(kind_icon(pane, 12.0, focused))
         .child(
             text(title)
-                .font(ui(12.0, if focused { 500.0 } else { 400.0 }))
+                .font(ui(12.5, 400.0))
                 .color(color(if focused { p().fg } else { p().faint }))
                 .max_lines(1)
-                .grow(1.0)
                 .shrink(),
         )
+        .children(hint.map(|h| hint_text(h, p().faint)))
+        .child(el().grow(1.0))
         .children(activity_mark(pane))
 }
 
-fn tab_row(s: &State, i: usize) -> El {
+fn tab_row(s: &State, i: usize, group: Option<Option<&Origin>>) -> El {
     let tab = &s.tabs[i];
     let active = i == s.active;
     let title = label(tab);
     let panes = tab.splits();
-    let split = (panes > 1).then(|| {
-        let open = panes_open(s, i);
+    let open = panes_open(s, i);
+    // A split tab's rows carry their own hints.
+    let hint = (panes == 1)
+        .then(|| hint(tab.focused(), group.flatten(), group.is_some()))
+        .flatten();
+    let split = (panes > 1 && !open).then(|| {
         row()
             .key(format!("panes-{i}"))
             .h(18.0)
             .px(3.0)
-            .gap(2.0)
+            .gap(3.0)
             .radius(4.0)
             .center_y()
-            .hover(color(p().line))
-            .label(if open { "Hide panes" } else { "Show panes" })
+            .hover(color(p().line2))
+            .label("Show panes")
             .on_press(move |s: &mut State| {
                 if let Some(tab) = s.tabs.get_mut(i) {
-                    tab.group.expanded = Some(!open);
+                    tab.group.expanded = Some(true);
                 }
             })
-            .child(text(panes.to_string()).font(mono(10.5, 400.0)).color(color(p().faint)))
-            .child(
-                icon(
-                    if open {
-                        &icons::CHEVRON_DOWN
-                    } else {
-                        &icons::CHEVRON_RIGHT
-                    },
-                    11.0,
-                )
-                .color(color(p().faint)),
-            )
+            .child(text(panes.to_string()).font(mono(12.0, 400.0)).color(color(p().faint)))
+            .child(icon(&icons::PANEL_LEFT, 12.0).color(color(p().faint)))
+    });
+    let fold = (panes > 1 && open).then(|| {
+        el().key(format!("panes-{i}"))
+            .w(18.0)
+            .h(18.0)
+            .radius(4.0)
+            .center()
+            .hover(color(p().line2))
+            .group_opacity(0.0, 1.0)
+            .label("Hide panes")
+            .on_press(move |s: &mut State| {
+                if let Some(tab) = s.tabs.get_mut(i) {
+                    tab.group.expanded = Some(false);
+                }
+            })
+            .child(icon(&icons::CHEVRON_DOWN, 12.0).color(color(p().faint)))
     });
     let close = el()
         .key(format!("close-{i}"))
@@ -370,7 +426,7 @@ fn tab_row(s: &State, i: usize) -> El {
         .h(18.0)
         .radius(4.0)
         .center()
-        .hover(color(p().line))
+        .hover(color(p().line2))
         .group_opacity(0.0, 1.0)
         .label(format!("Close {title}"))
         .on_press(move |s: &mut State, tx: &mut rune::Tx| s.close_or_quit(i, tx))
@@ -378,8 +434,7 @@ fn tab_row(s: &State, i: usize) -> El {
     let mut tab_row = row()
         .key(format!("tab-{i}"))
         .h(ROW_H)
-        .pl(8.0)
-        .pr(4.0)
+        .px(8.0)
         .gap(8.0)
         .radius(6.0)
         .center_y()
@@ -397,23 +452,24 @@ fn tab_row(s: &State, i: usize) -> El {
             let before = if d.0 < i { i + 1 } else { i };
             s.move_tab(d.0, group, Some(before));
         })
-        .child(kind_icon(tab, 14.0, active))
+        .child(kind_icon(tab, active))
         .child(
             text(title)
-                .font(ui(12.5, if active { 500.0 } else { 400.0 }))
+                .font(ui(13.0, if active { 500.0 } else { 400.0 }))
                 .color(color(if active { p().fg } else { p().dim }))
                 .max_lines(1)
-                .grow(1.0)
                 .shrink(),
         )
+        .children(hint.map(|h| hint_text(h, if active { p().dim } else { p().faint })))
+        .child(el().grow(1.0))
         .children(split)
+        .children(fold)
         .children(activity_mark(tab))
         .child(close);
     tab_row = hover_preview(tab_row, i);
-    tab_row = if active {
-        tab_row.fill(backdrop(s.surface()))
+    if active {
+        tab_row.fill(color(p().raised))
     } else {
         tab_row.hover(color(p().hover))
-    };
-    tab_row
+    }
 }
