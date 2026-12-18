@@ -48,6 +48,22 @@ pub struct Activity {
     pub ssh_host: Option<String>,
     /// The exit status of the last command, when the shell reported it.
     pub last_exit: Option<i32>,
+    /// When the running command started.
+    pub since: Option<Instant>,
+    /// When the agent started waiting for you.
+    pub waiting_since: Option<Instant>,
+    /// The last command, when it failed: until another one starts.
+    pub failed: Option<Failed>,
+}
+
+/// A command that ended with a non-zero status.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Failed {
+    /// Its name, as the probe saw it.
+    pub command: Option<String>,
+    pub exit: i32,
+    /// How long it ran.
+    pub took: Duration,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -148,6 +164,16 @@ impl Tracker {
             self.activity.reason = None;
             self.activity.unseen_output = false;
         }
+        if !self.activity.running {
+            self.activity.since = None;
+        } else if self.started.is_some() {
+            self.activity.since = self.started;
+        }
+        self.activity.waiting_since = match (self.activity.waiting, self.activity.waiting_since) {
+            (true, None) => Some(now),
+            (true, at) => at,
+            (false, _) => None,
+        };
         out
     }
 
@@ -185,6 +211,7 @@ impl Tracker {
         match (self.activity.running, program) {
             (false, Some(p)) => {
                 self.activity.running = true;
+                self.activity.failed = None;
                 self.started = Some(now);
                 self.command = Some(p);
                 None
@@ -216,6 +243,7 @@ impl Tracker {
             Signal::CommandStart => {
                 self.marks = true;
                 self.activity.running = true;
+                self.activity.failed = None;
                 self.started = Some(now);
                 self.command = None;
                 None
@@ -255,6 +283,13 @@ impl Tracker {
         }
         let started = self.started.take()?;
         let command = self.command.take();
+        if let Some(code) = exit.filter(|c| *c != 0) {
+            self.activity.failed = Some(Failed {
+                command: command.clone(),
+                exit: code,
+                took: now.duration_since(started),
+            });
+        }
         (now.duration_since(started) >= LONG_COMMAND).then(|| {
             let title = command.unwrap_or_else(|| "Command".into());
             self.notice(Reason::Finished(exit), title, None)
