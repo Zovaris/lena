@@ -258,7 +258,9 @@ fn about(status: &Status) -> El {
         )
         .child(text("Check for updates").font(ui(12.0, 400.0)).color(color(p().dim)));
     if !checking {
-        button = button.hover(color(p().hover)).on_press(check_updates);
+        button = button
+            .hover(color(p().hover))
+            .on_press(crate::chrome::intent(crate::actions::Action::CheckUpdates));
     }
     row()
         .key("help-about")

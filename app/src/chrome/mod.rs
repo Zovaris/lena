@@ -178,19 +178,21 @@ impl Insets {
 pub use crate::panes::Tool;
 
 /// Opens the panel for `tool` beside the focused pane, or closes it when the tab shows it.
-pub fn on_open_tool(s: &mut State, tool: Tool) {
-    s.open_tool(tool, crate::panes::Split::Right);
+pub fn on_open_tool(tool: Tool) -> impl Fn(&mut State, &mut rune::Tx) + 'static {
+    intent(crate::actions::Action::Tool(tool))
 }
 
-/// Opens the settings at the section last shown.
-pub fn on_open_settings(s: &mut State) {
-    s.open_settings();
+/// A press handler that asks the app for `action`, as its shortcut would.
+pub fn intent(action: crate::actions::Action) -> impl Fn(&mut State, &mut rune::Tx) + 'static {
+    move |s: &mut State, tx: &mut rune::Tx| {
+        crate::intent::Intents::act(s, action, tx);
+    }
 }
 
 /// The button that opens or closes the sidebar.
 fn toggle_sidebar() -> El {
     icon_button("toggle-sidebar", "Toggle sidebar (⌘B)", &icons::PANEL_LEFT)
-        .on_press(|s: &mut State| s.sidebar = !s.sidebar)
+        .on_press(intent(crate::actions::Action::ToggleSidebar))
 }
 
 /// What a tab runs, as its icon tells.

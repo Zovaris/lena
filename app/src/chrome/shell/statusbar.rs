@@ -51,7 +51,7 @@ pub fn view(s: &State, width: f32) -> El {
         .hover(color(p().hover))
         .label("Context panel (⇧⌘B)")
         .help("Context panel (⇧⌘B)")
-        .on_press(crate::chrome::context::toggle)
+        .on_press(crate::chrome::intent(crate::actions::Action::ContextPanel))
         .child(icon(&icons::PANEL_RIGHT, 13.0).color(color(if panel { p().fg } else { p().faint })));
     let toggle = if panel { toggle.fill(color(p().raised)) } else { toggle };
     bar(s, s.settings.bar_items(), width - FRAME_W, !panel)
@@ -168,7 +168,7 @@ fn parts(s: &State, items: Items, addresses: bool, now: Instant) -> Vec<Part> {
         let said = format!("{} changed", git.changed + git.untracked);
         let el = plain("changes")
             .label(format!("{} changed, {} untracked", git.changed, git.untracked))
-            .on_press(|s: &mut State| on_open_tool(s, Tool::GitView))
+            .on_press(on_open_tool(Tool::GitView))
             .child(value(&said, p().warn));
         out.push(Part::new(Item::Changes, el, false, &[&said]));
     }
@@ -271,7 +271,7 @@ fn parts(s: &State, items: Items, addresses: bool, now: Instant) -> Vec<Part> {
             system.clock.clone()
         };
         let el = plain("clock")
-            .on_press(|s: &mut State| on_open_tool(s, Tool::System))
+            .on_press(on_open_tool(Tool::System))
             .child(value(&time, p().fg));
         out.push(Part::new(Item::Clock, el, false, &[&time]));
     }
@@ -466,7 +466,7 @@ fn segment(key: &'static str, glyph: &'static Icon, tool: Option<Tool>, ink: Rgb
         .gap(6.0)
         .child(icon(glyph, 13.0).color(color(ink)).icon_stroke_scale(0.875));
     match tool {
-        Some(tool) => el.on_press(move |s: &mut State| on_open_tool(s, tool)),
+        Some(tool) => el.on_press(on_open_tool(tool)),
         None => el,
     }
 }

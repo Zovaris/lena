@@ -61,7 +61,7 @@ pub fn view(s: &State) -> El {
         .center_y()
         .hover(color(p().hover))
         .label("New tab")
-        .on_press(|s: &mut State| s.open_tab())
+        .on_press(crate::chrome::intent(crate::actions::Action::NewTab))
         .child(icon_box(icon(&icons::PLUS, 14.0).color(color(p().faint))))
         .child(text("New tab").font(ui(13.0, 400.0)).color(color(p().faint)).grow(1.0))
         .child(shortcut("⌘T"));
@@ -97,11 +97,8 @@ pub fn view(s: &State) -> El {
 /// settings on the right.
 fn footer() -> El {
     use crate::actions::Action;
-    let run = |key, label, glyph, action: Action| {
-        icon_button(key, label, glyph).on_press(move |s: &mut State, tx: &mut rune::Tx| {
-            crate::intent::Intents::act(s, action, tx);
-        })
-    };
+    let run =
+        |key, label, glyph, action: Action| icon_button(key, label, glyph).on_press(crate::chrome::intent(action));
     row()
         .key("sidebar-foot")
         .w_full()
@@ -124,7 +121,10 @@ fn footer() -> El {
             &icons::KEYBOARD,
             Action::Help,
         ))
-        .child(icon_button("settings", "Settings (⌘,)", &icons::SETTINGS).on_press(crate::chrome::on_open_settings))
+        .child(
+            icon_button("settings", "Settings (⌘,)", &icons::SETTINGS)
+                .on_press(crate::chrome::intent(crate::actions::Action::Settings)),
+        )
 }
 
 /// The branch (and worktree) of the group's repository, as one of its tabs last saw it.

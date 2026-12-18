@@ -110,12 +110,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .on_press(open_list)
             .child(text(format!("+{hidden}")).font(mono(12.0, 400.0)).color(color(p().dim)))
     });
-    let new_tab = icon_button("new-tab", "New tab (⌘T)", &icons::PLUS).on_press(|s: &mut State| s.open_tab());
-    let palette =
-        icon_button("palette", "Command palette (⇧⌘P)", &icons::SEARCH).on_press(|s: &mut State, tx: &mut Tx| {
-            crate::intent::Intents::act(s, crate::actions::Action::Palette, tx);
-        });
-    let settings = icon_button("settings", "Settings (⌘,)", &icons::SETTINGS).on_press(crate::chrome::on_open_settings);
+    let new_tab = icon_button("new-tab", "New tab (⌘T)", &icons::PLUS)
+        .on_press(crate::chrome::intent(crate::actions::Action::NewTab));
+    let palette = icon_button("palette", "Command palette (⇧⌘P)", &icons::SEARCH)
+        .on_press(crate::chrome::intent(crate::actions::Action::Palette));
+    let settings = icon_button("settings", "Settings (⌘,)", &icons::SETTINGS)
+        .on_press(crate::chrome::intent(crate::actions::Action::Settings));
     row()
         .key("tabbar")
         .w_full()

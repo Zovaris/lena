@@ -154,9 +154,7 @@ pub fn hint_view(origin: (f32, f32), cursor: (u16, u16)) -> El {
         .hover(color(p().hover))
         .role("button")
         .label("Paste a saved password")
-        .on_press(|s: &mut State| {
-            s.run(Action::PastePassword);
-        })
+        .on_press(crate::chrome::intent(Action::PastePassword))
         .child(icon(&icons::KEY_ROUND, 11.0).color(color(p().faint)))
         .child(
             text("Paste a saved password")
