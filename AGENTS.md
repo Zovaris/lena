@@ -7,6 +7,7 @@
 - Snapshots: `cargo xtask snapshot` renders each scene headless into `snapshots/out/` and compares it with `snapshots/<scene>.png`; `cargo xtask snapshot --update` rewrites the references; `cargo xtask snapshot --apps` records vim, btop, lazygit and Zellij into `snapshots/apps/`.
 - Scenes and fixtures: the snapshot scenes (`app/src/scenes/`) and the fixed data they draw (`sample()`, `fixture()`, `set_activity`, ...) are gated with `#[cfg(any(test, feature = "tooling"))]`, so the release build ships none of them. `cargo xtask snapshot` runs the app with `--features tooling`, which compiles them in; gate any new scene-only helper the same way.
 - Tests: a test module over ~150 lines lives in a sibling `tests.rs` (`#[cfg(test)] mod tests;`); the window-level tests that drive `State` through the scenes live in `app/src/tests/`.
+- UI text: every string the chrome shows goes through `t!("key")` / `t!("key", name = value)` / `tn!("key", count)` (`app/src/i18n/`), with its English in `app/locales/app/en.json` and the other languages beside it; a key missing from `en.json` fails the build, and `cargo test i18n` checks that every locale has every key with the same `{{placeholders}}` and that no literal UI text slips into the chrome. Terminal content, commands, chords, config keys and product names stay untranslated. Adding a language: see [docs/i18n.md](docs/i18n.md).
 - Settings: `~/.config/lena/config`, one `key = value` per line; see `app/src/config/settings/mod.rs`.
 - Reference comparison: `scripts/reference/capture.sh` captures WezTerm screenshots into `references/`; `cargo xtask compare` reports how far the app is from them.
 - Benchmark: `cargo xtask bench` prints p50/p99 frame cost for a 200×60 screen of dense emoji and CJK against the 120 Hz budget (8.33 ms).
@@ -19,6 +20,7 @@
 - `main.rs`: entry point, module list and the crate-root re-exports.
 - `app/`: the window's `State`, action dispatch (`perform`), input routing, polling, the root view and the tab-group commands.
 - `intent.rs`: what the chrome and pickers ask the app for.
+- `i18n/`: the compiled-in message catalogs (`app/locales/`), the `t!`/`tn!` macros and the `language` setting.
 - `config/`: `settings/` (the config file), `theme`, `actions/` (the `ACTIONS` table, chords, categories) and `keymap` (`keybind` lines).
 - `input/`: key encoding, selection, quick select, copy mode, find, links and fuzzy matching.
 - `blocks/`: OSC 133 command blocks and the `gutter` that draws their marks.
