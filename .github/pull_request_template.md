@@ -19,6 +19,6 @@
 - [ ] Title follows Conventional Commits (`feat:`, `fix:`, `docs:`, ...)
 - [ ] `cargo fmt --all --check` and `cargo clippy --workspace --all-targets --all-features -- -D warnings` are clean
 - [ ] `cargo test --workspace` passes
-- [ ] `cargo xtask snapshot` passes; references updated only for intended changes
+- [ ] `cargo xtask snapshot` passes (if you have the reference images); references updated only for intended changes
 - [ ] New UI text goes through `t!()` with keys in both `en.json` and `es.json` (see docs/i18n.md)
 - [ ] CHANGELOG.md updated for user-facing changes

@@ -1,25 +1,52 @@
 //! `cargo xtask snapshot`: renders each scene headless and compares it with its reference.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 
 use crate::root;
 use crate::scenes::{APP_SIZE, APPS, CHANNEL_TOLERANCE, GIT_SIZE, MAX_CHANGED, SCENES, Scene};
 
+/// Where the reference images live: `$LENA_SNAPSHOTS`, else `../terminal-lab/snapshots/` next to
+/// this checkout. They are kept out of this repository.
+fn references(root: &Path) -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("LENA_SNAPSHOTS").filter(|d| !d.is_empty()) {
+        return Some(PathBuf::from(dir));
+    }
+    let lab = root.parent()?.join("terminal-lab/snapshots");
+    lab.is_dir().then_some(lab)
+}
+
 pub(crate) fn snapshot(update: bool) -> ExitCode {
     let root = root();
     let out_dir = root.join("snapshots/out");
     std::fs::create_dir_all(&out_dir).unwrap();
+    let refs = references(&root);
+    match &refs {
+        Some(dir) if update => std::fs::create_dir_all(dir).unwrap(),
+        Some(dir) if !dir.is_dir() => {
+            eprintln!("LENA_SNAPSHOTS={} is not a directory", dir.display());
+            return ExitCode::FAILURE;
+        }
+        Some(_) => {}
+        None => println!(
+            "no reference images found (set LENA_SNAPSHOTS or clone terminal-lab next to this repo); rendering only"
+        ),
+    }
+    let scripts = root.join("xtask/scenes");
     let mut failed = false;
     for Scene { name: scene, at } in SCENES {
         let out = out_dir.join(format!("{scene}.png"));
         let size = scene.starts_with("git-").then_some(GIT_SIZE);
-        if !render(&root, scene, *at, Clock::Settled, size, &root.join("snapshots"), &out) {
+        if !render(&root, scene, *at, Clock::Settled, size, &scripts, &out) {
             eprintln!("{scene}: render failed");
             failed = true;
             continue;
         }
-        let reference = root.join(format!("snapshots/{scene}.png"));
+        let Some(refs) = &refs else {
+            println!("{scene}: rendered to {}", out.display());
+            continue;
+        };
+        let reference = refs.join(format!("{scene}.png"));
         if update || !reference.exists() {
             std::fs::copy(&out, &reference).unwrap();
             println!("{scene}: reference written to {}", reference.display());
@@ -47,11 +74,13 @@ pub(crate) fn snapshot(update: bool) -> ExitCode {
 
 pub(crate) fn apps() -> ExitCode {
     let root = root();
-    let dir = root.join("snapshots/apps");
+    let dir = root.join("snapshots/out/apps");
+    std::fs::create_dir_all(&dir).unwrap();
+    let scripts = root.join("xtask/scenes/apps");
     let mut failed = false;
     for Scene { name, at } in APPS {
         let out = dir.join(format!("{name}.png"));
-        if render(&root, name, *at, Clock::Wall, Some(APP_SIZE), &dir, &out) {
+        if render(&root, name, *at, Clock::Wall, Some(APP_SIZE), &scripts, &out) {
             println!("{name}: written to {}", out.display());
         } else {
             eprintln!("{name}: render failed");

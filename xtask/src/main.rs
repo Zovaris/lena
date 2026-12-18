@@ -1,6 +1,6 @@
 //! Repository tasks. `cargo xtask snapshot [--update]` renders every scene headless and
-//! compares it with the reference PNG in `snapshots/`. `cargo xtask snapshot --apps` records the
-//! full-screen apps (vim, btop, lazygit, Zellij) into `snapshots/apps/`; they need those tools
+//! compares it with the reference PNG in `$LENA_SNAPSHOTS` or `../terminal-lab/snapshots/`. `cargo xtask snapshot --apps` records the
+//! full-screen apps (vim, btop, lazygit, Zellij) into `snapshots/out/apps/`; they need those tools
 //! installed and their output changes from run to run, so they are recorded, not compared.
 //! `cargo xtask bench` prints frame cost for a screen of dense emoji and CJK.
 //! `cargo xtask bundle` builds the macOS app into `target/release/`, and `cargo xtask install`
