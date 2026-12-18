@@ -1,0 +1,255 @@
+//! The window chrome: bars, sidebar, preview cards, context panel and Terminal only.
+
+use super::*;
+
+#[test]
+fn the_grid_fits_between_the_bars() {
+    let rt = frame(|_| {});
+    let grid = rect(&rt, "grid-0");
+    let (cols, rows) = grid_size(SIZE, true);
+    assert!((grid[2] - f32::from(cols) * cell_w()).abs() < 0.01);
+    assert_eq!(grid[3], f32::from(rows) * cell_h());
+    assert!(rt.presented("titlebar").is_none(), "no title bar");
+    assert!(grid[1] < chrome::TOP, "the terminal starts at the top");
+    assert!(grid[0] >= rect(&rt, "sidebar")[2]);
+    assert!(grid[1] + grid[3] <= rect(&rt, "statusbar")[1]);
+}
+
+#[test]
+fn a_notice_shows_until_it_expires() {
+    let mut state = init();
+    state.notice = Some(("⌘D was Split right".into(), std::time::Instant::now()));
+    assert!(frame_with(state).presented("notice").is_some());
+    assert!(frame(|_| {}).presented("notice").is_none());
+}
+
+#[test]
+fn tabs_start_after_the_window_buttons() {
+    let zoom = zoom_button();
+    assert!(zoom[1] + zoom[3] <= chrome::TOP);
+    let closed = frame(|s| {
+        chrome_scene(s);
+        s.sidebar = false;
+    });
+    assert!(rect(&closed, "tab-0")[0] >= zoom[0] + zoom[2] + 4.0);
+    assert!(rect(&closed, "tab-2")[0] > rect(&closed, "tab-1")[0]);
+    assert!(closed.presented("sidebar").is_none());
+}
+
+#[test]
+fn the_sidebar_keeps_clear_of_the_window_buttons() {
+    let rt = frame(chrome_scene);
+    let zoom = zoom_button();
+    assert!(rect(&rt, "group-0")[1] >= zoom[1] + zoom[3] + 4.0);
+    assert!(rect(&rt, "toggle-sidebar")[0] >= zoom[0] + zoom[2] + 4.0);
+    assert!(rect(&rt, "tab-1")[1] > rect(&rt, "tab-0")[1]);
+    assert!(rect(&rt, "tab-0")[0] < chrome::SIDEBAR_W);
+    assert!(rt.presented("tabbar").is_none());
+}
+
+/// Nothing visible in any scene (text, icons, controls) comes within 4 pt of the window
+/// buttons.
+#[test]
+fn no_scene_draws_near_the_window_buttons() {
+    let lights = window_buttons();
+    let zone = [
+        lights.iter().map(|r| r[0]).fold(f32::INFINITY, f32::min) - 4.0,
+        lights.iter().map(|r| r[1]).fold(f32::INFINITY, f32::min) - 4.0,
+        lights.iter().map(|r| r[0] + r[2]).fold(f32::NEG_INFINITY, f32::max) + 4.0,
+        lights.iter().map(|r| r[1] + r[3]).fold(f32::NEG_INFINITY, f32::max) + 4.0,
+    ];
+    for (name, scene) in SCENES {
+        let rt = frame(*scene);
+        let near: Vec<String> = rt
+            .elements()
+            .into_iter()
+            .filter(|e| {
+                let v = e.visible;
+                let drawn = e.text.is_some() || matches!(e.role, "icon" | "button" | "textbox");
+                drawn
+                    && e.opacity > 0.01
+                    && v[2] > 0.0
+                    && v[3] > 0.0
+                    && v[0] < zone[2]
+                    && v[0] + v[2] > zone[0]
+                    && v[1] < zone[3]
+                    && v[1] + v[3] > zone[1]
+            })
+            .map(|e| e.path)
+            .collect();
+        assert!(near.is_empty(), "{name}: {near:?} near the window buttons");
+    }
+}
+
+#[test]
+fn the_status_bar_leaves_the_addresses_to_the_open_context_panel() {
+    let full = |panel: bool| {
+        frame_with({
+            let mut s = init();
+            chrome_scene(&mut s);
+            s.settings.layout = settings::Layout::Full;
+            s.settings.context_panel = panel;
+            // Room for both addresses in the bar's narrow window.
+            for item in [settings::Item::Branch, settings::Item::Docker, settings::Item::Memory] {
+                s.settings.status_items.set(item, false);
+            }
+            s
+        })
+    };
+    let open = full(true);
+    assert!(open.presented("context-ip-local").is_some());
+    assert!(open.presented("tailscale-ip").is_none(), "not twice");
+    let closed = full(false);
+    assert!(closed.presented("tailscale-ip").is_some(), "back in the bar");
+    assert!(
+        closed.presented("local-ip").is_some(),
+        "both addresses, each its own part"
+    );
+}
+
+#[test]
+fn the_context_panel_scrolls_in_a_short_window() {
+    // Room for the sidebar's tabs, not for every section of the panel.
+    const H: f32 = 390.0;
+    let mut s = init();
+    context_scene(&mut s);
+    let env = Env {
+        system_dark: true,
+        scale: 2.0,
+    };
+    let mut rt = Runtime::new(s, view, (960.0, H), env);
+    rt.frame(0.0);
+    let body = rect(&rt, "context-body");
+    assert!(body[1] + body[3] <= H - chrome::BOTTOM + 0.5, "{body:?}");
+    let bar = rect(&rt, "statusbar");
+    assert!(bar[1] + bar[3] <= H + 0.5, "the status bar stays in the window");
+    let last = rect(&rt, "context-ip-tailscale");
+    assert!(
+        last[1] + last[3] > body[1] + body[3],
+        "the last section is scrolled out of view"
+    );
+}
+
+#[test]
+fn resting_on_a_tab_opens_its_preview_card_beside_the_sidebar() {
+    let mut rt = frame(chrome_scene);
+    let row = rect(&rt, "tab-2");
+    let (x, y) = (row[0] + row[2] / 2.0, row[1] + row[3] / 2.0);
+    rt.pointer_move(x, y);
+    rt.frame(0.1);
+    assert!(rt.presented("hover-card").is_none(), "not before the delay");
+    rt.pointer_move(x + 1.0, y);
+    rt.frame(0.2);
+    rt.frame(0.45);
+    rt.frame(0.5);
+    let card = rect(&rt, "hover-card");
+    assert!(card[0] >= chrome::SIDEBAR_W, "beside the sidebar at {card:?}");
+    assert_eq!(rt.state.hovered, Some(2));
+    rt.pointer_move(chrome::SIDEBAR_W + 300.0, 500.0);
+    rt.frame(0.6);
+    rt.frame(0.7);
+    assert!(rt.presented("hover-card").is_none(), "closed on leave");
+}
+
+#[test]
+fn the_preview_card_sits_under_a_top_tab() {
+    let rt = frame(|s| {
+        hover_scene(s);
+        s.sidebar = false;
+    });
+    let (card, tab) = (rect(&rt, "hover-card"), rect(&rt, "tab-2"));
+    assert!(card[1] >= tab[1] + tab[3], "under the tab at {card:?}");
+    assert!(rt.presented("hover-card-waiting").is_some());
+}
+
+#[test]
+fn the_context_panel_sits_right_of_the_grid_and_toggles() {
+    let mut rt = frame(context_scene);
+    let (panel, grid, status) = (rect(&rt, "context"), rect(&rt, "grid-0"), rect(&rt, "statusbar"));
+    assert_eq!(panel[0] + panel[2], SIZE.0, "flush with the right edge");
+    assert_eq!(panel[2], chrome::context::CONTEXT_W);
+    assert!(grid[0] < panel[0]);
+    let (cols, _) = rt.state.tabs[2].focused().requested.get();
+    assert_eq!(
+        cols,
+        panes::cells(area_with(SIZE, true, true, true)).0,
+        "the grid asks for the room left of the panel"
+    );
+    assert!(
+        grid_origin(
+            chrome::Insets::new(true, true, false),
+            [0.0, theme::CAPTION_H, 0.0, 0.0]
+        )
+        .0 + f32::from(cols) * cell_w()
+            <= panel[0],
+        "the grid ends before the panel"
+    );
+    assert!(panel[1] + panel[3] <= status[1], "the panel ends above the status bar");
+    assert!(rt.presented("context-needs-you").is_some(), "the waiting agent on top");
+    assert!(rt.presented("context-allow").is_some());
+    rt.update(|s, _| assert_eq!(s.run(Action::ContextPanel), Outcome::Done));
+    rt.frame(0.1);
+    rt.frame(0.2);
+    assert!(rt.presented("context").is_none());
+    assert_eq!(
+        rt.state.tabs[2].focused().requested.get(),
+        panes::cells(area_with(SIZE, true, true, false)),
+        "the terminal takes the room back"
+    );
+    rt.update(|s, _| s.set_layout(settings::Layout::Balanced));
+    assert!(!rt.state.settings.context_panel);
+    rt.update(|s, _| s.set_layout(settings::Layout::Full));
+    assert!(rt.state.settings.context_panel);
+}
+
+#[test]
+fn terminal_only_leaves_only_the_terminal_and_restores_the_chrome() {
+    let mut rt = frame(chrome_scene);
+    rt.update(|s, _| assert_eq!(s.run(Action::FocusMode), Outcome::Done));
+    rt.frame(0.1);
+    rt.frame(0.2);
+    assert!(rt.state.focus);
+    for gone in ["sidebar", "tabbar", "statusbar", "caption-0", "window-buttons-plate"] {
+        assert!(rt.presented(gone).is_none(), "{gone} hides in Terminal only");
+    }
+    let grid = rect(&rt, "grid-0");
+    assert_eq!(
+        [grid[0], grid[1]],
+        [chrome::PAD_X, chrome::PAD_Y],
+        "the terminal at the top"
+    );
+    assert!(
+        !chrome::titlebar_for(&rt.state).has_controls(),
+        "the window buttons wait"
+    );
+    assert!(rt.presented("window-drag-strip").is_some(), "the window still moves");
+    rt.update(|s, _| s.lights = true);
+    rt.frame(0.3);
+    assert!(rt.presented("window-buttons-plate").is_some());
+    assert!(chrome::titlebar_for(&rt.state).has_controls());
+    assert_eq!(
+        rt.state.tabs[0].focused().requested.get(),
+        panes::cells(body_area(SIZE, chrome::Insets::NONE)),
+        "the terminal takes the room"
+    );
+    rt.update(|s, _| {
+        s.run(Action::FocusMode);
+    });
+    rt.frame(0.3);
+    rt.frame(0.4);
+    assert!(!rt.state.focus && rt.state.sidebar);
+    rect(&rt, "sidebar");
+    rect(&rt, "statusbar");
+}
+
+#[test]
+fn the_ssh_tint_follows_the_setting() {
+    let mut s = init();
+    ssh_scene(&mut s);
+    assert_eq!(s.surface(), p().ssh_tint);
+    s.settings.ssh_tint = settings::Tint::Off;
+    assert_eq!(s.surface(), p().bg);
+    s.active = 0;
+    s.settings.ssh_tint = settings::Tint::Color([1, 2, 3]);
+    assert_eq!(s.surface(), p().bg);
+}

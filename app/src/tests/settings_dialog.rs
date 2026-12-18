@@ -1,0 +1,60 @@
+//! The settings dialog and the font size shortcuts.
+
+use super::*;
+
+#[test]
+fn every_settings_section_fits_inside_the_dialog() {
+    for section in chrome::settings::Section::ALL {
+        let mut state = init();
+        state.open_settings();
+        state.section = section;
+        let rt = frame_with(state);
+        let [x, ..] = rect(&rt, "settings-nav");
+        let w = chrome::settings::W;
+        let [cx, _, cw, _] = rect(&rt, "settings-content");
+        assert!(cx + cw <= x + w + 0.5, "{section:?}: content runs past the dialog");
+        for key in ["ssh-tint", "show-ip", "shell-integration", "status-bar", "ligatures"] {
+            if let Some(([rx, _, rw, _], _)) = rt.presented(key) {
+                assert!(rx + rw <= x + w - 8.0, "{section:?}: {key} is clipped");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_settings_open_from_the_gear_apply_live_and_close_on_escape() {
+    let mut rt = frame(chrome_scene);
+    rt.click("settings");
+    rt.frame(0.1);
+    assert!(rt.state.modal);
+    rect(&rt, "settings");
+    rt.click("preset-minimal");
+    rt.frame(0.2);
+    assert!(
+        !rt.state.sidebar && rt.state.settings.status_bar,
+        "Minimal keeps a short bar"
+    );
+    rt.click("settings-nav-appearance");
+    rt.frame(0.3);
+    rt.click("font-size-up");
+    rt.frame(0.4);
+    assert_eq!(rt.state.settings.font_size, theme::DEFAULT_SIZE + 1.0);
+    rt.key(KeyEvent {
+        key: Key::Escape,
+        mods: rune::Mods::default(),
+    });
+    rt.frame(0.5);
+    assert!(!rt.state.modal);
+}
+
+#[test]
+fn font_size_shortcuts_step_and_reset_within_range() {
+    let mut s = init();
+    s.set_font_size(theme::MAX_SIZE);
+    s.step_font_size(1.0);
+    assert_eq!(s.settings.font_size, theme::MAX_SIZE);
+    s.set_font_size(1.0);
+    assert_eq!(s.settings.font_size, theme::MIN_SIZE);
+    s.step_opacity(-1.0);
+    assert_eq!(s.settings.opacity, 0.5);
+}
