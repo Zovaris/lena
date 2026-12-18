@@ -3,9 +3,8 @@
 use std::path::Path;
 use std::process::{Command, ExitCode, Stdio};
 
-use crate::compare::compare;
 use crate::root;
-use crate::scenes::{APP_SIZE, APPS, GIT_SIZE, MAX_CHANGED, SCENES, Scene};
+use crate::scenes::{APP_SIZE, APPS, CHANNEL_TOLERANCE, GIT_SIZE, MAX_CHANGED, SCENES, Scene};
 
 pub(crate) fn snapshot(update: bool) -> ExitCode {
     let root = root();
@@ -123,4 +122,35 @@ pub(crate) fn render(
         return copied;
     }
     out.exists()
+}
+
+/// Returns the share of pixels whose channels differ by more than [`CHANNEL_TOLERANCE`].
+fn compare(a: &Path, b: &Path) -> Result<f64, String> {
+    let (wa, ha, pa) = read_rgba(a)?;
+    let (wb, hb, pb) = read_rgba(b)?;
+    if (wa, ha) != (wb, hb) {
+        return Err(format!("size changed: {wa}x{ha} -> {wb}x{hb}"));
+    }
+    let changed = pa
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(pb.as_chunks::<4>().0)
+        .filter(|(x, y)| x.iter().zip(y.iter()).any(|(p, q)| p.abs_diff(*q) > CHANNEL_TOLERANCE))
+        .count();
+    Ok(changed as f64 / (wa as f64 * ha as f64))
+}
+
+fn read_rgba(path: &Path) -> Result<(u32, u32, Vec<u8>), String> {
+    let file = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut decoder = png::Decoder::new(std::io::BufReader::new(file));
+    decoder.set_transformations(png::Transformations::normalize_to_color8() | png::Transformations::ALPHA);
+    let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
+    let mut buf = vec![0; reader.output_buffer_size().ok_or("image too large")?];
+    let info = reader.next_frame(&mut buf).map_err(|e| e.to_string())?;
+    buf.truncate(info.buffer_size());
+    if info.color_type != png::ColorType::Rgba {
+        return Err(format!("{}: expected RGBA, got {:?}", path.display(), info.color_type));
+    }
+    Ok((info.width, info.height, buf))
 }

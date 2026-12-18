@@ -16,8 +16,48 @@ use crate::bundle::{self, APP_NAME, mkdir, package_version, run, write};
 /// The repository the release is published to.
 const REPO: &str = "Zovaris/lena";
 
-/// The cask, with the version and sha256 the release fills in.
-const CASK: &str = "packaging/homebrew/lena.rb";
+/// The Homebrew cask, with the version and sha256 the release fills in. It is published in the
+/// tap (`sthbryan/homebrew-tap`, `Casks/lena.rb`), not kept in this repository.
+const CASK: &str = r##"cask "lena" do
+  version "0.1.0"
+  sha256 "0000000000000000000000000000000000000000000000000000000000000000"
+
+  url "https://github.com/Zovaris/lena/releases/download/v#{version}/Lena-#{version}-macos-universal.zip"
+  name "Lena"
+  desc "Terminal with tab groups, split panes and git, Docker and system panels"
+  homepage "https://github.com/Zovaris/lena"
+
+  livecheck do
+    url :url
+    strategy :github_latest
+  end
+
+  depends_on macos: ">= :ventura"
+
+  app "Lena.app"
+
+  postflight_steps do
+    run "/usr/bin/codesign", args: ["--force", "--deep", "--sign", "-", "{{appdir}}/Lena.app"]
+    run "/usr/bin/xattr", args: ["-cr", "{{appdir}}/Lena.app"]
+  end
+
+  zap trash: [
+    "~/.config/lena",
+    "~/Library/Application Support/lena",
+    "~/Library/Caches/com.justcallmebryan.lena",
+    "~/Library/Preferences/com.justcallmebryan.lena.plist",
+    "~/Library/Saved Application State/com.justcallmebryan.lena.savedState",
+  ]
+
+  caveats <<~EOS
+    Lena is not notarized yet. The cask ad-hoc codesigns it and strips the
+    quarantine attribute on install. If macOS still refuses to open it, run:
+
+      codesign --force --deep --sign - #{appdir}/Lena.app
+      xattr -cr #{appdir}/Lena.app
+  EOS
+end
+"##;
 
 /// The release zip for `version` built for `arch` (`universal` or `arm64`).
 pub fn zip_name(version: &str, arch: &str) -> String {
@@ -63,8 +103,7 @@ fn build(root: &Path, universal: bool, publish: bool) -> Result<(), String> {
         .next()
         .ok_or("shasum printed nothing")?
         .to_string();
-    let template = std::fs::read_to_string(root.join(CASK)).map_err(|e| format!("{CASK}: {e}"))?;
-    let cask = render_cask(&template, &version, &sha)?;
+    let cask = render_cask(CASK, &version, &sha)?;
     let cask = if universal {
         cask
     } else {
@@ -90,24 +129,20 @@ fn build(root: &Path, universal: bool, publish: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// `cargo xtask cask <sha256> [version] [--write]`: prints the cask for a zip already built, with
-/// the version from `app/Cargo.toml` unless given; `--write` updates `packaging/homebrew/lena.rb`.
+/// `cargo xtask cask <sha256> [version]`: prints the cask for a zip already built, with the
+/// version from `app/Cargo.toml` unless given, and writes it to `target/dist/lena.rb`.
 pub fn cask(root: &Path, args: &[String]) -> ExitCode {
-    let write_back = args.iter().any(|a| a == "--write");
     let mut rest = args.iter().filter(|a| !a.starts_with("--"));
     let result = (|| {
-        let sha = rest
-            .next()
-            .ok_or("usage: cargo xtask cask <sha256> [version] [--write]")?;
+        let sha = rest.next().ok_or("usage: cargo xtask cask <sha256> [version]")?;
         let version = match rest.next() {
             Some(v) => v.trim_start_matches('v').to_string(),
             None => package_version(&root.join("app/Cargo.toml"))?,
         };
-        let template = std::fs::read_to_string(root.join(CASK)).map_err(|e| format!("{CASK}: {e}"))?;
-        let cask = render_cask(&template, &version, sha)?;
-        if write_back {
-            write(&root.join(CASK), &cask)?;
-        }
+        let cask = render_cask(CASK, &version, sha)?;
+        let dist = root.join("target/dist");
+        mkdir(&dist)?;
+        write(&dist.join("lena.rb"), &cask)?;
         print!("{cask}");
         Ok::<(), String>(())
     })();
@@ -166,19 +201,19 @@ mod tests {
 
     #[test]
     fn the_cask_gets_the_version_and_sha() {
-        let template = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(CASK)).unwrap();
+        let template = CASK;
         let sha = "ab".repeat(32);
-        let cask = render_cask(&template, "1.2.3", &sha).unwrap();
+        let cask = render_cask(template, "1.2.3", &sha).unwrap();
         assert!(cask.contains("  version \"1.2.3\"\n"));
         assert!(cask.contains(&format!("  sha256 \"{sha}\"\n")));
         assert!(cask.contains("Lena-#{version}-macos-universal.zip"));
-        assert!(render_cask(&template, "1.2.3", "nope").is_err());
-        assert!(render_cask(&template, "1.2.3\"; x", &sha).is_err());
+        assert!(render_cask(template, "1.2.3", "nope").is_err());
+        assert!(render_cask(template, "1.2.3\"; x", &sha).is_err());
     }
 
     #[test]
     fn the_cask_url_matches_the_zip_the_release_builds() {
-        let template = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(CASK)).unwrap();
+        let template = CASK;
         let url = zip_name("#{version}", "universal");
         assert!(template.contains(&format!("v#{{version}}/{url}")), "{url}");
     }

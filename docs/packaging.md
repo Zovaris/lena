@@ -107,10 +107,11 @@ universal app.
 
 ### Homebrew
 
-`packaging/homebrew/lena.rb` is the cask, with a placeholder sha256. `cargo xtask release`
-writes it with the real one to `target/dist/lena.rb`; `cargo xtask cask <sha256> [version]
-[--write]` renders it for a zip already published (`--write` updates the file in the repository).
-Copy it to `Casks/lena.rb` in `sthbryan/homebrew-tap` and push the tap.
+The cask lives in `sthbryan/homebrew-tap`, not here; its template is embedded in
+`xtask/src/release.rs`. `cargo xtask release` writes it with the zip's sha256 to
+`target/dist/lena.rb`; `cargo xtask cask <sha256> [version]` writes the same file for a zip
+already published. The release workflow prints it in the run summary. Copy it to
+`Casks/lena.rb` in `sthbryan/homebrew-tap` and push the tap.
 
 ### Update check
 
