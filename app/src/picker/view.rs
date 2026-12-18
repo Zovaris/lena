@@ -1,0 +1,166 @@
+//! Drawing the picker: the list over the terminal, its rows and the footer.
+
+use rune::{Align, El, Family, Icon, Side, TextStyle, col, el, icon, row, text};
+
+use super::*;
+
+fn ui(size: f32, weight: f32) -> TextStyle {
+    TextStyle::new(size, weight).family(Family::Named(UI_FAMILY))
+}
+
+/// The picker over a window `size` points big, centred over the terminal right of `left`, with a clear layer under the top row behind it
+/// that closes it when pressed (the window buttons stay clear).
+pub fn view<S: Intents>(picker: &Picker, size: (f32, f32), left: f32) -> [El; 2] {
+    let scrim = el()
+        .key("picker-scrim")
+        .anchored_rect([0.0, crate::chrome::TOP, 0.0, 0.0], Side::Right, Align::Start, 0.0)
+        .size(size.0, (size.1 - crate::chrome::TOP).max(0.0))
+        .on_press(|s: &mut S| *s.picker() = None);
+    let (placeholder, glyph): (&str, &'static Icon) = match picker.kind {
+        Kind::Projects => ("Open a project", &icons::FOLDER),
+        Kind::Palette => ("Run a command", &icons::SEARCH),
+        Kind::Hosts => ("Connect to a host", &icons::SERVER),
+        Kind::Passwords => ("Paste a password", &icons::KEY_ROUND),
+        Kind::Groups => ("Move the tab to a group", &icons::FOLDER),
+        Kind::Sessions => ("Open a detached session  ·  ⌘⌫ ends it", &icons::SQUARE_TERMINAL),
+    };
+    let query = if picker.query.is_empty() {
+        text(placeholder).font(ui(14.0, 400.0)).color(color(p().faint))
+    } else {
+        text(picker.query.as_str()).font(ui(14.0, 400.0)).color(color(p().fg))
+    };
+    let field = row()
+        .key("picker-query")
+        .h(40.0)
+        .px(14.0)
+        .gap(10.0)
+        .center_y()
+        .border_sides([0.0, 0.0, 1.0, 0.0], color(p().line))
+        .child(
+            icon(&icons::SEARCH, 15.0)
+                .color(color(p().faint))
+                .icon_stroke_scale(0.875),
+        )
+        .child(
+            row()
+                .center_y()
+                .child(query)
+                .child(el().size(1.0, 16.0).fill(color(p().fg))),
+        );
+    let matches = picker.matches();
+    let first = picker.selected.saturating_sub(ROWS - 1);
+    let mut list = col().key("picker-list").padding(4.0);
+    for (i, item) in matches.iter().enumerate().skip(first).take(ROWS) {
+        list = list.child(line::<S>(i, item, i == picker.selected, picker.kind, glyph));
+    }
+    if matches.is_empty() {
+        list = list.child(
+            row().h(ROW_H).px(10.0).center_y().child(
+                text(match picker.kind {
+                    _ if !picker.items.is_empty() => "No matches".into(),
+                    Kind::Projects => format!("No folders in {}", tilde(&codes_dir())),
+                    Kind::Hosts => "No hosts yet: add one in Settings, Hosts".into(),
+                    Kind::Passwords => "No passwords yet: add one in Settings, Passwords".into(),
+                    Kind::Sessions => "No detached sessions".into(),
+                    Kind::Groups => "No matches".into(),
+                    Kind::Palette => "No matches".into(),
+                })
+                .font(ui(13.0, 400.0))
+                .color(color(p().faint)),
+            ),
+        );
+    }
+    let room = size.0 - left;
+    let x = left + ((room - W) / 2.0).max(8.0);
+    let panel = col()
+        .key("picker")
+        .anchored_rect([x, crate::chrome::TOP + 48.0, 0.0, 0.0], Side::Right, Align::Start, 0.0)
+        .w(W.min(room - 16.0))
+        .radius(10.0)
+        .fill(color(p().bar))
+        .border(1.0, color(p().line))
+        .shadow(8.0, 32.0, color([0, 0, 0]).alpha(0.45))
+        .clip_rounded(10.0)
+        .child(field)
+        .child(list)
+        .children(footer(picker.kind));
+    [scrim, panel]
+}
+
+/// What Return does, under the hosts and passwords.
+fn footer(kind: Kind) -> Option<El> {
+    let hint = match kind {
+        Kind::Hosts => "↩ opens a tab   ⌘↩ opens a split",
+        Kind::Passwords => "↩ pastes it into the focused pane; it is never shown",
+        Kind::Projects | Kind::Palette | Kind::Sessions | Kind::Groups => return None,
+    };
+    Some(
+        row()
+            .key("picker-footer")
+            .h(28.0)
+            .px(14.0)
+            .center_y()
+            .border_sides([1.0, 0.0, 0.0, 0.0], color(p().line))
+            .child(text(hint).font(ui(11.5, 400.0)).color(color(p().faint))),
+    )
+}
+
+/// Line `i` of the list: an icon but in the palette, the title (with a dot for an online or
+/// offline peer), and the path, address or shortcut on the right. A press picks it.
+fn line<S: Intents>(i: usize, item: &Item, selected: bool, kind: Kind, glyph: &'static Icon) -> El {
+    let ink = if selected { p().fg } else { p().dim };
+    let lead = (kind != Kind::Palette).then(|| {
+        icon(item.source.map_or(glyph, icons::host), 14.0)
+            .color(color(p().faint))
+            .icon_stroke_scale(0.875)
+    });
+    let online = item.online.map(|on| {
+        let dot = el().key(format!("picker-online-{i}")).size(6.0, 6.0).radius(3.0);
+        if on {
+            dot.fill(color(p().dim)).label("online")
+        } else {
+            dot.border(1.0, color(p().faint)).label("offline")
+        }
+    });
+    let detail = match kind {
+        Kind::Projects | Kind::Hosts | Kind::Passwords | Kind::Sessions | Kind::Groups => text(item.detail.as_str())
+            .font(ui(12.0, 400.0))
+            .color(color(p().faint))
+            .truncate_head()
+            .shrink(),
+        Kind::Palette => text(item.detail.as_str()).font(ui(12.0, 400.0)).color(color(p().faint)),
+    };
+    let mut line = row()
+        .key(format!("picker-item-{i}"))
+        .h(ROW_H)
+        .px(10.0)
+        .gap(10.0)
+        .center_y()
+        .radius(6.0)
+        .hover(color(p().hover))
+        .children(lead)
+        .child(
+            text(item.title.as_str())
+                .font(ui(13.0, 400.0))
+                .color(color(ink))
+                .max_lines(1),
+        )
+        .children(online)
+        .child(el().grow(1.0))
+        .child(detail)
+        .on_press(move |s: &mut S, tx: &mut rune::Tx| {
+            if let Some(picker) = s.picker() {
+                picker.selected = i;
+                let ev = KeyEvent {
+                    key: Key::Enter,
+                    mods: rune::Mods::default(),
+                };
+                let response = picker.on_key(&ev);
+                s.respond(response, tx);
+            }
+        });
+    if selected {
+        line = line.fill(color(p().hover));
+    }
+    line
+}
