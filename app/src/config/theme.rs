@@ -59,24 +59,22 @@ pub struct Palette {
     pub light: bool,
 }
 
-/// The themes the settings offer.
+/// A theme family; each has a dark and a light palette, and the appearance picks one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Theme {
     #[default]
     Graphite,
-    GraphiteLight,
     RosePine,
     Ayu,
 }
 
 impl Theme {
-    pub const ALL: [Theme; 4] = [Theme::Graphite, Theme::GraphiteLight, Theme::RosePine, Theme::Ayu];
+    pub const ALL: [Theme; 3] = [Theme::Graphite, Theme::RosePine, Theme::Ayu];
 
     /// The name the settings modal shows.
     pub fn label(self) -> &'static str {
         match self {
             Theme::Graphite => "Graphite",
-            Theme::GraphiteLight => "Graphite Light",
             Theme::RosePine => "Rosé Pine",
             Theme::Ayu => "Ayu",
         }
@@ -86,22 +84,88 @@ impl Theme {
     pub fn key(self) -> &'static str {
         match self {
             Theme::Graphite => "graphite",
-            Theme::GraphiteLight => "graphite-light",
             Theme::RosePine => "rose-pine",
             Theme::Ayu => "ayu",
         }
     }
 
-    pub fn from_key(key: &str) -> Option<Theme> {
-        Theme::ALL.into_iter().find(|t| t.key() == key)
+    /// The family named by `key`, and the variant when the key names one: `graphite-light`
+    /// (the old light theme) or `rose-pine-dark` say light or dark, `graphite` says neither.
+    pub fn parse(key: &str) -> Option<(Theme, Option<bool>)> {
+        let (family, light) = match key.rsplit_once('-') {
+            Some((family, "light")) => (family, Some(true)),
+            Some((family, "dark")) => (family, Some(false)),
+            _ => (key, None),
+        };
+        let family = match family {
+            "rose-pine-dawn" => return Some((Theme::RosePine, Some(true))),
+            "ayu-mirage" => return Some((Theme::Ayu, Some(false))),
+            f => f,
+        };
+        Theme::ALL.into_iter().find(|t| t.key() == family).map(|t| (t, light))
     }
 
-    pub fn palette(self) -> &'static Palette {
+    /// The variant's key, as the session server takes it: `graphite` or `graphite-light`.
+    pub fn variant_key(self, light: bool) -> String {
+        if light {
+            format!("{}-light", self.key())
+        } else {
+            self.key().into()
+        }
+    }
+
+    pub fn palette(self, light: bool) -> &'static Palette {
+        match (self, light) {
+            (Theme::Graphite, false) => &GRAPHITE,
+            (Theme::Graphite, true) => &GRAPHITE_LIGHT,
+            (Theme::RosePine, false) => &ROSE_PINE,
+            (Theme::RosePine, true) => &ROSE_PINE_DAWN,
+            (Theme::Ayu, false) => &AYU,
+            (Theme::Ayu, true) => &AYU_LIGHT,
+        }
+    }
+}
+
+/// Whether the light or the dark palette of the theme shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Appearance {
+    /// Follows macOS's light or dark appearance, and switches when it does.
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl Appearance {
+    pub const ALL: [Appearance; 3] = [Appearance::System, Appearance::Light, Appearance::Dark];
+
+    pub fn label(self) -> &'static str {
         match self {
-            Theme::Graphite => &GRAPHITE,
-            Theme::GraphiteLight => &GRAPHITE_LIGHT,
-            Theme::RosePine => &ROSE_PINE,
-            Theme::Ayu => &AYU,
+            Appearance::System => "System",
+            Appearance::Light => "Light",
+            Appearance::Dark => "Dark",
+        }
+    }
+
+    /// The value of the `appearance` setting.
+    pub fn key(self) -> &'static str {
+        match self {
+            Appearance::System => "system",
+            Appearance::Light => "light",
+            Appearance::Dark => "dark",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Appearance> {
+        Appearance::ALL.into_iter().find(|a| a.key() == key)
+    }
+
+    /// Whether the light palette shows while the system is dark or not.
+    pub fn light(self, system_dark: bool) -> bool {
+        match self {
+            Appearance::System => !system_dark,
+            Appearance::Light => true,
+            Appearance::Dark => false,
         }
     }
 }
@@ -155,18 +219,20 @@ pub const GRAPHITE: Palette = Palette {
     light: false,
 };
 
+/// The light palettes keep every text color at 4.5:1 or more on the terminal and the chrome
+/// (see the tests): ANSI colors are darker than their dark-theme cousins rather than paler.
 pub const GRAPHITE_LIGHT: Palette = Palette {
     bg: hex(0xf5f6f7),
     fg: hex(0x2b3035),
     cursor: hex(0x2b3035),
     ansi: [
         hex(0x383a42),
-        hex(0xb8434d),
-        hex(0x4f7a3a),
-        hex(0x8a6a00),
-        hex(0x35609e),
-        hex(0x8a3f9e),
-        hex(0x1f7480),
+        hex(0xa23c45),
+        hex(0x456e33),
+        hex(0x7c5f00),
+        hex(0x315a95),
+        hex(0x803a93),
+        hex(0x1b6c76),
         hex(0x9aa0a6),
         hex(0x646c74),
         hex(0xb8434d),
@@ -183,18 +249,18 @@ pub const GRAPHITE_LIGHT: Palette = Palette {
     line: hex(0xd6dade),
     line2: hex(0xbac0c6),
     dim: hex(0x4b535b),
-    faint: hex(0x5f676f),
+    faint: hex(0x5b636b),
     focus: hex(0x8a939b),
-    ssh: hex(0xb3404a),
-    green: hex(0x4a7536),
-    cyan: hex(0x1f7480),
-    warn: hex(0x8a5d00),
+    ssh: hex(0x973741),
+    green: hex(0x41632d),
+    cyan: hex(0x1b6c76),
+    warn: hex(0x845900),
     attn_bg: hex(0xf5ead2),
     ssh_tint: hex(0xf6e6e8),
     selection: hex(0xc6d8ea),
     found: hex(0xf3e1a6),
     found_current: hex(0xe8b34a),
-    accent: hex(0x4f6b80),
+    accent: hex(0x4a6578),
     light: true,
 };
 
@@ -285,6 +351,94 @@ pub const AYU: Palette = Palette {
     light: false,
 };
 
+/// Rosé Pine Dawn, darkened where its colors fall short of 4.5:1 on its paper background.
+pub const ROSE_PINE_DAWN: Palette = Palette {
+    bg: hex(0xfaf4ed),
+    fg: hex(0x575279),
+    cursor: hex(0x575279),
+    ansi: [
+        hex(0x3b3753),
+        hex(0xa8445f),
+        hex(0x286983),
+        hex(0x8f5a0a),
+        hex(0x3d6f8e),
+        hex(0x7a5f9c),
+        hex(0x9a5652),
+        hex(0xc2bdb8),
+        hex(0x6e6a86),
+        hex(0xb04d68),
+        hex(0x2f7590),
+        hex(0x9a6210),
+        hex(0x427490),
+        hex(0x7e62a2),
+        hex(0xa25a55),
+        hex(0x575279),
+    ],
+    bar: hex(0xf2e9e1),
+    hover: hex(0xebe2da),
+    raised: hex(0xdfd8d3),
+    line: hex(0xe6ddd5),
+    line2: hex(0xcecacd),
+    dim: hex(0x5f5a80),
+    faint: hex(0x646078),
+    focus: hex(0x9893a5),
+    ssh: hex(0x903c4f),
+    green: hex(0x34624a),
+    cyan: hex(0x286983),
+    warn: hex(0x8c580a),
+    attn_bg: hex(0xf6e7cf),
+    ssh_tint: hex(0xf7e7e6),
+    selection: hex(0xdfd8e6),
+    found: hex(0xf3dfb5),
+    found_current: hex(0xe3a453),
+    accent: hex(0x725790),
+    light: true,
+};
+
+/// Ayu Light, its pastel accents darkened to read on white.
+pub const AYU_LIGHT: Palette = Palette {
+    bg: hex(0xfcfcfc),
+    fg: hex(0x4f555b),
+    cursor: hex(0xff9940),
+    ansi: [
+        hex(0x3d4247),
+        hex(0xc4434a),
+        hex(0x4f7a00),
+        hex(0x946100),
+        hex(0x1f6fb8),
+        hex(0x7d55a8),
+        hex(0x1d7a68),
+        hex(0xc2c5c9),
+        hex(0x6d7278),
+        hex(0xc74848),
+        hex(0x527f00),
+        hex(0x996800),
+        hex(0x2975be),
+        hex(0x8a5fb5),
+        hex(0x207f6c),
+        hex(0x4f555b),
+    ],
+    bar: hex(0xf3f4f5),
+    hover: hex(0xeaecee),
+    raised: hex(0xdfe2e5),
+    line: hex(0xe4e6e9),
+    line2: hex(0xcdd1d5),
+    dim: hex(0x5c6166),
+    faint: hex(0x656a70),
+    focus: hex(0x8a9199),
+    ssh: hex(0x9d383f),
+    green: hex(0x436600),
+    cyan: hex(0x1b7664),
+    warn: hex(0xa35400),
+    attn_bg: hex(0xfdf0dc),
+    ssh_tint: hex(0xfbeced),
+    selection: hex(0xd3e1f5),
+    found: hex(0xfbe3b0),
+    found_current: hex(0xffaa33),
+    accent: hex(0xa05500),
+    light: true,
+};
+
 /// What the settings point the window at: the theme's index, the font's index, the font size
 /// and the opacity (`f32` bits). Each test thread has its own, so tests that change them don't
 /// race the others.
@@ -296,23 +450,29 @@ const OPACITY: usize = 3;
 const CAPTION: usize = 4;
 /// Whether the chrome is translucent over a blur of the desktop: 1 or 0.
 const TRANSLUCENT: usize = 5;
+/// Whether the theme's light palette shows: 1 or 0.
+const LIGHT: usize = 6;
+/// Whether macOS is in dark mode, as the window last saw it: 1 or 0.
+const SYSTEM_DARK: usize = 7;
 
 #[allow(clippy::declare_interior_mutable_const)]
-const INITIAL: [AtomicU32; 6] = [
+const INITIAL: [AtomicU32; 8] = [
     AtomicU32::new(0),
     AtomicU32::new(0),
     AtomicU32::new(DEFAULT_SIZE.to_bits()),
     AtomicU32::new(1.0f32.to_bits()),
     AtomicU32::new(CAPTION_H.to_bits()),
     AtomicU32::new(0),
+    AtomicU32::new(0),
+    AtomicU32::new(1),
 ];
 
 #[cfg(not(test))]
-static VALUES: [AtomicU32; 6] = INITIAL;
+static VALUES: [AtomicU32; 8] = INITIAL;
 
 #[cfg(test)]
 thread_local! {
-    static VALUES: [AtomicU32; 6] = const { INITIAL };
+    static VALUES: [AtomicU32; 8] = const { INITIAL };
 }
 
 fn get(i: usize) -> u32 {
@@ -331,17 +491,35 @@ fn set(i: usize, value: u32) {
 
 /// The palette in use.
 pub fn p() -> &'static Palette {
-    theme().palette()
+    theme().palette(light())
 }
 
 pub fn theme() -> Theme {
     Theme::ALL[(get(THEME) as usize).min(Theme::ALL.len() - 1)]
 }
 
+/// Whether the light palette of the theme is in use.
+pub fn light() -> bool {
+    get(LIGHT) != 0
+}
+
 /// Switches the palette; tabs must repaint to show it (see `Tab::repaint`).
-pub fn set_theme(theme: Theme) {
+pub fn set_theme(theme: Theme, light: bool) {
     let i = Theme::ALL.iter().position(|t| *t == theme).unwrap_or(0);
     set(THEME, i as u32);
+    set(LIGHT, u32::from(light));
+}
+
+/// Whether macOS is in dark mode, as the window last reported it; dark until it does.
+pub fn system_dark() -> bool {
+    get(SYSTEM_DARK) != 0
+}
+
+/// Records the system's appearance; true when it changed.
+pub fn set_system_dark(dark: bool) -> bool {
+    let changed = system_dark() != dark;
+    set(SYSTEM_DARK, u32::from(dark));
+    changed
 }
 
 /// The terminal fonts the settings offer.
@@ -482,6 +660,9 @@ pub fn backdrop(c: Rgb) -> rune::Color {
 }
 
 #[cfg(test)]
+mod contrast;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -495,8 +676,17 @@ mod tests {
     #[test]
     fn settings_names_round_trip() {
         for t in Theme::ALL {
-            assert_eq!(Theme::from_key(t.key()), Some(t));
+            assert_eq!(Theme::parse(t.key()), Some((t, None)));
+            assert_eq!(Theme::parse(&t.variant_key(true)), Some((t, Some(true))));
+            assert_eq!(Theme::parse(&t.variant_key(false)), Some((t, None)));
         }
+        for a in Appearance::ALL {
+            assert_eq!(Appearance::from_key(a.key()), Some(a));
+        }
+        assert_eq!(Theme::parse("graphite-light"), Some((Theme::Graphite, Some(true))));
+        assert_eq!(Theme::parse("ayu-dark"), Some((Theme::Ayu, Some(false))));
+        assert_eq!(Theme::parse("rose-pine-dawn"), Some((Theme::RosePine, Some(true))));
+        assert_eq!(Theme::parse("neon"), None);
         for f in Font::ALL {
             assert_eq!(Font::from_key(f.key()), Some(f));
         }

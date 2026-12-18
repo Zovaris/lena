@@ -10,7 +10,7 @@ use crate::groups::GroupId;
 use crate::panes::PaneId;
 use crate::picker::{Picker, Response};
 use crate::settings::{Item, Layout};
-use crate::theme::{Font, Theme};
+use crate::theme::{Appearance, Font, Theme};
 
 /// A setting the settings page turns on or off.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,6 +57,8 @@ pub enum Intent {
     SettingsSection(Section),
     SetLayout(Layout),
     SetTheme(Theme),
+    /// Light, dark or the system's palette of the theme.
+    SetAppearance(Appearance),
     SetFont(Font),
     /// Changes the font size by this many points.
     StepFontSize(i8),

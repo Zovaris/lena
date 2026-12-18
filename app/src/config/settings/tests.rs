@@ -82,7 +82,8 @@ fn rewriting_keeps_comments_order_and_unknown_keys() {
 fn values_round_trip_through_the_parser() {
     let s = Settings {
         layout: Layout::Minimal,
-        theme: Theme::GraphiteLight,
+        theme: Theme::Ayu,
+        appearance: Appearance::Light,
         font: Font::SfMono,
         font_size: 15.0,
         ligatures: false,
@@ -100,6 +101,7 @@ fn values_round_trip_through_the_parser() {
         "shell-integration",
         "layout",
         "theme",
+        "appearance",
         "font",
         "font-size",
         "ligatures",
@@ -237,4 +239,17 @@ fn numbers_drop_trailing_zeros() {
         (plain_number(13.0), plain_number(0.95), plain_number(0.5)),
         ("13".into(), "0.95".into(), "0.5".into())
     );
+}
+
+#[test]
+fn old_light_theme_reads_as_graphite_in_light() {
+    let (s, warned) = parse("theme = graphite-light");
+    assert!(warned.is_empty());
+    assert_eq!((s.theme, s.appearance), (Theme::Graphite, Appearance::Light));
+    let (s, _) = parse("appearance = dark\ntheme = graphite-light");
+    assert_eq!(s.appearance, Appearance::Dark, "an explicit appearance wins");
+    let (s, _) = parse("theme = ayu\nappearance = light");
+    assert_eq!((s.theme, s.appearance), (Theme::Ayu, Appearance::Light));
+    assert_eq!(parse("").0.appearance, Appearance::System);
+    assert_eq!(parse("appearance = sepia").1, vec![1]);
 }

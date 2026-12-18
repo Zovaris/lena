@@ -12,7 +12,7 @@ use crate::chrome::form::{group, hint, label};
 use crate::chrome::{ask, icons, intent, mono, ui};
 use crate::intent::{Intent, Switch};
 use crate::settings::{Layout, Tint};
-use crate::theme::{Font, Rgb, Theme, color, p};
+use crate::theme::{Appearance, Font, Rgb, Theme, color, p};
 
 pub const W: f32 = 920.0;
 const H: f32 = 680.0;
@@ -419,7 +419,7 @@ fn window(s: &State) -> Option<El> {
 
 /// A theme's swatch: its background with its text, red and blue.
 fn swatch(t: Theme) -> El {
-    let pal = t.palette();
+    let pal = t.palette(crate::theme::light());
     let dot = |c: Rgb| el().w(10.0).h(10.0).radius(5.0).fill(color(c));
     row()
         .w(54.0)
@@ -450,6 +450,16 @@ fn appearance(s: &State) -> El {
         )
         .label(t.label())
         .on_press(ask(Intent::SetTheme(t)))
+    }));
+    let modes = row().gap(8.0).children(Appearance::ALL.into_iter().map(|a| {
+        let on = s.settings.appearance == a;
+        chip(
+            format!("appearance-{}", a.key()),
+            text(a.label()).font(ui(13.0, 400.0)).color(color(p().fg)),
+            on,
+        )
+        .label(a.label())
+        .on_press(ask(Intent::SetAppearance(a)))
     }));
     let fonts = row().gap(8.0).children(Font::ALL.into_iter().map(|f| {
         let on = s.settings.font == f;
@@ -484,6 +494,7 @@ fn appearance(s: &State) -> El {
         ));
     rune::col()
         .w_full()
+        .child(group("Mode", modes))
         .child(group("Theme", themes))
         .child(group("Font and size", family))
         .child(

@@ -263,3 +263,18 @@ fn the_ssh_tint_follows_the_setting() {
     s.settings.ssh_tint = settings::Tint::Color([1, 2, 3]);
     assert_eq!(s.surface(), p().bg);
 }
+
+#[test]
+fn the_palette_follows_the_system_only_in_system_mode() {
+    let mut s = init();
+    s.follow_system(true);
+    assert!(!p().light, "dark system, dark palette");
+    s.follow_system(false);
+    assert!(p().light, "the system went light");
+    s.settings.appearance = theme::Appearance::Dark;
+    s.changed(&[]);
+    s.follow_system(true);
+    s.follow_system(false);
+    assert!(!p().light, "dark stays dark");
+    theme::set_system_dark(true);
+}

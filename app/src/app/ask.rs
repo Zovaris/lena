@@ -34,7 +34,11 @@ pub(crate) fn ask(s: &mut State, intent: Intent, tx: &mut Tx) {
         Intent::SetLayout(layout) => s.set_layout(layout),
         Intent::SetTheme(theme) => {
             s.settings.theme = theme;
-            s.changed(&["theme"]);
+            s.changed(&["theme", "appearance"]);
+        }
+        Intent::SetAppearance(appearance) => {
+            s.settings.appearance = appearance;
+            s.changed(&["theme", "appearance"]);
         }
         Intent::SetFont(font) => {
             s.settings.font = font;

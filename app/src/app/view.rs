@@ -38,6 +38,7 @@ fn caret(tab: &Pane, origin: (f32, f32), surface: Rgb) -> El {
 }
 
 pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
+    s.follow_system(cx.system_dark());
     cx.set_titlebar(chrome::titlebar_for(s));
     let tab = &s.tabs[s.active];
     let insets = s.insets();

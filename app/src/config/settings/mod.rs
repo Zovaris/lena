@@ -8,7 +8,10 @@
 //!   panel on the right.
 //! - `context-panel = on` shows the context panel whatever the layout; it follows the layout
 //!   (on only for `full`) unless set.
-//! - `theme = graphite | graphite-light | rose-pine | ayu` colors the chrome and the terminal.
+//! - `theme = graphite | rose-pine | ayu` colors the chrome and the terminal, in the palette
+//!   `appearance = system | light | dark` picks: `system` (default) follows macOS and switches
+//!   with it. The older `theme = graphite-light` still reads as Graphite with `appearance = light`
+//!   (unless `appearance` is set), and `<theme>-light` or `<theme>-dark` work the same way.
 //! - `font = jetbrains-mono | menlo | sf-mono` and `font-size = 13` (9 to 24 points).
 //! - `ligatures = off` draws `->`, `!=` and the like as separate characters; on by default.
 //! - `status-bar = off` hides the status bar; `group-tabs = off` lists the sidebar's tabs in
@@ -47,7 +50,7 @@
 //!   line per binding, read at launch (see `docs/keybindings.md` and `keymap.rs`).
 
 use crate::keymap::{self, Keybind};
-use crate::theme::{self, Font, Rgb, Theme};
+use crate::theme::{self, Appearance, Font, Rgb, Theme};
 
 mod file;
 
@@ -295,6 +298,8 @@ pub enum Tint {
 pub struct Settings {
     pub layout: Layout,
     pub theme: Theme,
+    /// Whether the theme's light or dark palette shows, or the system's.
+    pub appearance: Appearance,
     pub font: Font,
     /// Font size in points.
     pub font_size: f32,
@@ -340,6 +345,7 @@ impl Default for Settings {
         Settings {
             layout: Layout::Balanced,
             theme: Theme::Graphite,
+            appearance: Appearance::System,
             font: Font::JetBrainsMono,
             font_size: theme::DEFAULT_SIZE,
             ligatures: true,
@@ -382,6 +388,7 @@ impl Settings {
     pub fn parse(text: &str, mut warn: impl FnMut(usize, &str)) -> Self {
         let mut s = Self::default();
         let mut context_panel = None;
+        let (mut appearance, mut implied) = (None, None);
         for (n, line) in text.lines().enumerate() {
             let line = line.trim();
             if line.is_empty() || line.starts_with('#') {
@@ -440,9 +447,16 @@ impl Settings {
                     Some(l) => s.layout = l,
                     None => bad("`terminal-only`, `minimal`, `balanced` or `full`"),
                 },
-                ("theme", v) => match Theme::from_key(v) {
-                    Some(t) => s.theme = t,
-                    None => bad("`graphite`, `graphite-light`, `rose-pine` or `ayu`"),
+                ("theme", v) => match Theme::parse(v) {
+                    Some((t, light)) => {
+                        s.theme = t;
+                        implied = light.map(|l| if l { Appearance::Light } else { Appearance::Dark });
+                    }
+                    None => bad("`graphite`, `rose-pine` or `ayu`"),
+                },
+                ("appearance", v) => match Appearance::from_key(v) {
+                    Some(a) => appearance = Some(a),
+                    None => bad("`system`, `light` or `dark`"),
                 },
                 ("font", v) => match Font::from_key(v) {
                     Some(f) => s.font = f,
@@ -467,6 +481,7 @@ impl Settings {
             }
         }
         s.context_panel = context_panel.unwrap_or(s.layout == Layout::Full);
+        s.appearance = appearance.or(implied).unwrap_or_default();
         s
     }
 
@@ -494,6 +509,7 @@ impl Settings {
         Some(match key {
             "layout" => self.layout.key().into(),
             "theme" => self.theme.key().into(),
+            "appearance" => self.appearance.key().into(),
             "font" => self.font.key().into(),
             "font-size" => plain_number(self.font_size),
             "ligatures" => on(self.ligatures),

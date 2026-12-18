@@ -91,7 +91,7 @@ pub fn kill(path: &Path, id: u64) -> io::Result<()> {
 /// The theme and font size in use, which the server colors and sizes rows with.
 pub fn style() -> Style {
     Style {
-        theme: crate::theme::theme().key().into(),
+        theme: crate::theme::theme().variant_key(crate::theme::light()),
         font_size: crate::theme::size(),
     }
 }

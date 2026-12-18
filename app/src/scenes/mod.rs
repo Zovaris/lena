@@ -92,7 +92,17 @@ pub const SCENES: &[Scene] = &[
     }),
     ("light", |s| {
         chrome_scene(s);
-        s.settings.theme = theme::Theme::GraphiteLight;
+        s.settings.appearance = theme::Appearance::Light;
+    }),
+    ("light-rose-pine", |s| {
+        chrome_scene(s);
+        s.settings.theme = theme::Theme::RosePine;
+        s.settings.appearance = theme::Appearance::Light;
+    }),
+    ("light-ayu", |s| {
+        chrome_scene(s);
+        s.settings.theme = theme::Theme::Ayu;
+        s.settings.appearance = theme::Appearance::Light;
     }),
     ("scrollback", |s| scene(s, SCROLLBACK)),
     ("flood", |s| scene(s, "seq -f '%.0f' 1 1000000; exec cat")),

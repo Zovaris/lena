@@ -96,6 +96,21 @@ impl State {
         }
     }
 
+    /// Records macOS's appearance as the window reports it on each frame and, when it changed
+    /// while the appearance follows the system, switches the palette and has every terminal
+    /// send its rows again in it.
+    pub(crate) fn follow_system(&self, dark: bool) {
+        if !theme::set_system_dark(dark) || self.settings.appearance != theme::Appearance::System {
+            return;
+        }
+        apply(&self.settings);
+        for pane in self.tabs.iter().flat_map(|t| &t.panes) {
+            if let Some(term) = &pane.term {
+                term.repaint();
+            }
+        }
+    }
+
     /// Picks a layout preset: Minimal closes the sidebar and keeps a short status bar, Terminal
     /// only hides both, the others show both.
     pub(crate) fn set_layout(&mut self, layout: settings::Layout) {
@@ -281,7 +296,7 @@ pub(crate) fn grid_size(size: (f32, f32), sidebar: bool) -> (u16, u16) {
 /// Points the settings at the theme, the font and the window opacity, which the terminal
 /// threads read too.
 pub(crate) fn apply(settings: &Settings) {
-    theme::set_theme(settings.theme);
+    theme::set_theme(settings.theme, settings.appearance.light(theme::system_dark()));
     theme::set_font(settings.font, settings.font_size);
     theme::set_opacity(settings.opacity);
     theme::set_translucent(settings.translucent_chrome);

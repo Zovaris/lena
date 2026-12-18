@@ -192,8 +192,8 @@ fn info(s: &Session) -> Info {
 
 /// Applies the client's theme and font size, which the rows are colored and sized with.
 fn restyle(style: &Style) {
-    if let Some(theme) = crate::theme::Theme::from_key(&style.theme) {
-        crate::theme::set_theme(theme);
+    if let Some((theme, light)) = crate::theme::Theme::parse(&style.theme) {
+        crate::theme::set_theme(theme, light.unwrap_or(false));
     }
     crate::theme::set_font(crate::theme::font(), style.font_size);
 }
