@@ -1,6 +1,8 @@
 name: CI
 
 on:
+  push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -10,6 +12,11 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # CI builds from scratch or from cache; incremental artifacts only bloat the cache.
+  CARGO_INCREMENTAL: "0"
+  # No debug info for deps: smaller cache, faster link. Backtraces keep line numbers.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  CARGO_PROFILE_TEST_DEBUG: line-tables-only
 
 jobs:
   check:
@@ -21,12 +28,15 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with:
-          save-if: ${{ github.event_name == 'workflow_dispatch' }}
+          # main saves the cache every PR restores from; PRs save their own scope too.
+          save-if: "true"
       - name: Format
         run: cargo fmt --all --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - name: Test
         timeout-minutes: 10
+        # Same features as clippy so the shared deps resolve to one build.
         # libtest names any test still running after 60 s, so a hang shows which one.
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --all-features --locked
+
