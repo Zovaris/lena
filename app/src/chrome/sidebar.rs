@@ -20,7 +20,17 @@ const PANE_H: f32 = 24.0;
 pub struct TabDrag(pub usize);
 
 pub fn view(s: &State) -> El {
-    let strip = el().key("sidebar-top").w_full().h(TOP).window_drag();
+    // The window buttons on the left, the sidebar's toggle on the right; the rest moves the
+    // window.
+    let strip = row()
+        .key("sidebar-top")
+        .w_full()
+        .h(TOP)
+        .pr(6.0)
+        .center_y()
+        .window_drag()
+        .child(el().grow(1.0))
+        .child(super::toggle_sidebar());
     let groups: Vec<El> = if s.settings.group_tabs {
         s.groups
             .arrange(&s.tabs)
@@ -56,11 +66,60 @@ pub fn view(s: &State) -> El {
         .h_full()
         .fill(backdrop(p().bar))
         .border_sides([0.0, 1.0, 0.0, 0.0], color(p().line))
+        .clip_rounded(0.0)
         .child(strip)
-        .children(groups)
-        .child(el().h(4.0))
-        .child(new_tab)
-        .child(el().grow(1.0).w_full().window_drag())
+        .child(
+            // The tabs scroll with the wheel when the window is too short for all of them.
+            rune::col()
+                .key("sidebar-tabs")
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .scroll(rune::ScrollSpec::default())
+                .child(
+                    rune::col()
+                        .w_full()
+                        .children(groups)
+                        .child(el().h(4.0))
+                        .child(new_tab)
+                        .child(el().h(8.0)),
+                ),
+        )
+        .child(footer())
+}
+
+/// The sidebar's foot: the palette, hosts and passwords on the left, the shortcuts and the
+/// settings on the right.
+fn footer() -> El {
+    use crate::actions::Action;
+    let run = |key, label, glyph, action: Action| {
+        super::icon_button(key, label, glyph).on_press(move |s: &mut State, tx: &mut rune::Tx| {
+            crate::perform(s, action, tx);
+        })
+    };
+    row()
+        .key("sidebar-foot")
+        .w_full()
+        .h(40.0)
+        .px(8.0)
+        .gap(2.0)
+        .center_y()
+        .child(run("palette", "Command palette (⇧⌘P)", &icons::SEARCH, Action::Palette))
+        .child(run("hosts", "Connect to host (⇧⌘H)", &icons::SERVER, Action::Connect))
+        .child(run(
+            "passwords",
+            "Paste password (⇧⌘K)",
+            &icons::KEY_ROUND,
+            Action::PastePassword,
+        ))
+        .child(el().grow(1.0))
+        .child(run(
+            "shortcuts",
+            "Keyboard shortcuts (⌘/)",
+            &icons::KEYBOARD,
+            Action::Help,
+        ))
+        .child(super::icon_button("settings", "Settings (⌘,)", &icons::SETTINGS).on_press(super::on_open_settings))
 }
 
 /// The branch (and worktree) of the group's repository, as one of its tabs last saw it.

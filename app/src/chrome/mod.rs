@@ -1,10 +1,9 @@
-//! The window chrome. With the sidebar open (the default) the tabs run down the left, grouped by
-//! project, with the macOS window buttons in its top strip, and a title bar sits over the
-//! terminal; with it closed (⌘B) the tabs move up beside the window buttons. The context panel
-//! (⌘⇧B, on in the Full layout) sits on the right. The status bar runs
-//! along the bottom in both, unless the settings hide it. The terminal grid fills what they
-//! leave. Focus mode (⌘.) hides all of it but a thin title strip. The settings modal opens over
-//! all of it.
+//! The window chrome. There is no title bar: the terminal starts at the window's top edge. With
+//! the sidebar open (the default) the tabs run down the left, grouped by project, with the macOS
+//! window buttons in its top strip; with it closed (⌘B) the tabs move up into a row level with
+//! the window buttons. The context panel (⌘⇧B, on in the Full layout) sits on the right. The
+//! status bar runs along the bottom, unless the settings or ⇧⌘J hide it. The panes fill what
+//! they leave. The settings modal opens over all of it.
 
 pub mod context;
 mod elision;
@@ -25,7 +24,8 @@ use crate::State;
 use crate::tab::Tab;
 use crate::theme::{color, p};
 
-/// Height of the top row: the title bar, or the tab bar with the sidebar closed.
+/// Height of the sidebar's top strip, and of the tab row with the sidebar closed: the window
+/// buttons sit in its middle either way, so they never move.
 pub const TOP: f32 = 38.0;
 /// Height of the status bar.
 pub const BOTTOM: f32 = 26.0;
@@ -35,8 +35,8 @@ pub const PAD: f32 = 6.0;
 pub const SIDEBAR_W: f32 = 232.0;
 /// Where the close button's top-left sits, centring the 14 pt buttons in the top row.
 const LIGHTS: (f32, f32) = (14.0, (TOP - 14.0) / 2.0);
-/// Space kept clear after the zoom button before the first tab.
-const AFTER_LIGHTS: f32 = 12.0;
+/// What the tab row keeps clear at its start for the window buttons.
+pub const LIGHTS_W: f32 = 80.0;
 /// The interface font; the terminal keeps JetBrains Mono.
 const UI_FAMILY: &str = "System Font, .SF NS, Helvetica Neue";
 
@@ -44,7 +44,8 @@ pub fn titlebar() -> Titlebar {
     Titlebar::new(TOP).traffic_lights(LIGHTS.0, LIGHTS.1)
 }
 
-/// The window: sidebar or top tabs, the title bar, `body` (the terminal) and the status bar.
+/// The window: the sidebar or the tab row, `body` (the panes), the context panel and the
+/// status bar.
 pub fn view(s: &State, cx: &mut Cx<State>, body: El) -> El {
     if s.focus {
         return rune::col()
@@ -55,7 +56,7 @@ pub fn view(s: &State, cx: &mut Cx<State>, body: El) -> El {
             .child(body);
     }
     let main = if s.sidebar {
-        rune::col().grow(1.0).h_full().child(titlebar::view(s)).child(body)
+        rune::col().grow(1.0).h_full().child(body)
     } else {
         rune::col().grow(1.0).h_full().child(tabbar::view(s, cx)).child(body)
     };
@@ -80,14 +81,39 @@ pub fn bottom(status_bar: bool) -> f32 {
     if status_bar { BOTTOM } else { 0.0 }
 }
 
-/// Where the terminal grid starts: right of the sidebar while it is open, under the top row.
-pub fn grid_origin(sidebar: bool) -> (f32, f32) {
-    (left(sidebar) + PAD, TOP + PAD)
-}
-
 /// Width the sidebar takes from the left edge.
 pub fn left(sidebar: bool) -> f32 {
     if sidebar { SIDEBAR_W } else { 0.0 }
+}
+
+/// What the chrome takes from each side of the window; the panes get the rest.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Insets {
+    pub left: f32,
+    pub top: f32,
+    pub right: f32,
+    pub bottom: f32,
+}
+
+impl Insets {
+    /// No chrome at all: the focus strip aside, the panes take the window.
+    pub const NONE: Insets = Insets {
+        left: 0.0,
+        top: 0.0,
+        right: 0.0,
+        bottom: 0.0,
+    };
+
+    /// The sidebar (else the tab row over the panes), the status bar and the context panel, as
+    /// they show.
+    pub fn new(sidebar: bool, status_bar: bool, context: bool) -> Insets {
+        Insets {
+            left: left(sidebar),
+            top: if sidebar { 0.0 } else { TOP },
+            right: context::right(context),
+            bottom: bottom(status_bar),
+        }
+    }
 }
 
 pub use crate::panes::Tool;
@@ -110,11 +136,11 @@ pub(crate) fn mono(size: f32, weight: f32) -> TextStyle {
     TextStyle::new(size, weight).family(Family::Mono)
 }
 
-/// A square button holding an icon.
+/// A 28-point square button holding a 15-point icon.
 fn icon_button(key: &'static str, label: &'static str, glyph: &'static Icon) -> El {
     el().key(key)
-        .w(26.0)
-        .h(26.0)
+        .w(28.0)
+        .h(28.0)
         .radius(6.0)
         .center()
         .hover(color(p().hover))
@@ -122,6 +148,12 @@ fn icon_button(key: &'static str, label: &'static str, glyph: &'static Icon) -> 
         .label(label)
         .help(label)
         .child(icon(glyph, 15.0).color(color(p().faint)).icon_stroke_scale(0.875))
+}
+
+/// The button that opens or closes the sidebar.
+fn toggle_sidebar() -> El {
+    icon_button("toggle-sidebar", "Toggle sidebar (⌘B)", &icons::PANEL_LEFT)
+        .on_press(|s: &mut State| s.sidebar = !s.sidebar)
 }
 
 /// What a tab runs, as its icon tells.

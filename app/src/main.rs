@@ -201,7 +201,7 @@ fn split_scene(s: &mut State) {
     tab.argv = sh(IDLE);
     tab.layout.focus = 1;
     tab.fit(
-        body_area(SIZE, s.sidebar, s.settings.status_bar, false),
+        area_with(SIZE, s.sidebar, s.settings.status_bar, false),
         vt::DEFAULT_SCALE,
     );
 }
@@ -213,7 +213,7 @@ fn system_scene(s: &mut State) {
     tab.open_tool(Tool::System, Split::Right, None);
     tab.layout.toggle_zoom();
     tab.fit(
-        body_area(SIZE, s.sidebar, s.settings.status_bar, false),
+        area_with(SIZE, s.sidebar, s.settings.status_bar, false),
         vt::DEFAULT_SCALE,
     );
     s.monitor = sysmon::fixture();
@@ -591,9 +591,16 @@ impl State {
         self.changed(&["opacity"]);
     }
 
-    /// Whether the sidebar shows: open, and not in focus mode.
-    fn sidebar_shown(&self) -> bool {
-        self.sidebar && !self.focus
+    /// What the chrome takes from each side of the window.
+    fn insets(&self) -> chrome::Insets {
+        if self.focus {
+            chrome::Insets {
+                top: chrome::TOP,
+                ..chrome::Insets::NONE
+            }
+        } else {
+            chrome::Insets::new(self.sidebar, self.status_bar_shown(), chrome::context::shown(self))
+        }
     }
 
     /// Whether the status bar shows: on in the settings, and not in focus mode.
@@ -896,20 +903,26 @@ pub enum Outcome {
     CloseGroup(groups::GroupId),
 }
 
-/// The room for the panes in a window of `w` × `h` points, between the bars and beside the
-/// sidebar and the context panel while they are open, in the body's own points.
-fn body_area((w, h): (f32, f32), sidebar: bool, status_bar: bool, context: bool) -> Rect {
+/// The room for the panes in a window of `w` × `h` points, inside what the chrome takes, in the
+/// body's own points.
+fn body_area((w, h): (f32, f32), i: chrome::Insets) -> Rect {
     [
         0.0,
         0.0,
-        (w - chrome::left(sidebar) - chrome::context::right(context)).max(0.0),
-        (h - chrome::TOP - chrome::bottom(status_bar)).max(0.0),
+        (w - i.left - i.right).max(0.0),
+        (h - i.top - i.bottom).max(0.0),
     ]
+}
+
+/// The room for the panes with the sidebar (else the tab row), the status bar and the context
+/// panel as given.
+fn area_with(size: (f32, f32), sidebar: bool, status_bar: bool, context: bool) -> Rect {
+    body_area(size, chrome::Insets::new(sidebar, status_bar, context))
 }
 
 /// The grid that fits a window of `w` × `h` points with a single pane and the status bar.
 fn grid_size(size: (f32, f32), sidebar: bool) -> (u16, u16) {
-    panes::cells(body_area(size, sidebar, true, false))
+    panes::cells(area_with(size, sidebar, true, false))
 }
 
 /// Points the settings at the theme, the font and the window opacity, which the terminal
@@ -1388,12 +1401,8 @@ fn blank(sel: &Selection, lines: &[Vec<char>]) -> bool {
 
 fn view(s: &State, cx: &mut Cx<State>) -> El {
     let tab = &s.tabs[s.active];
-    let area = body_area(
-        cx.window_size(),
-        s.sidebar_shown(),
-        s.status_bar_shown(),
-        chrome::context::shown(s),
-    );
+    let insets = s.insets();
+    let area = body_area(cx.window_size(), insets);
     tab.fit(area, cx.env().scale);
     let (rects, dividers) = tab.layout.layout(area);
     let surface = s.surface();
@@ -1417,14 +1426,14 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             panes::PaneKind::Tool(tool) if tool.native() => sysmon::view::view(&s.monitor, id, rect, dim),
             _ => pane_view(pane, rect, dim),
         });
-        bars.extend(scrollbar(pane, grid_origin(s.sidebar_shown(), rect)));
+        bars.extend(scrollbar(pane, grid_origin(insets, rect)));
     }
     for d in dividers {
         body = body.children(divider(d));
     }
     let pane = tab.focused();
     let rect = rects.iter().find(|(id, _)| *id == focus).map_or(area, |(_, r)| *r);
-    let origin = grid_origin(s.sidebar_shown(), rect);
+    let origin = grid_origin(insets, rect);
     let w = f32::from(pane.cols) * cell_w();
     // Each part of the window fills its own background, so a translucent window shows the
     // desktop through all of them evenly; the text over them stays opaque.
@@ -1466,9 +1475,8 @@ fn vibrancy() -> Option<El> {
 }
 
 /// Where the grid of a pane laid out at `rect` in the body sits in the window.
-fn grid_origin(sidebar: bool, rect: Rect) -> (f32, f32) {
-    let (x, y) = chrome::grid_origin(sidebar);
-    (x + rect[0], y + rect[1])
+fn grid_origin(insets: chrome::Insets, rect: Rect) -> (f32, f32) {
+    (insets.left + rect[0] + panes::PAD, insets.top + rect[1] + panes::PAD)
 }
 
 /// A pane at `rect` in the body: its grid inside the padding, dimmed with `dim` over it while
@@ -1681,8 +1689,8 @@ mod tests {
         let (cols, rows) = grid_size(SIZE, true);
         assert!((grid[2] - f32::from(cols) * cell_w()).abs() < 0.01);
         assert_eq!(grid[3], f32::from(rows) * cell_h());
-        let title = rect(&rt, "titlebar");
-        assert!(grid[1] >= title[1] + title[3]);
+        assert!(rt.presented("titlebar").is_none(), "no title bar");
+        assert!(grid[1] < chrome::TOP, "the terminal starts at the top");
         assert!(grid[0] >= rect(&rt, "sidebar")[2]);
         assert!(grid[1] + grid[3] <= rect(&rt, "statusbar")[1]);
     }
@@ -1847,8 +1855,8 @@ mod tests {
     fn the_sidebar_keeps_clear_of_the_window_buttons() {
         let rt = frame(chrome_scene);
         let zoom = zoom_button();
-        assert!(rect(&rt, "titlebar")[0] >= zoom[0] + zoom[2] + 4.0);
         assert!(rect(&rt, "group-0")[1] >= zoom[1] + zoom[3] + 4.0);
+        assert!(rect(&rt, "toggle-sidebar")[0] >= zoom[0] + zoom[2] + 4.0);
         assert!(rect(&rt, "tab-1")[1] > rect(&rt, "tab-0")[1]);
         assert!(rect(&rt, "tab-0")[0] < chrome::SIDEBAR_W);
         assert!(rt.presented("tabbar").is_none());
@@ -2013,7 +2021,7 @@ mod tests {
     #[test]
     fn the_context_panel_scrolls_in_a_short_window() {
         // Room for the sidebar's tabs, not for every section of the panel.
-        const H: f32 = 420.0;
+        const H: f32 = 390.0;
         let mut s = init();
         context_scene(&mut s);
         let env = Env {
@@ -2111,11 +2119,11 @@ mod tests {
         let (cols, _) = rt.state.tabs[2].focused().requested.get();
         assert_eq!(
             cols,
-            panes::cells(body_area(SIZE, true, true, true)).0,
+            panes::cells(area_with(SIZE, true, true, true)).0,
             "the grid asks for the room left of the panel"
         );
         assert!(
-            chrome::grid_origin(true).0 + f32::from(cols) * cell_w() <= panel[0],
+            grid_origin(chrome::Insets::new(true, true, false), [0.0; 4]).0 + f32::from(cols) * cell_w() <= panel[0],
             "the grid ends before the panel"
         );
         assert!(panel[1] + panel[3] <= status[1], "the panel ends above the status bar");
@@ -2127,7 +2135,7 @@ mod tests {
         assert!(rt.presented("context").is_none());
         assert_eq!(
             rt.state.tabs[2].focused().requested.get(),
-            panes::cells(body_area(SIZE, true, true, false)),
+            panes::cells(area_with(SIZE, true, true, false)),
             "the terminal takes the room back"
         );
         rt.update(|s, _| s.set_layout(settings::Layout::Balanced));
@@ -2152,7 +2160,7 @@ mod tests {
         assert!(grid[1] >= strip[1] + strip[3]);
         assert_eq!(
             rt.state.tabs[0].focused().requested.get(),
-            panes::cells(body_area(SIZE, false, false, false)),
+            panes::cells(area_with(SIZE, false, false, false)),
             "the terminal takes the room"
         );
         rt.update(|s, _| {
@@ -2237,8 +2245,8 @@ mod tests {
     /// The window point at the middle of a cell.
     fn at(col: f32, row: f32) -> (f32, f32) {
         (
-            chrome::grid_origin(true).0 + (col + 0.5) * cell_w(),
-            chrome::grid_origin(true).1 + (row + 0.5) * cell_h(),
+            grid_origin(chrome::Insets::new(true, true, false), [0.0; 4]).0 + (col + 0.5) * cell_w(),
+            grid_origin(chrome::Insets::new(true, true, false), [0.0; 4]).1 + (row + 0.5) * cell_h(),
         )
     }
 
@@ -2246,7 +2254,10 @@ mod tests {
     fn the_grid_starts_at_its_origin() {
         let rt = frame(|_| {});
         let grid = rect(&rt, "grid-0");
-        assert_eq!((grid[0], grid[1]), chrome::grid_origin(true));
+        assert_eq!(
+            (grid[0], grid[1]),
+            grid_origin(chrome::Insets::new(true, true, false), [0.0; 4])
+        );
     }
 
     #[test]

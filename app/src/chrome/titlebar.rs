@@ -1,39 +1,11 @@
-//! The title bar over the terminal while the sidebar is open: what runs in the active tab and
-//! where, then buttons to close the sidebar, search and open the settings. It moves the window.
+//! What runs in a tab and where, as the chrome names it.
 
-use rune::{El, el, row, text};
+use rune::{El, row, text};
 
-use super::{TOP, icon_button, icons, keycap, on_open_settings, ui};
+use super::{TOP, keycap, ui};
 use crate::State;
 use crate::tab::{Tab, tilde};
 use crate::theme::{backdrop, color, p};
-
-pub fn view(s: &State) -> El {
-    let tab = &s.tabs[s.active];
-    let (program, place) = heading(tab);
-    let place = place.map(|p| {
-        text(format!("· {p}"))
-            .font(ui(12.0, 400.0))
-            .color(color(crate::theme::p().faint))
-            .truncate_head()
-            .shrink()
-    });
-    row()
-        .key("titlebar")
-        .w_full()
-        .h(TOP)
-        .fill(backdrop(p().bar))
-        .border_sides([0.0, 0.0, 1.0, 0.0], color(p().line))
-        .window_drag()
-        .center_y()
-        .pl(14.0)
-        .pr(8.0)
-        .gap(6.0)
-        .child(text(program).font(ui(12.0, 500.0)).color(color(p().dim)).max_lines(1))
-        .children(place)
-        .child(el().grow(1.0))
-        .child(buttons(true))
-}
 
 /// The only chrome in focus mode: what runs and where, centred over the terminal in the
 /// terminal's own background, with the shortcut that leaves. It moves the window, and keeps the
@@ -54,19 +26,6 @@ pub fn focus_strip(s: &State) -> El {
         .gap(8.0)
         .child(text(line).font(ui(12.0, 400.0)).color(color(p().faint)).max_lines(1))
         .child(keycap("⌘."))
-}
-
-/// The buttons at the end of the top row: the sidebar toggle, search (with the sidebar open)
-/// and the settings.
-pub fn buttons(search: bool) -> El {
-    let toggle = icon_button("toggle-sidebar", "Toggle sidebar (⌘B)", &icons::PANEL_LEFT)
-        .on_press(|s: &mut State| s.sidebar = !s.sidebar);
-    let find = search.then(|| {
-        icon_button("search", "Find (⌘F)", &icons::SEARCH)
-            .on_press(|s: &mut State| crate::find::open(&mut s.tabs[s.active]))
-    });
-    let settings = icon_button("settings", "Settings", &icons::SETTINGS).on_press(on_open_settings);
-    row().gap(2.0).center_y().child(toggle).children(find).child(settings)
 }
 
 /// The program in front (the shell's name when nothing else runs) and where: the SSH host, or
