@@ -12,6 +12,8 @@
 //!   `appearance = system | light | dark` picks: `system` (default) follows macOS and switches
 //!   with it. The older `theme = graphite-light` still reads as Graphite with `appearance = light`
 //!   (unless `appearance` is set), and `<theme>-light` or `<theme>-dark` work the same way.
+//! - `language = system | en | es`: the language of the chrome; `system` (default) takes the
+//!   first of macOS's preferred languages the app has, else English.
 //! - `font = jetbrains-mono | menlo | sf-mono` and `font-size = 13` (9 to 24 points).
 //! - `ligatures = off` draws `->`, `!=` and the like as separate characters; on by default.
 //! - `status-bar = off` hides the status bar; `group-tabs = off` lists the sidebar's tabs in
@@ -49,6 +51,7 @@
 //! - `keybind = <chord> = <action>` binds a shortcut, `keybind = <chord> = none` frees one; one
 //!   line per binding, read at launch (see `docs/keybindings.md` and `keymap.rs`).
 
+use crate::i18n::Language;
 use crate::keymap::{self, Keybind};
 use crate::theme::{self, Appearance, Font, Rgb, Theme};
 
@@ -169,22 +172,55 @@ impl Item {
     /// Its name in the settings, and when it shows.
     pub fn label(self) -> (&'static str, &'static str) {
         match self {
-            Item::Ssh => ("SSH host", "only in remote panes"),
-            Item::Folder => ("Folder", "the focused pane's folder"),
-            Item::Branch => ("Branch", "and its worktree"),
-            Item::Changes => ("Changes", "hidden when clean"),
-            Item::PullRequest => ("Pull request", "needs gh"),
-            Item::Command => ("Command", "after 3s, and exit codes"),
-            Item::Agent => ("Agent waiting", "from any tab"),
-            Item::Docker => ("Docker", "running containers"),
-            Item::Network => ("Network rate", "down and up"),
-            Item::LocalIp => ("Local IP", "while a network is up"),
-            Item::TailscaleIp => ("Tailscale IP", "while connected"),
-            Item::Cpu => ("CPU", "use across all cores"),
-            Item::Memory => ("Memory", "used over installed"),
-            Item::Disk => ("Disk", "free on the startup disk"),
-            Item::Battery => ("Battery", "hidden on mains at 100%"),
-            Item::Clock => ("Clock", "the date in Full"),
+            Item::Ssh => (crate::t!("settings.item.ssh"), crate::t!("settings.item.ssh.about")),
+            Item::Folder => (
+                crate::t!("settings.item.folder"),
+                crate::t!("settings.item.folder.about"),
+            ),
+            Item::Branch => (
+                crate::t!("settings.item.branch"),
+                crate::t!("settings.item.branch.about"),
+            ),
+            Item::Changes => (
+                crate::t!("settings.item.changes"),
+                crate::t!("settings.item.changes.about"),
+            ),
+            Item::PullRequest => (
+                crate::t!("settings.item.pull-request"),
+                crate::t!("settings.item.pull-request.about"),
+            ),
+            Item::Command => (
+                crate::t!("settings.item.command"),
+                crate::t!("settings.item.command.about"),
+            ),
+            Item::Agent => (crate::t!("settings.item.agent"), crate::t!("settings.item.agent.about")),
+            Item::Docker => (
+                crate::t!("settings.item.docker"),
+                crate::t!("settings.item.docker.about"),
+            ),
+            Item::Network => (
+                crate::t!("settings.item.network"),
+                crate::t!("settings.item.network.about"),
+            ),
+            Item::LocalIp => (
+                crate::t!("settings.item.local-ip"),
+                crate::t!("settings.item.local-ip.about"),
+            ),
+            Item::TailscaleIp => (
+                crate::t!("settings.item.tailscale-ip"),
+                crate::t!("settings.item.tailscale-ip.about"),
+            ),
+            Item::Cpu => (crate::t!("settings.item.cpu"), crate::t!("settings.item.cpu.about")),
+            Item::Memory => (
+                crate::t!("settings.item.memory"),
+                crate::t!("settings.item.memory.about"),
+            ),
+            Item::Disk => (crate::t!("settings.item.disk"), crate::t!("settings.item.disk.about")),
+            Item::Battery => (
+                crate::t!("settings.item.battery"),
+                crate::t!("settings.item.battery.about"),
+            ),
+            Item::Clock => (crate::t!("settings.item.clock"), crate::t!("settings.item.clock.about")),
         }
     }
 
@@ -300,6 +336,8 @@ pub struct Settings {
     pub theme: Theme,
     /// Whether the theme's light or dark palette shows, or the system's.
     pub appearance: Appearance,
+    /// The language of the chrome.
+    pub language: Language,
     pub font: Font,
     /// Font size in points.
     pub font_size: f32,
@@ -346,6 +384,7 @@ impl Default for Settings {
             layout: Layout::Balanced,
             theme: Theme::Graphite,
             appearance: Appearance::System,
+            language: Language::System,
             font: Font::JetBrainsMono,
             font_size: theme::DEFAULT_SIZE,
             ligatures: true,
@@ -458,6 +497,10 @@ impl Settings {
                     Some(a) => appearance = Some(a),
                     None => bad("`system`, `light` or `dark`"),
                 },
+                ("language", v) => match Language::from_key(v) {
+                    Some(l) => s.language = l,
+                    None => bad("`system`, `en` or `es`"),
+                },
                 ("font", v) => match Font::from_key(v) {
                     Some(f) => s.font = f,
                     None => bad("`jetbrains-mono`, `menlo` or `sf-mono`"),
@@ -510,6 +553,7 @@ impl Settings {
             "layout" => self.layout.key().into(),
             "theme" => self.theme.key().into(),
             "appearance" => self.appearance.key().into(),
+            "language" => self.language.key().into(),
             "font" => self.font.key().into(),
             "font-size" => plain_number(self.font_size),
             "ligatures" => on(self.ligatures),

@@ -40,6 +40,10 @@ pub(crate) fn ask(s: &mut State, intent: Intent, tx: &mut Tx) {
             s.settings.appearance = appearance;
             s.changed(&["theme", "appearance"]);
         }
+        Intent::SetLanguage(language) => {
+            s.settings.language = language;
+            s.changed(&["language"]);
+        }
         Intent::SetFont(font) => {
             s.settings.font = font;
             s.changed(&["font"]);
