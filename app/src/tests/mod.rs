@@ -21,11 +21,16 @@ fn frame(scene: fn(&mut State)) -> Runtime<State> {
 }
 
 fn frame_with(state: State) -> Runtime<State> {
+    frame_sized(state, SIZE)
+}
+
+/// [`frame_with`] in a window of `size`, for pages taller than the default window.
+fn frame_sized(state: State, size: (f32, f32)) -> Runtime<State> {
     let env = Env {
         system_dark: true,
         scale: 2.0,
     };
-    let mut rt = Runtime::new(state, view, SIZE, env);
+    let mut rt = Runtime::new(state, view, size, env);
     let mut insets = rune::ChromeInsets::default();
     insets.leading = zoom_button()[0] + zoom_button()[2];
     insets.height = chrome::TOP;

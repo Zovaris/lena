@@ -78,6 +78,17 @@ pub const SCENES: &[Scene] = &[
         chrome_scene(s);
         s.modal = true;
     }),
+    ("settings-appearance", |s| {
+        chrome_scene(s);
+        s.modal = true;
+        s.section = crate::chrome::settings_view::Section::Appearance;
+    }),
+    ("settings-appearance-light", |s| {
+        chrome_scene(s);
+        s.settings.appearance = theme::Appearance::Light;
+        s.modal = true;
+        s.section = crate::chrome::settings_view::Section::Appearance;
+    }),
     ("full", |s| {
         chrome_scene(s);
         s.settings.layout = settings::Layout::Full;

@@ -17,8 +17,8 @@
 //! - `font = jetbrains-mono | menlo | sf-mono` and `font-size = 13` (9 to 24 points).
 //! - `ligatures = off` draws `->`, `!=` and the like as separate characters; on by default.
 //! - `status-bar = off` hides the status bar; `group-tabs = off` lists the sidebar's tabs in
-//!   order without project groups; `pane-captions = off` hides the row over each pane (the
-//!   panes without focus dim instead).
+//!   order without project groups; `pane-captions = on` shows a row over each split pane
+//!   (off by default: the panes without focus dim instead).
 //! - `hide-window-buttons = off` keeps the window buttons in Terminal only; on (default), they
 //!   hide until the pointer reaches the top-left corner.
 //! - `translucent-chrome = on` shows a blur of the desktop behind the sidebar and the bars
@@ -392,7 +392,7 @@ impl Default for Settings {
             status_items: Items::default(),
             context_panel: false,
             group_tabs: true,
-            pane_captions: true,
+            pane_captions: false,
             hide_window_buttons: true,
             translucent_chrome: false,
             opacity: DEFAULT_OPACITY,

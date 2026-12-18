@@ -29,6 +29,9 @@ pub struct State {
     pub(crate) wake: Option<Waker>,
     /// The window title last set.
     pub(crate) title: String,
+    /// The appearance last given to the window's native views (the materials behind the
+    /// translucent chrome), so they match the palette.
+    pub(crate) scheme: Option<theme::Appearance>,
     /// Where notifications go; none in scenes and tests.
     pub(crate) channels: Vec<Box<dyn notify::Channel>>,
     /// Whether the sidebar is open; closed, the tabs run along the top.
@@ -145,9 +148,23 @@ impl State {
         self.changed(&["opacity"]);
     }
 
-    /// Whether each pane shows its caption: on in the settings, and not in Terminal only.
+    /// Whether each pane shows its caption: on in the settings, not in Terminal only, and only
+    /// where it adds something: with the tab row over the panes, a lone pane's caption would
+    /// repeat its tab, so it shows only once the tab is split. The git view always has one.
     pub(crate) fn captions_shown(&self) -> bool {
-        self.settings.pane_captions && !self.focus
+        let tab = &self.tabs[self.active];
+        let layout = &tab.layout;
+        let shown: Vec<_> = layout
+            .all()
+            .into_iter()
+            .filter(|&id| layout.hidden != Some(id))
+            .collect();
+        // The git view keeps its header (branch, pull request, layout) in its caption.
+        let git = shown.iter().any(|&id| {
+            tab.pane(id)
+                .is_some_and(|p| p.kind == panes::PaneKind::Tool(Tool::GitView))
+        });
+        (self.settings.pane_captions || git) && !self.focus && (self.sidebar || shown.len() > 1 || git)
     }
 
     /// What the chrome takes from each side of the window.
@@ -322,6 +339,7 @@ pub(crate) fn init() -> State {
         probe: None,
         wake: None,
         title: String::new(),
+        scheme: None,
         channels: Vec::new(),
         sidebar: true,
         focus: false,

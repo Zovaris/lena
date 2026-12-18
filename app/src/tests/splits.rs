@@ -4,7 +4,10 @@ use super::*;
 
 #[test]
 fn panes_split_the_body_and_a_click_focuses_a_dimmed_pane() {
-    let mut rt = frame(split_scene);
+    let mut rt = frame(|s| {
+        split_scene(s);
+        s.settings.pane_captions = true;
+    });
     rt.frame(0.016);
     let (left, top, bottom) = (rect(&rt, "pane-0"), rect(&rt, "pane-1"), rect(&rt, "pane-2"));
     let cap = theme::CAPTION_H;

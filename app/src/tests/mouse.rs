@@ -5,16 +5,8 @@ use super::*;
 /// The window point at the middle of a cell.
 fn at(col: f32, row: f32) -> (f32, f32) {
     (
-        grid_origin(
-            chrome::Insets::new(true, true, false),
-            [0.0, theme::CAPTION_H, 0.0, 0.0],
-        )
-        .0 + (col + 0.5) * cell_w(),
-        grid_origin(
-            chrome::Insets::new(true, true, false),
-            [0.0, theme::CAPTION_H, 0.0, 0.0],
-        )
-        .1 + (row + 0.5) * cell_h(),
+        grid_origin(chrome::Insets::new(true, true, false), [0.0, 0.0, 0.0, 0.0]).0 + (col + 0.5) * cell_w(),
+        grid_origin(chrome::Insets::new(true, true, false), [0.0, 0.0, 0.0, 0.0]).1 + (row + 0.5) * cell_h(),
     )
 }
 
@@ -24,10 +16,7 @@ fn the_grid_starts_at_its_origin() {
     let grid = rect(&rt, "grid-0");
     assert_eq!(
         (grid[0], grid[1]),
-        grid_origin(
-            chrome::Insets::new(true, true, false),
-            [0.0, theme::CAPTION_H, 0.0, 0.0]
-        )
+        grid_origin(chrome::Insets::new(true, true, false), [0.0, 0.0, 0.0, 0.0])
     );
 }
 

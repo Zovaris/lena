@@ -37,7 +37,7 @@ fn settings_switches_flip_their_setting() {
     let mut state = init();
     state.modal = true;
     state.section = chrome::settings_view::Section::Appearance;
-    let mut rt = frame_with(state);
+    let mut rt = frame_sized(state, (1200.0, 1200.0));
     let before = rt.state.settings.ligatures;
     click(&mut rt, "ligatures");
     assert_eq!(rt.state.settings.ligatures, !before);

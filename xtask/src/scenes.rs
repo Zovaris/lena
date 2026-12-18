@@ -76,6 +76,14 @@ pub(crate) const SCENES: &[Scene] = &[
         name: "settings",
         at: 2.5,
     },
+    Scene {
+        name: "settings-appearance",
+        at: 2.5,
+    },
+    Scene {
+        name: "settings-appearance-light",
+        at: 2.5,
+    },
     Scene { name: "light", at: 2.5 },
     Scene {
         name: "light-rose-pine",

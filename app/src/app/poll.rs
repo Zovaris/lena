@@ -24,6 +24,9 @@ pub(crate) fn setup(s: &mut State, wake: Waker) {
         }
     }
     apply(&s.settings);
+    // The shells start at the size the first frame gives them, so they don't redraw into
+    // a grid that loses or gains a caption's rows right away.
+    crate::theme::set_captions(s.captions_shown());
     if s.probing {
         let conflicts = keymap::install(&s.settings.keybinds);
         for c in &conflicts {
@@ -143,6 +146,17 @@ pub(crate) fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
     changed |= sysmon::poll(s);
     changed |= docker::poll(s);
     changed |= s.hosts.poll();
+    // The system materials behind the translucent chrome take the window's appearance, so a
+    // dark palette under a light system would show a light material: the window follows the
+    // palette's appearance instead.
+    if s.scheme != Some(s.settings.appearance) {
+        s.scheme = Some(s.settings.appearance);
+        tx.set_color_scheme(match s.settings.appearance {
+            crate::theme::Appearance::System => rune::ColorScheme::System,
+            crate::theme::Appearance::Light => rune::ColorScheme::Light,
+            crate::theme::Appearance::Dark => rune::ColorScheme::Dark,
+        });
+    }
     let title = s.tabs[s.active].title();
     if title != s.title {
         tx.set_title(title.clone());
