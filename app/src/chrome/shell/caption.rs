@@ -1,7 +1,9 @@
-//! The caption over each pane: one 24-point mono row with an icon for what runs, the program in
+//! The caption over each pane: one mono row as tall as the sidebar's top strip with an icon for what runs, the program in
 //! bold, where it runs (the folder, an agent's task, or the SSH host), its state, and the pane's
-//! place in the tab as `1/2`. The focused pane's caption is brighter. A press focuses the pane
-//! and a double press zooms it. The setting "Pane captions" hides them; then the panes that do
+//! place in the tab as `1/2`. The focused pane's caption is brighter. The captions along the
+//! window's top edge are its title bar, in one band with the sidebar's top strip: a press there
+//! moves the window and a double press zooms it, as macOS does. Lower down, a press focuses the
+//! pane and a double press zooms it. The setting "Pane captions" hides them; then the panes that do
 //! not have focus dim instead.
 
 use rune::{El, el, icon, row, text};
@@ -16,6 +18,17 @@ use crate::theme::{CAPTION_H, Rgb, color, p};
 /// The caption of `pane`, the `at`th of `of` panes in its tab, at `rect` (the pane's whole
 /// rectangle) in the body.
 pub fn view(pane: &Pane, rect: Rect, at: usize, of: usize, focused: bool) -> El {
+    let caption = row_view(pane, rect, at, of, focused);
+    if rect[1] <= 0.0 {
+        return caption.window_drag();
+    }
+    let id = pane.id;
+    caption
+        .on_press(move |s: &mut State, tx: &mut rune::Tx| s.ask(Intent::FocusPane(s.active, id), tx))
+        .on_double_press(crate::chrome::ask(Intent::ZoomPane(id)))
+}
+
+fn row_view(pane: &Pane, rect: Rect, at: usize, of: usize, focused: bool) -> El {
     let pal = p();
     let (strong, soft) = if focused {
         (pal.fg, pal.dim)
@@ -75,12 +88,10 @@ pub fn view(pane: &Pane, rect: Rect, at: usize, of: usize, focused: bool) -> El 
         .pr(12.0)
         .gap(8.0)
         .center_y()
-        .fill(color(if focused { pal.hover } else { pal.bg }))
+        .fill(color(pal.bar))
         .border_sides([0.0, 0.0, 1.0, 0.0], color(pal.line))
         .clip_rounded(0.0)
         .label(format!("Focus {program}"))
-        .on_press(move |s: &mut State, tx: &mut rune::Tx| s.ask(Intent::FocusPane(s.active, id), tx))
-        .on_double_press(crate::chrome::ask(Intent::ZoomPane(id)))
         .child(icon(glyph(k), 13.0).color(color(glyph_ink)).icon_stroke_scale(0.875))
         .child(text(program).font(mono(12.0, 700.0)).color(color(strong)).max_lines(1))
         .children(context.map(|c| {

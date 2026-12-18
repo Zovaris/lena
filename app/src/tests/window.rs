@@ -10,7 +10,17 @@ fn the_grid_fits_between_the_bars() {
     assert!((grid[2] - f32::from(cols) * cell_w()).abs() < 0.01);
     assert_eq!(grid[3], f32::from(rows) * cell_h());
     assert!(rt.presented("titlebar").is_none(), "no title bar");
-    assert!(grid[1] < chrome::TOP, "the terminal starts at the top");
+    let caption = rect(&rt, "caption-0");
+    assert_eq!(
+        caption[3],
+        chrome::TOP,
+        "the caption is level with the sidebar's top strip"
+    );
+    assert_eq!(caption[1], 0.0, "the caption is the window's title bar");
+    assert!(
+        grid[1] < chrome::TOP + chrome::PAD_Y + 1.0,
+        "the terminal starts under it"
+    );
     assert!(grid[0] >= rect(&rt, "sidebar")[2]);
     assert!(grid[1] + grid[3] <= rect(&rt, "statusbar")[1]);
 }

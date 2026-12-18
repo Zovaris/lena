@@ -27,13 +27,16 @@ pub struct TabDrag(pub usize);
 
 pub fn view(s: &State) -> El {
     // The window buttons on the left, the sidebar's toggle on the right; the rest moves the
-    // window.
+    // window. Its hairline continues the one under the panes' top captions, closing one title
+    // band across the window.
+    let line = if s.captions_shown() { p().line } else { p().bar };
     let strip = row()
         .key("sidebar-top")
         .w_full()
         .h(TOP)
         .pr(6.0)
         .center_y()
+        .border_sides([0.0, 0.0, 1.0, 0.0], color(line))
         .window_drag()
         .child(el().grow(1.0))
         .child(crate::chrome::toggle_sidebar());

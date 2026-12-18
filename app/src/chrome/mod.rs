@@ -53,7 +53,10 @@ pub const LIGHTS_LINGER: std::time::Duration = std::time::Duration::from_millis(
 /// A chrome region's background (sidebar, tab row, status bar, context panel): `bar`, or, with
 /// Translucent chrome on, `bar` at [`CHROME_ALPHA`](crate::theme::CHROME_ALPHA) over the
 /// system's behind-window sidebar material, a native blur of the desktop that also follows the
-/// window's active state and the system's Reduce transparency setting.
+/// window's active state and the system's Reduce transparency setting. The alpha stays high, so
+/// the blur tints the chrome without washing out its text. While the window itself is
+/// translucent its own blur already lies behind everything, so the chrome adds no second one
+/// over it.
 pub trait Surface {
     fn surface(self) -> El;
 }
@@ -61,8 +64,11 @@ pub trait Surface {
 impl Surface for El {
     fn surface(self) -> El {
         if crate::theme::translucent() {
-            self.system_material(rune::SystemMaterial::Sidebar)
-                .fill(color(p().bar).alpha(crate::theme::CHROME_ALPHA))
+            let fill = color(p().bar).alpha(crate::theme::CHROME_ALPHA);
+            if crate::theme::opacity() < 1.0 {
+                return self.fill(fill);
+            }
+            self.system_material(rune::SystemMaterial::Sidebar).fill(fill)
         } else {
             self.fill(crate::theme::backdrop(p().bar))
         }
@@ -113,7 +119,16 @@ pub fn view(s: &State, cx: &mut Cx<State>, body: El) -> El {
             .child(terminal_only_grips(s));
     }
     let main = if s.sidebar {
-        rune::col().grow(1.0).h_full().child(body)
+        // Without captions nothing sits level with the sidebar's top strip, so the terminal's
+        // top padding moves the window.
+        let grip = (!s.captions_shown()).then(|| {
+            el().key("window-drag-strip")
+                .absolute(0.0, 0.0)
+                .w_full()
+                .h(PAD_Y)
+                .window_drag()
+        });
+        rune::col().grow(1.0).h_full().child(body).children(grip)
     } else {
         rune::col().grow(1.0).h_full().child(tabbar::view(s, cx)).child(body)
     };

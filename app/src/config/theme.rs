@@ -444,7 +444,7 @@ pub fn opacity() -> f32 {
 }
 
 /// Height of a pane's caption: the program, where it runs and the pane's position.
-pub const CAPTION_H: f32 = 24.0;
+pub const CAPTION_H: f32 = crate::chrome::TOP;
 
 /// The height every pane's caption takes, 0 while captions are hidden.
 pub fn caption_h() -> f32 {
@@ -474,7 +474,7 @@ pub fn set_translucent(on: bool) {
 }
 
 /// How opaque the chrome's fills are over the desktop's blur while translucent.
-pub const CHROME_ALPHA: f32 = 0.8;
+pub const CHROME_ALPHA: f32 = 0.9;
 
 /// A background the desktop shows through when the window is translucent.
 pub fn backdrop(c: Rgb) -> rune::Color {
