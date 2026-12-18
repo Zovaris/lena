@@ -44,7 +44,9 @@ hoc and not notarized.
 - Git view with list and stream layouts, commit editing and pull requests through `gh`.
 - Docker panel with logs, details and actions, for Docker, OrbStack and Kiri.
 - System monitor with strip and rail layouts and a Ports page.
-- SSH hosts from ssh config, history and Tailscale; passwords kept in the macOS Keychain.
+- SSH hosts from ssh config, history and Tailscale, in two lists, offering Connect only where
+  SSH answers (Tailscale SSH or port 22; Git-only hosts such as github.com are left out);
+  passwords kept in the macOS Keychain.
 - Optional session server (`persist-sessions = on`) that keeps shells running between launches.
 
 ### Distribution

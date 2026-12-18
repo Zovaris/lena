@@ -643,3 +643,36 @@ fn a_prompt_that_starts_with_a_newline_keeps_it_after_output_but_ticks_its_drawn
     let tops: Vec<i64> = blocks.iter().map(|b| b.top).collect();
     assert_eq!(tops, [0, 3], "no tick on the blank line: {rows:?} {blocks:?}");
 }
+
+#[test]
+fn the_blank_rows_a_first_prompt_begins_with_are_dropped_once() {
+    let mut screen = Screen::new(20, 6, 2000).unwrap();
+    let mut osc = OscScanner::default();
+    let mut signals = Vec::new();
+    // zsh's end-of-line mark wiped with spaces, then starship's leading newline after the mark.
+    screen.write(
+        b"   \r\x1b]133;A\x07\r\n\xce\xbb \x1b]133;B\x07",
+        &mut osc,
+        &mut signals,
+    );
+    assert_eq!(screen.term.cursor_y().unwrap(), 0, "the prompt moved to the top row");
+    assert_eq!(screen.term.cursor_x().unwrap(), 2);
+    let batch = screen.changed().unwrap();
+    assert_eq!(batch.changed[0].text.trim_end(), "\u{3bb}");
+    // A later prompt keeps the blank line that sets it apart from the output above.
+    screen.write(
+        b"ls\r\n\x1b]133;C\x07a\r\n\x1b]133;D;0\x07\x1b]133;A\x07\r\n\xce\xbb \x1b]133;B\x07",
+        &mut osc,
+        &mut signals,
+    );
+    assert_eq!(screen.term.cursor_y().unwrap(), 3);
+}
+
+#[test]
+fn output_above_the_first_prompt_stays() {
+    let mut screen = Screen::new(20, 6, 2000).unwrap();
+    let mut osc = OscScanner::default();
+    let mut signals = Vec::new();
+    screen.write(b"motd\r\n\x1b]133;A\x07\r\n$ \x1b]133;B\x07", &mut osc, &mut signals);
+    assert_eq!(screen.term.cursor_y().unwrap(), 2);
+}

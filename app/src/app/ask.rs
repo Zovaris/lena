@@ -70,6 +70,7 @@ pub(crate) fn ask(s: &mut State, intent: Intent, tx: &mut Tx) {
         }
         Intent::EditHost(name) => s.hosts.edit(&name),
         Intent::RemoveHost(name) => s.hosts.remove(&name),
+        Intent::ShowAllHosts => s.hosts.show_all = !s.hosts.show_all,
         Intent::SavePassword => {
             s.vault.save_draft();
         }

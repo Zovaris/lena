@@ -77,3 +77,25 @@ fn the_palette_toggles_and_runs_what_is_picked() {
     rt.frame(0.048);
     assert!(rt.state.picker.is_none(), "a press outside closes it");
 }
+
+#[test]
+fn the_hosts_page_offers_connect_only_where_ssh_answers() {
+    let connects = |show_all: bool| {
+        let mut state = init();
+        crate::scenes::hosts_settings(&mut state, show_all);
+        let rt = frame_sized(state, (1200.0, 1400.0));
+        assert!(rt.presented("section-ssh-hosts").is_some());
+        assert!(rt.presented("section-tailscale-devices").is_some());
+        let shown = (0..12).filter(|i| rt.presented(&format!("host-{i}")).is_some()).count();
+        let connect = (0..12)
+            .filter(|i| rt.presented(&format!("host-{i}-connect")).is_some())
+            .count();
+        (shown, connect)
+    };
+    assert_eq!(connects(false), (6, 6), "saved, db-prod, recent, mini and nas");
+    assert_eq!(
+        connects(true),
+        (10, 6),
+        "github.com, forge, phone and pi show without Connect"
+    );
+}

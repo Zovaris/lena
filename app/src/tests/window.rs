@@ -303,3 +303,30 @@ fn the_palette_follows_the_system_only_in_system_mode() {
     assert!(!p().light, "dark stays dark");
     theme::set_system_dark(true);
 }
+
+#[test]
+fn the_first_row_starts_at_the_padding_under_every_preset() {
+    for layout in settings::Layout::ALL {
+        let mut state = init();
+        chrome_scene(&mut state);
+        state.set_layout(layout);
+        let sidebar = state.sidebar;
+        let rt = frame_with(state);
+        let grid = rect(&rt, "grid-0");
+        let top = if layout == settings::Layout::TerminalOnly {
+            0.0
+        } else {
+            chrome::TOP
+        };
+        assert_eq!(
+            grid[1],
+            top + chrome::PAD_Y,
+            "{layout:?}: no band or blank row above the grid"
+        );
+        let left = if sidebar { rect(&rt, "sidebar")[2] } else { 0.0 };
+        assert!(
+            (grid[0] - left - chrome::PAD_X).abs() < 1.0,
+            "{layout:?}: left padding at {grid:?}"
+        );
+    }
+}

@@ -524,6 +524,6 @@ mod tests {
         let t = crate::hosts::tailscale::sample();
         let secs = sections(&Place::default(), &system(), true, Some(&t));
         let net = secs.iter().find(|s| s.title == "Network").unwrap();
-        assert_eq!(net.note.as_deref(), Some("2 of 3 peers online"));
+        assert_eq!(net.note.as_deref(), Some("3 of 4 peers online"));
     }
 }

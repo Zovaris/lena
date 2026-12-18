@@ -16,8 +16,8 @@ use crate::theme::{Appearance, Font, Palette, Theme, color, p};
 use super::settings_view::stepper;
 
 /// A mode tile's window preview.
-const TILE_W: f32 = 112.0;
-const TILE_H: f32 = 70.0;
+const TILE_W: f32 = 72.0;
+const TILE_H: f32 = 45.0;
 /// The height of a theme card's preview.
 const CARD_PREVIEW_H: f32 = 108.0;
 /// The ring around a chosen tile or card, and the gap inside it.
@@ -55,33 +55,35 @@ fn ringed(body: El, on: bool, radius: f32) -> El {
     }
 }
 
-/// A window of `pal` drawn small: title strip with its buttons, a sidebar, a few lines.
+/// A window of `pal` drawn small: title strip with its buttons, a sidebar, a few lines; its
+/// parts scale with `w` (112 points wide at full size).
 fn mini_window(pal: &Palette, w: f32, h: f32) -> El {
-    let line = |w: f32, c| el().w(w).h(4.0).radius(2.0).fill(color(c));
-    let dot = |c| el().w(5.0).h(5.0).radius(2.5).fill(color(c));
+    let k = w / 112.0;
+    let line = |w: f32, c| el().w(w * k).h(4.0 * k).radius(2.0 * k).fill(color(c));
+    let dot = |c| el().w(5.0 * k).h(5.0 * k).radius(2.5 * k).fill(color(c));
     let sidebar = rune::col()
-        .w(30.0)
+        .w(30.0 * k)
         .h_full()
-        .pt(14.0)
-        .px(5.0)
-        .gap(5.0)
+        .pt(14.0 * k)
+        .px(5.0 * k)
+        .gap(5.0 * k)
         .fill(color(pal.bar))
         .border_sides([0.0, 1.0, 0.0, 0.0], color(pal.line))
         .child(line(20.0, pal.dim))
-        .child(el().w_full().h(6.0).radius(2.0).fill(color(pal.accent)))
+        .child(el().w_full().h(6.0 * k).radius(2.0 * k).fill(color(pal.accent)))
         .child(line(16.0, pal.faint));
     let lights = row()
-        .absolute(5.0, 5.0)
-        .gap(3.0)
+        .absolute(5.0 * k, 5.0 * k)
+        .gap(3.0 * k)
         .child(dot([0xff, 0x5f, 0x57]))
         .child(dot([0xfe, 0xbc, 0x2e]))
         .child(dot([0x28, 0xc8, 0x40]));
     let body = rune::col()
         .grow(1.0)
         .h_full()
-        .pt(14.0)
-        .px(7.0)
-        .gap(5.0)
+        .pt(14.0 * k)
+        .px(7.0 * k)
+        .gap(5.0 * k)
         .child(line(34.0, pal.ansi[2]))
         .child(line(52.0, pal.fg))
         .child(line(26.0, pal.dim));
@@ -135,13 +137,13 @@ fn modes(s: &State) -> El {
             .child(ringed(preview, on, 6.0))
             .child(
                 text(a.label())
-                    .font(ui(12.0, if on { 600.0 } else { 400.0 }))
+                    .font(ui(11.5, if on { 600.0 } else { 400.0 }))
                     .color(color(if on { p().fg } else { p().dim })),
             )
     };
     row()
         .key("appearance-modes")
-        .gap(24.0)
+        .gap(16.0)
         .children(Appearance::ALL.into_iter().map(tile))
 }
 

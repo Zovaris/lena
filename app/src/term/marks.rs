@@ -30,6 +30,9 @@ impl Screen {
         if !self.primary() {
             return;
         }
+        if mark == BlockMark::Input && !std::mem::replace(&mut self.prompted, true) {
+            self.drop_leading_blank_rows();
+        }
         self.sync_lines();
         let Some(at) = self.cursor_line() else { return };
         let cols = self.term.cols().unwrap_or(1);
@@ -42,6 +45,32 @@ impl Screen {
             self.blocks.skip_blank_prompt_lines(|line| {
                 text(term, first, (line, 0), (line, last)).is_some_and(|t| t.trim().is_empty())
             });
+        }
+    }
+
+    /// Removes the blank rows above the first prompt of a fresh screen, which a prompt that
+    /// begins with a newline (starship's `add_newline`, printed from inside `$(...)` where the
+    /// shell integration cannot strip it) leaves at the top: the first line then sits at the
+    /// pane's padding, as it does on the left. Only while nothing has scrolled and every row
+    /// above the cursor is blank; the rows are deleted and the cursor follows them up.
+    pub(super) fn drop_leading_blank_rows(&mut self) {
+        let (Ok(total), Ok(rows), Ok(cols), Ok(y)) = (
+            self.term.total_rows(),
+            self.term.rows(),
+            self.term.cols(),
+            self.term.cursor_y(),
+        ) else {
+            return;
+        };
+        if y == 0 || total > usize::from(rows) || self.first != 0 {
+            return;
+        }
+        let last = cols.saturating_sub(1);
+        let blank = (0..u64::from(y))
+            .all(|line| text(&self.term, 0, (line, 0), (line, last)).is_some_and(|t| t.trim().is_empty()));
+        if blank {
+            self.term
+                .vt_write(format!("\x1b7\x1b[1;1H\x1b[{y}M\x1b8\x1b[{y}A").as_bytes());
         }
     }
 

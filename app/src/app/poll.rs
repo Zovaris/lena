@@ -148,6 +148,9 @@ pub(crate) fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
     }
     changed |= sysmon::poll(s);
     changed |= docker::poll(s);
+    let showing = (s.modal && s.section == crate::chrome::settings_view::Section::SshHosts)
+        || s.picker.as_ref().is_some_and(|p| p.kind == crate::picker::Kind::Hosts);
+    s.hosts.show(showing);
     changed |= s.hosts.poll();
     // The system materials behind the translucent chrome take the window's appearance, so a
     // dark palette under a light system would show a light material: the window follows the

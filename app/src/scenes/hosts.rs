@@ -13,3 +13,13 @@ pub fn hosts_scene(s: &mut State) {
     s.hosts = hosts::sample();
     s.picker = Some(Picker::hosts(&s.hosts));
 }
+
+/// Settings → SSH hosts with hosts from every source: the SSH hosts and the Tailscale devices,
+/// with or without those that cannot be connected to.
+pub fn hosts_settings(s: &mut State, show_all: bool) {
+    chrome_scene(s);
+    s.hosts = hosts::sample();
+    s.hosts.show_all = show_all;
+    s.modal = true;
+    s.section = crate::chrome::settings_view::Section::SshHosts;
+}
