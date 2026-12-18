@@ -48,7 +48,7 @@ pub fn titlebar_for(s: &State) -> Titlebar {
 }
 
 /// How long the window buttons stay after the pointer leaves their corner.
-pub const LIGHTS_LINGER: std::time::Duration = std::time::Duration::from_millis(600);
+pub const LIGHTS_LINGER: std::time::Duration = std::time::Duration::from_millis(400);
 
 /// A chrome region's background (sidebar, tab row, status bar, context panel): `bar`, or, with
 /// Translucent chrome on, `bar` at [`CHROME_ALPHA`](crate::theme::CHROME_ALPHA) over the
@@ -125,6 +125,8 @@ pub fn view(s: &State, cx: &mut Cx<State>, body: El) -> El {
         let band = rune::row()
             .key("title-band")
             .w_full()
+            // Its toggles answer in the frame they are pressed, as every panel toggle does.
+            .instant_changes()
             .h(TOP)
             .surface()
             .pr(6.0)
@@ -238,7 +240,11 @@ fn toggle_sidebar(open: bool) -> El {
         .no_window_drag()
         .label(label)
         .help(label)
-        .child(rune::icon(&icons::SIDEBAR_LEFT, 16.0).color(color(if open { p().fg } else { p().faint })))
+        .child(rune::icon(&icons::SIDEBAR_LEFT, 16.0).color(color(if open {
+            crate::theme::chrome().brand
+        } else {
+            p().faint
+        })))
         .on_press(intent(crate::actions::Action::ToggleSidebar));
     if open { button.fill(color(p().raised)) } else { button }
 }
@@ -258,7 +264,11 @@ pub fn toggle_context(s: &State) -> El {
         .no_window_drag()
         .label(label)
         .help(label)
-        .child(rune::icon(&icons::SIDEBAR_RIGHT, 16.0).color(color(if open { p().fg } else { p().faint })))
+        .child(rune::icon(&icons::SIDEBAR_RIGHT, 16.0).color(color(if open {
+            crate::theme::chrome().brand
+        } else {
+            p().faint
+        })))
         .on_press(intent(crate::actions::Action::ContextPanel));
     if open { button.fill(color(p().raised)) } else { button }
 }
