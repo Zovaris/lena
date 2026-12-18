@@ -11,11 +11,12 @@
 //! With more than one group, each run of a group's tabs starts with the group's name (in the SSH
 //! color for a host), while there is room for it.
 
+use super::Surface;
 use rune::{Cx, El, PopupItem, PopupMenu, Tx, el, icon, row, text};
 
 use super::{LIGHTS_W, TOP, activity_mark, hover_preview, icon_button, icons, kind_icon, label, mono, ui};
 use crate::State;
-use crate::theme::{backdrop, color, p};
+use crate::theme::{color, p};
 
 const TAB_H: f32 = 26.0;
 /// Side of a tab's close button.
@@ -118,7 +119,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .key("tabbar")
         .w_full()
         .h(TOP)
-        .fill(backdrop(p().bar))
+        .surface()
         .border_sides([0.0, 0.0, 1.0, 0.0], color(p().line))
         .window_drag()
         .center_y()

@@ -6,6 +6,7 @@
 //! masked when the settings hide them). A section with nothing to say is not drawn. It reads only
 //! what the probe and the activity tracker already sampled, so drawing it runs no command.
 
+use super::Surface;
 use rune::{El, Icon, el, icon, row, text};
 
 use super::{icons, mono, statusbar, ui};
@@ -13,7 +14,7 @@ use crate::State;
 use crate::activity::Activity;
 use crate::hosts::tailscale::Tailnet;
 use crate::probe::{Battery, Place, System};
-use crate::theme::{Rgb, backdrop, color, p};
+use crate::theme::{Rgb, color, p};
 
 /// Width of the panel, its left hairline included.
 pub const CONTEXT_W: f32 = 304.0;
@@ -242,7 +243,7 @@ pub fn view(s: &State) -> El {
         .key("context")
         .w(CONTEXT_W)
         .h_full()
-        .fill(backdrop(p().bar))
+        .surface()
         .border_sides([0.0, 0.0, 0.0, 1.0], color(p().line))
         .clip_rounded(0.0)
         .child(

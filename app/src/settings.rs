@@ -16,6 +16,8 @@
 //!   panes without focus dim instead).
 //! - `hide-window-buttons = off` keeps the window buttons in Terminal only; on (default), they
 //!   hide until the pointer reaches the top-left corner.
+//! - `translucent-chrome = on` shows a blur of the desktop behind the sidebar and the bars
+//!   (off by default).
 //! - `opacity = 0.95` is how opaque the window background is, from 0.5 to 1, over a blur of
 //!   the desktop; text stays opaque.
 //! - `show-ip = off` masks the IP addresses in the status bar.
@@ -200,6 +202,8 @@ pub struct Settings {
     pub pane_captions: bool,
     /// Whether Terminal only hides the window buttons until the pointer reaches them.
     pub hide_window_buttons: bool,
+    /// Whether the chrome shows a blur of the desktop behind it.
+    pub translucent_chrome: bool,
     /// How opaque the window background is, from 0.5 to 1.
     pub opacity: f32,
     /// Whether the status bar shows IP addresses rather than a mask.
@@ -228,6 +232,7 @@ impl Default for Settings {
             group_tabs: true,
             pane_captions: true,
             hide_window_buttons: true,
+            translucent_chrome: false,
             opacity: DEFAULT_OPACITY,
             show_ip: true,
             ssh_tint: Tint::Theme,
@@ -282,6 +287,7 @@ impl Settings {
                 ("group-tabs", v) => on_off(v, &mut s.group_tabs, &mut bad),
                 ("pane-captions", v) => on_off(v, &mut s.pane_captions, &mut bad),
                 ("hide-window-buttons", v) => on_off(v, &mut s.hide_window_buttons, &mut bad),
+                ("translucent-chrome", v) => on_off(v, &mut s.translucent_chrome, &mut bad),
                 ("show-ip", v) => on_off(v, &mut s.show_ip, &mut bad),
                 ("shell-integration", v) => on_off(v, &mut s.shell_integration, &mut bad),
                 ("persist-sessions", v) => on_off(v, &mut s.persist_sessions, &mut bad),
@@ -349,6 +355,7 @@ impl Settings {
             "group-tabs" => on(self.group_tabs),
             "pane-captions" => on(self.pane_captions),
             "hide-window-buttons" => on(self.hide_window_buttons),
+            "translucent-chrome" => on(self.translucent_chrome),
             "show-ip" => on(self.show_ip),
             "context-panel" => on(self.context_panel),
             "shell-integration" => on(self.shell_integration),
@@ -513,6 +520,7 @@ mod tests {
             group_tabs: false,
             pane_captions: false,
             hide_window_buttons: false,
+            translucent_chrome: true,
             opacity: 0.85,
             show_ip: false,
             shell_integration: false,
@@ -529,6 +537,7 @@ mod tests {
             "group-tabs",
             "pane-captions",
             "hide-window-buttons",
+            "translucent-chrome",
             "opacity",
             "show-ip",
         ];

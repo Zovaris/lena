@@ -8,6 +8,7 @@
 //! and a low battery take color. The Full layout adds the date; while the context panel is open
 //! it lists the addresses, so the bar leaves them out.
 
+use super::Surface;
 use rune::{El, Icon, el, icon, row, text};
 
 use super::{BOTTOM, Tool, icons, mono, on_open_tool};
@@ -17,7 +18,7 @@ use crate::pr::{self, Checks, Pr};
 use crate::probe::Battery;
 use crate::settings::{Item, Layout};
 use crate::tab::tilde;
-use crate::theme::{Rgb, backdrop, color, p};
+use crate::theme::{Rgb, color, p};
 
 /// Below this a discharging battery shows in the warning color.
 pub(super) const LOW_BATTERY: u8 = 20;
@@ -158,7 +159,7 @@ pub fn view(s: &State) -> El {
         .key("statusbar")
         .w_full()
         .h(BOTTOM)
-        .fill(backdrop(p().bar))
+        .surface()
         .border_sides([1.0, 0.0, 0.0, 0.0], color(p().line))
         .center_y()
         // The first item's text starts 12 points in, the last control ends 12 points short of

@@ -402,16 +402,28 @@ fn layout(s: &State) -> El {
 
 /// The Window group of the Layout page.
 fn window(s: &State) -> Option<El> {
-    let body = rune::col().w_full().child(switch(
-        "hide-window-buttons".into(),
-        "Hide window buttons in Terminal only",
-        Some("They show when the pointer reaches the top-left corner"),
-        s.settings.hide_window_buttons,
-        |s: &mut State| {
-            s.settings.hide_window_buttons = !s.settings.hide_window_buttons;
-            s.changed(&["hide-window-buttons"]);
-        },
-    ));
+    let body = rune::col()
+        .w_full()
+        .child(switch(
+            "translucent-chrome".into(),
+            "Translucent chrome",
+            Some("The desktop blurs through the sidebar and the bars"),
+            s.settings.translucent_chrome,
+            |s: &mut State| {
+                s.settings.translucent_chrome = !s.settings.translucent_chrome;
+                s.changed(&["translucent-chrome"]);
+            },
+        ))
+        .child(switch(
+            "hide-window-buttons".into(),
+            "Hide window buttons in Terminal only",
+            Some("They show when the pointer reaches the top-left corner"),
+            s.settings.hide_window_buttons,
+            |s: &mut State| {
+                s.settings.hide_window_buttons = !s.settings.hide_window_buttons;
+                s.changed(&["hide-window-buttons"]);
+            },
+        ));
     Some(group("Window", body))
 }
 

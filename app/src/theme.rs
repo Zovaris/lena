@@ -294,22 +294,25 @@ const SIZE: usize = 2;
 const OPACITY: usize = 3;
 /// The height of the caption over each pane, 0 while captions are off.
 const CAPTION: usize = 4;
+/// Whether the chrome is translucent over a blur of the desktop: 1 or 0.
+const TRANSLUCENT: usize = 5;
 
 #[allow(clippy::declare_interior_mutable_const)]
-const INITIAL: [AtomicU32; 5] = [
+const INITIAL: [AtomicU32; 6] = [
     AtomicU32::new(0),
     AtomicU32::new(0),
     AtomicU32::new(DEFAULT_SIZE.to_bits()),
     AtomicU32::new(1.0f32.to_bits()),
     AtomicU32::new(CAPTION_H.to_bits()),
+    AtomicU32::new(0),
 ];
 
 #[cfg(not(test))]
-static VALUES: [AtomicU32; 5] = INITIAL;
+static VALUES: [AtomicU32; 6] = INITIAL;
 
 #[cfg(test)]
 thread_local! {
-    static VALUES: [AtomicU32; 5] = const { INITIAL };
+    static VALUES: [AtomicU32; 6] = const { INITIAL };
 }
 
 fn get(i: usize) -> u32 {
@@ -460,6 +463,18 @@ pub fn set_opacity(opacity: f32) {
 pub fn color(c: Rgb) -> rune::Color {
     rune::Color::srgb_u8(c[0], c[1], c[2])
 }
+
+/// Whether the chrome shows a blur of the desktop through its fills ("Translucent chrome").
+pub fn translucent() -> bool {
+    get(TRANSLUCENT) != 0
+}
+
+pub fn set_translucent(on: bool) {
+    set(TRANSLUCENT, u32::from(on));
+}
+
+/// How opaque the chrome's fills are over the desktop's blur while translucent.
+pub const CHROME_ALPHA: f32 = 0.8;
 
 /// A background the desktop shows through when the window is translucent.
 pub fn backdrop(c: Rgb) -> rune::Color {

@@ -4,6 +4,7 @@
 //! tab with splits lists its panes under it, open while it is active. Tabs drag onto another
 //! tab or header to move there. The top strip holds the window buttons and moves the window.
 
+use super::Surface;
 use rune::{El, el, icon, row, text, text_input};
 
 use super::{SIDEBAR_W, TOP, activity_mark, hover_preview, icon_box, icons, keycap, kind_icon, label, mono, ui};
@@ -11,7 +12,7 @@ use crate::State;
 use crate::groups::{GroupId, Origin};
 use crate::panes::Pane;
 use crate::tab::Tab;
-use crate::theme::{backdrop, color, p};
+use crate::theme::{color, p};
 
 const ROW_H: f32 = 30.0;
 const PANE_H: f32 = 26.0;
@@ -67,7 +68,7 @@ pub fn view(s: &State) -> El {
         .key("sidebar")
         .w(SIDEBAR_W)
         .h_full()
-        .fill(backdrop(p().bar))
+        .surface()
         .border_sides([0.0, 1.0, 0.0, 0.0], color(p().line))
         .clip_rounded(0.0)
         .child(strip)

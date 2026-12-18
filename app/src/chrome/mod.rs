@@ -56,6 +56,25 @@ pub fn titlebar_for(s: &State) -> Titlebar {
 /// How long the window buttons stay after the pointer leaves their corner.
 pub const LIGHTS_LINGER: std::time::Duration = std::time::Duration::from_millis(600);
 
+/// A chrome region's background (sidebar, tab row, status bar, context panel): `bar`, or, with
+/// Translucent chrome on, `bar` at [`CHROME_ALPHA`](crate::theme::CHROME_ALPHA) over the
+/// system's behind-window sidebar material, a native blur of the desktop that also follows the
+/// window's active state and the system's Reduce transparency setting.
+pub trait Surface {
+    fn surface(self) -> El;
+}
+
+impl Surface for El {
+    fn surface(self) -> El {
+        if crate::theme::translucent() {
+            self.system_material(rune::SystemMaterial::Sidebar)
+                .fill(color(p().bar).alpha(crate::theme::CHROME_ALPHA))
+        } else {
+            self.fill(crate::theme::backdrop(p().bar))
+        }
+    }
+}
+
 /// What Terminal only keeps of the chrome, all of it invisible until used: a strip along the
 /// top edge (over the terminal's padding) that moves the window, and the corner where the
 /// window buttons wait, which shows them on a small plate while the pointer is there and for
