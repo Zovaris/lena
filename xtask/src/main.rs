@@ -83,6 +83,10 @@ const SCENES: &[Scene] = &[
     },
     Scene { name: "help", at: 2.5 },
     Scene {
+        name: "git-view",
+        at: 2.5,
+    },
+    Scene {
         name: "palette",
         at: 2.5,
     },
