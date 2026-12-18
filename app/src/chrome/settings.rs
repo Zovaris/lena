@@ -349,6 +349,15 @@ fn layout(s: &State) -> El {
                 super::context::toggle,
             ))
             .child(toggle(
+                "pane-captions",
+                "Pane captions",
+                s.settings.pane_captions,
+                |s| {
+                    s.settings.pane_captions = !s.settings.pane_captions;
+                    s.changed(&["pane-captions"]);
+                },
+            ))
+            .child(toggle(
                 "group-tabs",
                 "Group tabs by project",
                 s.settings.group_tabs,

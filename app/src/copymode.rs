@@ -5,7 +5,7 @@
 
 use rune::{Align, El, Key, KeyEvent, Side, row, text};
 
-use crate::chrome::PAD;
+use crate::chrome::{PAD_X, PAD_Y};
 use crate::panes::Pane;
 use crate::selection::{Point, SPACER, Selection, Unit};
 use crate::theme::{color, p};
@@ -175,7 +175,7 @@ pub fn view(pane: &Pane, origin: (f32, f32), width: f32) -> Option<El> {
     } else {
         "copy · v to select · esc"
     };
-    let rect = [origin.0 + width - PAD, origin.1 + PAD, 0.0, 0.0];
+    let rect = [origin.0 + width - PAD_X, origin.1 + PAD_Y, 0.0, 0.0];
     Some(
         row()
             .key("copy-mode")

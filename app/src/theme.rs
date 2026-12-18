@@ -292,21 +292,24 @@ const THEME: usize = 0;
 const FONT: usize = 1;
 const SIZE: usize = 2;
 const OPACITY: usize = 3;
+/// The height of the caption over each pane, 0 while captions are off.
+const CAPTION: usize = 4;
 
 #[allow(clippy::declare_interior_mutable_const)]
-const INITIAL: [AtomicU32; 4] = [
+const INITIAL: [AtomicU32; 5] = [
     AtomicU32::new(0),
     AtomicU32::new(0),
     AtomicU32::new(DEFAULT_SIZE.to_bits()),
     AtomicU32::new(1.0f32.to_bits()),
+    AtomicU32::new(CAPTION_H.to_bits()),
 ];
 
 #[cfg(not(test))]
-static VALUES: [AtomicU32; 4] = INITIAL;
+static VALUES: [AtomicU32; 5] = INITIAL;
 
 #[cfg(test)]
 thread_local! {
-    static VALUES: [AtomicU32; 4] = const { INITIAL };
+    static VALUES: [AtomicU32; 5] = const { INITIAL };
 }
 
 fn get(i: usize) -> u32 {
@@ -435,6 +438,19 @@ pub fn glyph_size() -> f32 {
 /// How opaque the window's background is, from 0.5 to 1; text stays opaque.
 pub fn opacity() -> f32 {
     f32::from_bits(get(OPACITY))
+}
+
+/// Height of a pane's caption: the program, where it runs and the pane's position.
+pub const CAPTION_H: f32 = 24.0;
+
+/// The height every pane's caption takes, 0 while captions are hidden.
+pub fn caption_h() -> f32 {
+    f32::from_bits(get(CAPTION))
+}
+
+/// Shows or hides the panes' captions; the grids are refitted on the next frame.
+pub fn set_captions(shown: bool) {
+    set(CAPTION, if shown { CAPTION_H } else { 0.0 }.to_bits());
 }
 
 pub fn set_opacity(opacity: f32) {

@@ -7,7 +7,7 @@ use rune::{Cursor, El, Family, TextStyle};
 
 use crate::actions::Action;
 use crate::blocks::{self, Shown};
-use crate::panes::{PAD, Pane};
+use crate::panes::{PAD_X, PAD_Y, Pane};
 use crate::theme::{cell_h, cell_w, color, font, glyph_size, p};
 use crate::vt::{BlockText, Scroll};
 use crate::{Outcome, State};
@@ -22,13 +22,13 @@ pub fn view(pane: &Pane) -> Vec<El> {
             continue;
         }
         let lit = pane.block == Some(b.id) || pane.block_hover == Some(b.id);
-        let y = PAD + top as f32 * cell_h();
+        let y = PAD_Y + top as f32 * cell_h();
         let h = (bottom - top) as f32 * cell_h();
         if lit {
             out.push(
                 rune::el()
                     .key(format!("block-lit-{}-{}", pane.id, b.id))
-                    .absolute(PAD, y)
+                    .absolute(PAD_X, y)
                     .size(f32::from(pane.cols) * cell_w(), h)
                     .fill(color(p().selection).alpha(0.35))
                     .inert(),
@@ -50,7 +50,7 @@ pub fn view(pane: &Pane) -> Vec<El> {
             rune::el()
                 .key(format!("block-hit-{}-{}", pane.id, b.id))
                 .absolute(0.0, y)
-                .size(PAD, h)
+                .size(PAD_X, h)
                 .cursor(Cursor::Pointer)
                 .on_hover_change(move |s: &mut State, inside, _: &mut rune::Tx| {
                     if let Some(pane) = s.tabs[s.active].pane_mut(pane_id) {
@@ -78,7 +78,7 @@ pub fn view(pane: &Pane) -> Vec<El> {
 
 /// The tick at a block's prompt row, in pane points; `None` when the prompt row is off screen.
 fn mark_rect(b: &Shown) -> Option<(f32, f32)> {
-    (b.top >= 0).then(|| (PAD + b.top as f32 * cell_h() + cell_h() * 0.25, cell_h() * 0.5))
+    (b.top >= 0).then(|| (PAD_Y + b.top as f32 * cell_h() + cell_h() * 0.25, cell_h() * 0.5))
 }
 
 fn mark_color(b: &Shown, lit: bool) -> rune::Color {
@@ -103,7 +103,7 @@ fn took_label(pane: &Pane, b: &Shown) -> Option<El> {
         (used + width < cols).then_some(row)
     };
     let row = room(b.bottom - 1).or_else(|| room(b.top))?;
-    let x = PAD + (cols - width) as f32 * cell_w();
+    let x = PAD_X + (cols - width) as f32 * cell_w();
     Some(
         rune::text(text)
             .key(format!("block-took-{}-{}", pane.id, b.id))
@@ -114,7 +114,7 @@ fn took_label(pane: &Pane, b: &Shown) -> Option<El> {
             )
             .color(color(p().dim))
             .max_lines(1)
-            .absolute(x, PAD + row as f32 * cell_h())
+            .absolute(x, PAD_Y + row as f32 * cell_h())
             .inert(),
     )
 }
@@ -163,7 +163,7 @@ mod tests {
     #[test]
     fn the_mark_is_a_short_tick_at_the_prompt_row_not_a_bar_down_the_block() {
         let (y, h) = mark_rect(&shown(3, 40)).unwrap();
-        assert!(y >= PAD + 3.0 * cell_h() && y + h <= PAD + 4.0 * cell_h());
+        assert!(y >= PAD_Y + 3.0 * cell_h() && y + h <= PAD_Y + 4.0 * cell_h());
         assert!(h < cell_h());
         assert_eq!(mark_rect(&shown(-2, 10)), None);
     }

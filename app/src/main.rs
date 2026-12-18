@@ -591,6 +591,11 @@ impl State {
         self.changed(&["opacity"]);
     }
 
+    /// Whether each pane shows its caption: on in the settings, and not in focus mode.
+    fn captions_shown(&self) -> bool {
+        self.settings.pane_captions && !self.focus
+    }
+
     /// What the chrome takes from each side of the window.
     fn insets(&self) -> chrome::Insets {
         if self.focus {
@@ -1402,12 +1407,21 @@ fn blank(sel: &Selection, lines: &[Vec<char>]) -> bool {
 fn view(s: &State, cx: &mut Cx<State>) -> El {
     let tab = &s.tabs[s.active];
     let insets = s.insets();
+    // Captions mark the focused pane; without them, the others dim.
+    let captions = s.captions_shown();
+    theme::set_captions(captions);
     let area = body_area(cx.window_size(), insets);
     tab.fit(area, cx.env().scale);
     let (rects, dividers) = tab.layout.layout(area);
     let surface = s.surface();
     let focus = tab.layout.focus;
-    let dim = rects.len() > 1;
+    let dim = !captions && rects.len() > 1;
+    let shown: Vec<panes::PaneId> = tab
+        .layout
+        .all()
+        .into_iter()
+        .filter(|&id| tab.layout.hidden != Some(id))
+        .collect();
     let mut body = rune::el()
         .key("body")
         .w_full()
@@ -1415,25 +1429,36 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .clip_rounded(0.0)
         .fill(backdrop(surface));
     let mut bars = Vec::new();
+    let mut focus_rect = area;
     for &(id, rect) in &rects {
         let Some(pane) = tab.pane(id) else { continue };
+        let inner = if captions {
+            let at = shown.iter().position(|&p| p == id).map_or(1, |i| i + 1);
+            body = body.child(chrome::caption::view(pane, rect, at, shown.len(), id == focus));
+            let h = theme::CAPTION_H;
+            [rect[0], rect[1] + h, rect[2], (rect[3] - h).max(0.0)]
+        } else {
+            rect
+        };
+        if id == focus {
+            focus_rect = inner;
+        }
         let dim = (dim && id != focus).then_some(surface);
         body = body.child(match pane.kind {
             panes::PaneKind::Tool(Tool::GitView) => match &pane.git {
-                Some(git) => gitview::view(git, id, rect, dim),
-                None => pane_view(pane, rect, dim),
+                Some(git) => gitview::view(git, id, inner, dim),
+                None => pane_view(pane, inner, dim),
             },
-            panes::PaneKind::Tool(tool) if tool.native() => sysmon::view::view(&s.monitor, id, rect, dim),
-            _ => pane_view(pane, rect, dim),
+            panes::PaneKind::Tool(tool) if tool.native() => sysmon::view::view(&s.monitor, id, inner, dim),
+            _ => pane_view(pane, inner, dim),
         });
-        bars.extend(scrollbar(pane, grid_origin(insets, rect)));
+        bars.extend(scrollbar(pane, grid_origin(insets, inner)));
     }
     for d in dividers {
         body = body.children(divider(d));
     }
     let pane = tab.focused();
-    let rect = rects.iter().find(|(id, _)| *id == focus).map_or(area, |(_, r)| *r);
-    let origin = grid_origin(insets, rect);
+    let origin = grid_origin(insets, focus_rect);
     let w = f32::from(pane.cols) * cell_w();
     // Each part of the window fills its own background, so a translucent window shows the
     // desktop through all of them evenly; the text over them stays opaque.
@@ -1476,11 +1501,14 @@ fn vibrancy() -> Option<El> {
 
 /// Where the grid of a pane laid out at `rect` in the body sits in the window.
 fn grid_origin(insets: chrome::Insets, rect: Rect) -> (f32, f32) {
-    (insets.left + rect[0] + panes::PAD, insets.top + rect[1] + panes::PAD)
+    (
+        insets.left + rect[0] + panes::PAD_X,
+        insets.top + rect[1] + panes::PAD_Y,
+    )
 }
 
-/// A pane at `rect` in the body: its grid inside the padding, dimmed with `dim` over it while
-/// another pane has focus. A press focuses it.
+/// A pane at `rect` in the body (under its caption): its grid inside the padding, dimmed to
+/// 85% with `dim` over it while captions are off and another pane has focus. A press focuses it.
 fn pane_view(pane: &Pane, rect: Rect, dim: Option<Rgb>) -> El {
     let id = pane.id;
     let (w, h) = (f32::from(pane.cols) * cell_w(), pane.rows.len() as f32 * cell_h());
@@ -1526,7 +1554,8 @@ fn pane_view(pane: &Pane, rect: Rect, dim: Option<Rgb>) -> El {
         .key(format!("pane-{id}"))
         .absolute(rect[0], rect[1])
         .size(rect[2], rect[3])
-        .padding(panes::PAD)
+        .px(panes::PAD_X)
+        .py(panes::PAD_Y)
         .clip_rounded(0.0)
         .child(screen)
         .children(gutter::view(pane));
@@ -1536,7 +1565,7 @@ fn pane_view(pane: &Pane, rect: Rect, dim: Option<Rgb>) -> El {
                 .key(format!("dim-{id}"))
                 .absolute(0.0, 0.0)
                 .size(rect[2], rect[3])
-                .fill(color(surface).alpha(0.4)),
+                .fill(color(surface).alpha(0.15)),
         ),
         None => el,
     }
@@ -1553,7 +1582,7 @@ fn divider(d: panes::Divider) -> [El; 2] {
         .key(format!("divider-{name}"))
         .absolute(x, y)
         .size(w, h)
-        .fill(color(p().line));
+        .fill(color(p().line2));
     let (band, cursor) = match d.split {
         Split::Right => ([x - GRAB, y, w + 2.0 * GRAB, h], Cursor::ResizeColumn),
         Split::Down => ([x, y - GRAB, w, h + 2.0 * GRAB], Cursor::ResizeRow),
@@ -1588,7 +1617,7 @@ fn scrollbar(pane: &Pane, origin: (f32, f32)) -> Option<El> {
     let h = pane.rows.len() as f32 * cell_h();
     let len = (h * v.len as f32 / v.total as f32).max(12.0);
     let y = (h - len) * v.offset as f32 / (v.total - v.len).max(1) as f32;
-    let x = origin.0 + f32::from(pane.cols) * cell_w() + panes::PAD - 4.0;
+    let x = origin.0 + f32::from(pane.cols) * cell_w() + panes::PAD_X - 4.0;
     Some(
         rune::el()
             .key(format!("scrollbar-{}", pane.id))
@@ -2123,7 +2152,12 @@ mod tests {
             "the grid asks for the room left of the panel"
         );
         assert!(
-            grid_origin(chrome::Insets::new(true, true, false), [0.0; 4]).0 + f32::from(cols) * cell_w() <= panel[0],
+            grid_origin(
+                chrome::Insets::new(true, true, false),
+                [0.0, theme::CAPTION_H, 0.0, 0.0]
+            )
+            .0 + f32::from(cols) * cell_w()
+                <= panel[0],
             "the grid ends before the panel"
         );
         assert!(panel[1] + panel[3] <= status[1], "the panel ends above the status bar");
@@ -2156,7 +2190,7 @@ mod tests {
         }
         let strip = rect(&rt, "focus-strip");
         let grid = rect(&rt, "grid-0");
-        assert_eq!(grid[0], chrome::PAD);
+        assert_eq!(grid[0], chrome::PAD_X);
         assert!(grid[1] >= strip[1] + strip[3]);
         assert_eq!(
             rt.state.tabs[0].focused().requested.get(),
@@ -2245,8 +2279,16 @@ mod tests {
     /// The window point at the middle of a cell.
     fn at(col: f32, row: f32) -> (f32, f32) {
         (
-            grid_origin(chrome::Insets::new(true, true, false), [0.0; 4]).0 + (col + 0.5) * cell_w(),
-            grid_origin(chrome::Insets::new(true, true, false), [0.0; 4]).1 + (row + 0.5) * cell_h(),
+            grid_origin(
+                chrome::Insets::new(true, true, false),
+                [0.0, theme::CAPTION_H, 0.0, 0.0],
+            )
+            .0 + (col + 0.5) * cell_w(),
+            grid_origin(
+                chrome::Insets::new(true, true, false),
+                [0.0, theme::CAPTION_H, 0.0, 0.0],
+            )
+            .1 + (row + 0.5) * cell_h(),
         )
     }
 
@@ -2256,7 +2298,10 @@ mod tests {
         let grid = rect(&rt, "grid-0");
         assert_eq!(
             (grid[0], grid[1]),
-            grid_origin(chrome::Insets::new(true, true, false), [0.0; 4])
+            grid_origin(
+                chrome::Insets::new(true, true, false),
+                [0.0, theme::CAPTION_H, 0.0, 0.0]
+            )
         );
     }
 
@@ -2326,16 +2371,24 @@ mod tests {
         let mut rt = frame(split_scene);
         rt.frame(0.016);
         let (left, top, bottom) = (rect(&rt, "pane-0"), rect(&rt, "pane-1"), rect(&rt, "pane-2"));
+        let cap = theme::CAPTION_H;
         assert_eq!(left[0] + left[2] + panes::DIVIDER, top[0]);
-        assert_eq!(top[1] + top[3] + panes::DIVIDER, bottom[1]);
+        assert_eq!(top[1] + top[3] + panes::DIVIDER + cap, bottom[1]);
+        assert_eq!(rect(&rt, "caption-1")[1] + cap, top[1], "each pane under its caption");
+        assert!(rt.presented("dim-0").is_none(), "captions mark focus, nothing dims");
+        let outer = [top[0], top[1] - cap, top[2], top[3] + cap];
+        assert_eq!(rt.state.tabs[0].focused().requested.get(), panes::cells(outer));
+        rt.update(|s, _| s.settings.pane_captions = false);
+        rt.frame(0.03);
+        rt.frame(1.0);
+        assert!(rt.presented("caption-1").is_none());
         assert!(rt.presented("dim-0").is_some() && rt.presented("dim-1").is_none());
-        assert_eq!(rt.state.tabs[0].focused().requested.get(), panes::cells(top));
 
         let g = rect(&rt, "grid-2");
         rt.pointer_down(g[0] + 4.0, g[1] + 4.0);
-        rt.frame(0.032);
+        rt.frame(1.032);
         rt.pointer_up(g[0] + 4.0, g[1] + 4.0);
-        rt.frame(0.048);
+        rt.frame(1.048);
         assert_eq!(rt.state.tabs[0].layout.focus, 2, "a click through the dimming focuses");
     }
 

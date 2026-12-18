@@ -11,7 +11,8 @@
 //! - `font = jetbrains-mono | menlo | sf-mono` and `font-size = 13` (9 to 24 points).
 //! - `ligatures = off` draws `->`, `!=` and the like as separate characters; on by default.
 //! - `status-bar = off` hides the status bar; `group-tabs = off` lists the sidebar's tabs in
-//!   order without project groups.
+//!   order without project groups; `pane-captions = off` hides the row over each pane (the
+//!   panes without focus dim instead).
 //! - `opacity = 0.95` is how opaque the window background is, from 0.5 to 1, over a blur of
 //!   the desktop; text stays opaque.
 //! - `show-ip = off` masks the IP addresses in the status bar.
@@ -90,6 +91,8 @@ pub struct Settings {
     pub context_panel: bool,
     /// Whether the sidebar groups tabs by project.
     pub group_tabs: bool,
+    /// Whether each pane has a caption with its program, folder and position.
+    pub pane_captions: bool,
     /// How opaque the window background is, from 0.5 to 1.
     pub opacity: f32,
     /// Whether the status bar shows IP addresses rather than a mask.
@@ -115,6 +118,7 @@ impl Default for Settings {
             status_bar: true,
             context_panel: false,
             group_tabs: true,
+            pane_captions: true,
             opacity: DEFAULT_OPACITY,
             show_ip: true,
             ssh_tint: Tint::Theme,
@@ -167,6 +171,7 @@ impl Settings {
                 ("ligatures", v) => on_off(v, &mut s.ligatures, &mut bad),
                 ("status-bar", v) => on_off(v, &mut s.status_bar, &mut bad),
                 ("group-tabs", v) => on_off(v, &mut s.group_tabs, &mut bad),
+                ("pane-captions", v) => on_off(v, &mut s.pane_captions, &mut bad),
                 ("show-ip", v) => on_off(v, &mut s.show_ip, &mut bad),
                 ("shell-integration", v) => on_off(v, &mut s.shell_integration, &mut bad),
                 ("persist-sessions", v) => on_off(v, &mut s.persist_sessions, &mut bad),
@@ -225,6 +230,7 @@ impl Settings {
             "ligatures" => on(self.ligatures),
             "status-bar" => on(self.status_bar),
             "group-tabs" => on(self.group_tabs),
+            "pane-captions" => on(self.pane_captions),
             "show-ip" => on(self.show_ip),
             "context-panel" => on(self.context_panel),
             "shell-integration" => on(self.shell_integration),
@@ -387,6 +393,7 @@ mod tests {
             ligatures: false,
             status_bar: false,
             group_tabs: false,
+            pane_captions: false,
             opacity: 0.85,
             show_ip: false,
             shell_integration: false,
@@ -401,6 +408,7 @@ mod tests {
             "ligatures",
             "status-bar",
             "group-tabs",
+            "pane-captions",
             "opacity",
             "show-ip",
         ];

@@ -26,8 +26,10 @@ pub type PaneId = u32;
 
 /// Thickness in points of the line between two panes.
 pub const DIVIDER: f32 = 1.0;
-/// Space between a pane's edge and its grid.
-pub const PAD: f32 = crate::chrome::PAD;
+/// Space between a pane's sides and its grid.
+pub const PAD_X: f32 = crate::chrome::PAD_X;
+/// Space between a pane's caption (or top edge) and its grid, and under the grid.
+pub const PAD_Y: f32 = crate::chrome::PAD_Y;
 /// How far one resize step moves a divider, as a share of the split.
 pub const STEP: f32 = 0.05;
 /// The smallest share of a split either side keeps.
@@ -657,10 +659,10 @@ fn find_pair(node: &Node, a: PaneId, b: PaneId, out: &mut Vec<bool>) -> bool {
     false
 }
 
-/// The grid that fits a pane of `w` × `h` points inside its padding.
+/// The grid that fits a pane of `w` × `h` points under its caption and inside its padding.
 pub fn cells([_, _, w, h]: Rect) -> (u16, u16) {
-    let w = w - 2.0 * PAD;
-    let h = h - 2.0 * PAD;
+    let w = w - 2.0 * PAD_X;
+    let h = h - 2.0 * PAD_Y - crate::theme::caption_h();
     (
         ((w / cell_w()).max(0.0) as u16).max(2),
         ((h / cell_h()).max(0.0) as u16).max(1),
@@ -1337,7 +1339,15 @@ mod tests {
 
     #[test]
     fn a_pane_fits_the_grid_inside_its_padding() {
-        assert_eq!(cells([0.0, 0.0, 2.0 * PAD + 80.0, 2.0 * PAD + 32.0]), (10, 2));
+        assert_eq!(
+            cells([
+                0.0,
+                0.0,
+                2.0 * PAD_X + 80.0,
+                2.0 * PAD_Y + crate::theme::caption_h() + 32.0
+            ]),
+            (10, 2)
+        );
         assert_eq!(cells([0.0, 0.0, 0.0, 0.0]), (2, 1));
     }
 }

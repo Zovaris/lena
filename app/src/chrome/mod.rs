@@ -5,6 +5,7 @@
 //! status bar runs along the bottom, unless the settings or ⇧⌘J hide it. The panes fill what
 //! they leave. The settings modal opens over all of it.
 
+pub mod caption;
 pub mod context;
 mod elision;
 pub mod help;
@@ -29,8 +30,10 @@ use crate::theme::{color, p};
 pub const TOP: f32 = 38.0;
 /// Height of the status bar.
 pub const BOTTOM: f32 = 26.0;
-/// Room left around the terminal grid.
-pub const PAD: f32 = 6.0;
+/// Room left of and right of the terminal grid.
+pub const PAD_X: f32 = 14.0;
+/// Room above and below the terminal grid.
+pub const PAD_Y: f32 = 10.0;
 /// Width of the sidebar, its right hairline included.
 pub const SIDEBAR_W: f32 = 232.0;
 /// Where the close button's top-left sits, centring the 14 pt buttons in the top row.

@@ -4,7 +4,7 @@
 
 use rune::{Align, El, Key, KeyEvent, Side, row, text};
 
-use crate::chrome::PAD;
+use crate::chrome::{PAD_X, PAD_Y};
 use crate::panes::Pane;
 #[cfg(test)]
 use crate::tab::Tab;
@@ -98,7 +98,7 @@ pub fn view(tab: &Pane, origin: (f32, f32), width: f32) -> Option<El> {
         text(bar.query.as_str()).font(font()).color(color(p().fg))
     };
     let caret = rune::el().size(1.0, 14.0).fill(color(p().fg));
-    let rect = [origin.0 + width - PAD, origin.1 + PAD, 0.0, 0.0];
+    let rect = [origin.0 + width - PAD_X, origin.1 + PAD_Y, 0.0, 0.0];
     Some(
         row()
             .key("find")
