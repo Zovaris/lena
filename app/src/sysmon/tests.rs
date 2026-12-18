@@ -1,4 +1,5 @@
 use super::*;
+use crate::scenes::*;
 use rune::Mods;
 
 #[test]

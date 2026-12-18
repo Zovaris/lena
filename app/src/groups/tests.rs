@@ -137,7 +137,7 @@ const ENV: rune::Env = rune::Env {
 
 fn state() -> State {
     let mut s = crate::init();
-    crate::chrome_scene(&mut s);
+    crate::scenes::chrome_scene(&mut s);
     s
 }
 

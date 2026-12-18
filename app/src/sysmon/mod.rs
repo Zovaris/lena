@@ -685,29 +685,6 @@ pub fn fixture() -> Monitor {
     m
 }
 
-/// The snapshot scene: the monitor zoomed over the chrome scene's first tab, its readings in
-/// a strip, on a fixed minute of readings.
-pub fn strip_scene(s: &mut State) {
-    crate::chrome_scene(s);
-    s.open_tool(Tool::System, Split::Right);
-    s.tabs[s.active].layout.zoomed = true;
-    s.sidebar = false;
-    s.monitor = fixture();
-}
-
-/// The strip scene with the readings in a rail.
-pub fn rail_scene(s: &mut State) {
-    strip_scene(s);
-    s.settings.system_layout = SystemLayout::Rail;
-}
-
-/// The strip scene on the ports page, a forgotten server selected.
-pub fn ports_scene(s: &mut State) {
-    strip_scene(s);
-    s.monitor.page = Page::Ports;
-    s.monitor.port_selected = Some((3820, ports::Proto::Tcp, 8000));
-}
-
 fn proc(pid: u32, ppid: u32, name: &str, cpu: f32, mib: u64) -> Proc {
     let user = if pid < 1000 && name != "terminal" { "root" } else { "me" };
     Proc {
