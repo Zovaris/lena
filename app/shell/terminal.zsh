@@ -28,8 +28,11 @@ _terminal_precmd() {
     _terminal_running=0
   fi
   _terminal_osc7
-  builtin printf '\e]133;A\a'
-  # The end of the prompt, put back at the end of PS1 when a theme rewrote it.
+  # The start and end of the prompt, put back around PS1 when a theme rewrote it. The start
+  # is part of PS1, so zsh sends it again each time it redraws the prompt, and redraw=1 tells
+  # the terminal it does: on a resize the terminal clears the prompt instead of rewrapping it,
+  # and the right prompt is drawn again where it belongs.
+  [[ $PS1 == $'%{\e]133;A;redraw=1\a%}'* ]] || PS1=$'%{\e]133;A;redraw=1\a%}'$PS1
   [[ $PS1 == *$'%{\e]133;B\a%}' ]] || PS1+=$'%{\e]133;B\a%}'
 }
 

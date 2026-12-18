@@ -1380,6 +1380,74 @@ mod tests {
         assert_eq!(first.fills, vec![(2, 3, p().cursor)], "the cursor sits after the text");
     }
 
+    #[test]
+    fn a_prompt_the_shell_redraws_is_cleared_on_resize_not_rewrapped() {
+        let mut screen = Screen::new(40, 4, 100).unwrap();
+        let prompt = "\x1b]133;A;redraw=1\x07$ \x1b[K\x1b[28CFrogo-Master\x1b[38D\x1b]133;B\x07";
+        screen.term.vt_write(format!("$ ls\r\nout\r\n{prompt}").as_bytes());
+        screen.term.resize(20, 4, 8, 16).unwrap();
+        let batch = screen.changed().unwrap();
+        let text: Vec<&str> = batch.changed.iter().map(|r| r.text.trim_end()).collect();
+        assert_eq!(text, ["$ ls", "out", "", ""], "the shell draws the prompt again");
+    }
+
+    /// Every row of a pane's screen, from the batches its terminal thread published.
+    fn screen_text(term: &Handle, rows: &mut Vec<String>) -> String {
+        while let Some(batch) = term.try_recv() {
+            rows.resize(usize::from(batch.rows), String::new());
+            for row in batch.changed {
+                if let Some(r) = rows.get_mut(usize::from(row.y)) {
+                    *r = row.text.trim_end().to_string();
+                }
+            }
+        }
+        rows.join("\n")
+    }
+
+    /// Waits up to five seconds for the screen to show `want`.
+    fn wait_for(term: &Handle, rows: &mut Vec<String>, want: &str) -> String {
+        let start = Instant::now();
+        loop {
+            let text = screen_text(term, rows);
+            if text.contains(want) || start.elapsed() > Duration::from_secs(5) {
+                return text;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[test]
+    fn zsh_sees_the_grid_size_and_keeps_its_right_prompt_whole_across_resizes() {
+        if !std::path::Path::new("/bin/zsh").exists() {
+            return;
+        }
+        let script = concat!(env!("CARGO_MANIFEST_DIR"), "/shell/terminal.zsh");
+        let argv = ["/bin/zsh", "-f", "-i"].map(String::from);
+        let term = spawn(&argv, None, 60, 8, 100, Arc::new(|| {})).unwrap();
+        let mut rows = Vec::new();
+        term.text(format!(
+            "source {script}; PROMPT='$ '; RPROMPT='[right-end]'; clear; print size $(stty size)\r"
+        ));
+        let text = wait_for(&term, &mut rows, "size 8 60");
+        assert!(text.contains("size 8 60"), "{text}");
+        for (cols, lines) in [(34, 6), (47, 9), (21, 5)] {
+            term.resize(cols, lines, DEFAULT_SCALE);
+            std::thread::sleep(Duration::from_millis(300));
+            let text = screen_text(&term, &mut rows);
+            // Lines above the prompt rewrap as any output does; the prompt itself is drawn
+            // again by zsh.
+            let prompt = text.lines().skip_while(|l| !l.starts_with("size "));
+            for line in prompt.skip(1) {
+                let part = ["[r", "ri", "t-", "nd]"].iter().any(|p| line.contains(p));
+                assert!(!part || line.contains("[right-end]"), "stray right prompt in:\n{text}");
+            }
+            let want = format!("size {lines} {cols}");
+            term.text("clear; print size $(stty size)\r".to_string());
+            let text = wait_for(&term, &mut rows, &want);
+            assert!(text.contains(&want), "the PTY matches the {cols}×{lines} grid:\n{text}");
+        }
+    }
+
     /// Writes `n` numbered lines.
     fn lines(screen: &mut Screen, n: usize) {
         for i in 0..n {

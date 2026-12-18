@@ -4,6 +4,12 @@
 (`A`, `B`, `C`, `D`) and reports the folder with OSC 7. The prompt marks power ⌘↑ and ⌘↓,
 which scroll to the previous and next prompt.
 
+The `A` mark sits at the start of `PS1`, so zsh sends it each time it draws the prompt, and
+carries `redraw=1`: when a pane is resized, the terminal clears the prompt instead of rewrapping
+it, and zsh draws it again at the new width. Without it a right prompt (`RPROMPT`) rewraps into
+fragments on the next line. Lines above the prompt, earlier prompts included, rewrap like any
+other output.
+
 ## How it loads
 
 When the login shell (`$SHELL`) is zsh, the app writes `app/shell/zsh/.zshenv` and
