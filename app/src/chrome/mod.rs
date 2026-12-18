@@ -209,10 +209,11 @@ pub fn ask(intent: crate::intent::Intent) -> impl Fn(&mut State, &mut rune::Tx) 
     }
 }
 
-/// The button that opens or closes the sidebar.
-fn toggle_sidebar() -> El {
+/// The button that opens or closes the sidebar, just right of the window buttons whether the
+/// sidebar is `open` or not; lit while it is.
+fn toggle_sidebar(open: bool) -> El {
     let label = crate::t!("chrome.toggle-sidebar");
-    rune::el()
+    let button = rune::el()
         .key("toggle-sidebar")
         .w(28.0)
         .h(28.0)
@@ -222,8 +223,9 @@ fn toggle_sidebar() -> El {
         .no_window_drag()
         .label(label)
         .help(label)
-        .child(rune::icon(&icons::SIDEBAR_LEFT, 16.0).color(color(p().faint)))
-        .on_press(intent(crate::actions::Action::ToggleSidebar))
+        .child(rune::icon(&icons::SIDEBAR_LEFT, 16.0).color(color(if open { p().fg } else { p().faint })))
+        .on_press(intent(crate::actions::Action::ToggleSidebar));
+    if open { button.fill(color(p().raised)) } else { button }
 }
 
 /// What a tab runs, as its icon tells.

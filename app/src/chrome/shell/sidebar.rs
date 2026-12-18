@@ -26,7 +26,7 @@ const GROUP_H: f32 = 26.0;
 pub struct TabDrag(pub usize);
 
 pub fn view(s: &State) -> El {
-    // The window buttons on the left, the sidebar's toggle on the right; the rest moves the
+    // The window buttons, then the sidebar's toggle where the tab bar has it; the rest moves the
     // window. Its hairline continues the one under the panes' top captions, closing one title
     // band across the window.
     let line = if s.captions_shown() { p().line } else { p().bar };
@@ -34,12 +34,12 @@ pub fn view(s: &State) -> El {
         .key("sidebar-top")
         .w_full()
         .h(TOP)
+        .pl(crate::chrome::LIGHTS_W)
         .pr(6.0)
         .center_y()
         .border_sides([0.0, 0.0, 1.0, 0.0], color(line))
         .window_drag()
-        .child(el().grow(1.0))
-        .child(crate::chrome::toggle_sidebar());
+        .child(crate::chrome::toggle_sidebar(true));
     let groups: Vec<El> = if s.settings.group_tabs {
         s.groups
             .arrange(&s.tabs)
