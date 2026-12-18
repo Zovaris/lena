@@ -41,7 +41,7 @@ pub(crate) fn setup(s: &mut State, wake: Waker) {
                 more = rest.len()
             )),
         }
-        .map(|m| (m, std::time::Instant::now()));
+        .map(|m| (m, std::time::Instant::now() + NOTICE_FOR));
     }
     if s.probing && s.settings.persist_sessions && mux::enable() {
         restore(s);
@@ -129,7 +129,10 @@ pub(crate) fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
         changed = true;
     }
     changed |= track(s);
-    if s.notice.as_ref().is_some_and(|(_, at)| at.elapsed() > NOTICE_FOR) {
+    if s.notice
+        .as_ref()
+        .is_some_and(|(_, until)| std::time::Instant::now() >= *until)
+    {
         s.notice = None;
         changed = true;
     }
@@ -139,7 +142,7 @@ pub(crate) fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
         s.daily_check = None;
         if let Some(text) = update::notice(&status) {
             s.update = status;
-            s.notice = Some((text, std::time::Instant::now()));
+            s.notice = Some((text, std::time::Instant::now() + NOTICE_FOR));
             changed = true;
         }
     }

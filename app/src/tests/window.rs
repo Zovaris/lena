@@ -37,7 +37,10 @@ fn a_lone_pane_has_no_caption_under_the_tab_row() {
 #[test]
 fn a_notice_shows_until_it_expires() {
     let mut state = init();
-    state.notice = Some(("⌘D was Split right".into(), std::time::Instant::now()));
+    state.notice = Some((
+        "⌘D was Split right".into(),
+        std::time::Instant::now() + std::time::Duration::from_secs(8),
+    ));
     assert!(frame_with(state).presented("notice").is_some());
     assert!(frame(|_| {}).presented("notice").is_none());
 }

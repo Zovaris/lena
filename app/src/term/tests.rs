@@ -563,3 +563,82 @@ fn clearing_erases_the_screen_and_the_history() {
     assert!(batch.changed.iter().all(|r| r.text.trim().is_empty()));
     assert_eq!(batch.cursor, Some((0, 0)));
 }
+
+/// The first screen and its blocks of a login-like zsh started as the app starts it: through the
+/// shell integration's `ZDOTDIR`, with `prompt` set in the user's `.zshrc`.
+/// With `then`, it is typed at the first prompt and the screen is read at the next one.
+fn first_prompt(name: &str, prompt: &str, then: Option<&str>) -> (Vec<String>, Vec<Shown>) {
+    let root = std::env::temp_dir().join(format!("lena-first-prompt-{name}-{}", std::process::id()));
+    let dots = root.join("dots");
+    std::fs::create_dir_all(&dots).unwrap();
+    std::fs::write(dots.join(".zshrc"), format!("PS1={prompt}\n")).unwrap();
+    let (zdotdir, script) = crate::shell::install(&root.join("shell")).unwrap();
+    let env = |k: &str, v: &std::path::Path| format!("{k}={}", v.display());
+    let argv = [
+        "/usr/bin/env".to_string(),
+        env("HOME", &root),
+        env("ZDOTDIR", &zdotdir),
+        env("LENA_ZDOTDIR", &dots),
+        env("LENA_SHELL_INTEGRATION", &script),
+        "/bin/zsh".into(),
+        "-i".into(),
+    ];
+    let term = spawn(&argv, None, 40, 6, 100, Arc::new(|| {})).unwrap();
+    let (mut rows, mut blocks) = (Vec::new(), Vec::new());
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(5) {
+        while let Some(batch) = term.try_recv() {
+            rows.resize(usize::from(batch.rows), String::new());
+            for row in batch.changed {
+                rows[usize::from(row.y)] = row.text.trim_end().to_string();
+            }
+            blocks = batch.blocks;
+        }
+        let prompts = rows.iter().filter(|r| r.contains("ready>")).count();
+        if prompts > 0 && !blocks.is_empty() {
+            match then {
+                Some(cmd) if prompts == 1 => term.text(format!("{cmd}\r")),
+                _ if then.is_none() || blocks.len() > 1 => break,
+                _ => {}
+            }
+            if then.is_some() && prompts == 1 {
+                std::thread::sleep(Duration::from_millis(200));
+            }
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::fs::remove_dir_all(&root).ok();
+    (rows, blocks)
+}
+
+#[test]
+fn the_first_prompt_sits_on_the_top_row_with_its_tick() {
+    if !std::path::Path::new("/bin/zsh").exists() {
+        return;
+    }
+    for (name, prompt) in [
+        ("plain", "'ready> '"),
+        ("newline", "$'\\nready> '"),
+        ("two-lines", "$'%~\\nready> '"),
+    ] {
+        let (rows, blocks) = first_prompt(name, prompt, None);
+        let first = rows.iter().position(|r| !r.is_empty());
+        assert_eq!(first, Some(0), "{name}: the prompt starts on the top row: {rows:?}");
+        assert_eq!(
+            blocks.first().map(|b| b.top),
+            Some(0),
+            "{name}: the tick is on the prompt's first row"
+        );
+    }
+}
+
+#[test]
+fn a_prompt_that_starts_with_a_newline_keeps_it_after_output_but_ticks_its_drawn_line() {
+    if !std::path::Path::new("/bin/zsh").exists() {
+        return;
+    }
+    let (rows, blocks) = first_prompt("again", "$'\\nready> '", Some("print out"));
+    assert_eq!(rows[..4], ["ready> print out", "out", "", "ready>"], "{rows:?}");
+    let tops: Vec<i64> = blocks.iter().map(|b| b.top).collect();
+    assert_eq!(tops, [0, 3], "no tick on the blank line: {rows:?} {blocks:?}");
+}

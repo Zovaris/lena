@@ -29,6 +29,9 @@ pub(super) const LOW_BATTERY: u8 = 20;
 /// A command shows in the bar once it has run this long.
 const SLOW_COMMAND: Duration = Duration::from_secs(3);
 
+/// How long the "Copied" notice stays after an address is copied.
+const COPIED_FOR: Duration = Duration::from_millis(1500);
+
 /// A mono 12 character's advance, for measuring a part before it is laid out.
 const CHAR_W: f32 = 7.2;
 
@@ -52,7 +55,7 @@ pub fn view(s: &State, width: f32) -> El {
         .label(crate::t!("statusbar.context-panel"))
         .help(crate::t!("statusbar.context-panel"))
         .on_press(crate::chrome::intent(crate::actions::Action::ContextPanel))
-        .child(icon(&icons::PANEL_RIGHT, 13.0).color(color(if panel { p().fg } else { p().faint })));
+        .child(icon(&icons::SIDEBAR_RIGHT, 16.0).color(color(if panel { p().fg } else { p().faint })));
     let toggle = if panel { toggle.fill(color(p().raised)) } else { toggle };
     bar(s, s.settings.bar_items(), width - FRAME_W, !panel)
         .key("statusbar")
@@ -418,7 +421,11 @@ fn address(key: &'static str, glyph: &'static Icon, shown: String, copy: String,
         .gap(6.0)
         .label(label.clone())
         .help(label)
-        .on_press(move |_: &mut State, tx: &mut rune::Tx| tx.copy(copy.clone()))
+        .cursor(rune::Cursor::Pointer)
+        .on_press(move |s: &mut State, tx: &mut rune::Tx| {
+            tx.copy(copy.clone());
+            s.notice = Some((crate::t!("statusbar.copied").into(), Instant::now() + COPIED_FOR));
+        })
         .child(icon(glyph, 13.0).color(color(p().faint)).icon_stroke_scale(0.875))
         .child(value(&shown, p().dim))
 }

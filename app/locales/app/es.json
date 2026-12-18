@@ -637,6 +637,7 @@
   "statusbar.changed.one": "{{count}} cambio",
   "statusbar.changed.other": "{{count}} cambios",
   "statusbar.click-to-copy": "{{what}}, clic para copiar",
+  "statusbar.copied": "Copiado",
   "statusbar.command": "comando",
   "statusbar.context-panel": "Panel de contexto (⇧⌘B)",
   "statusbar.disk-free": "{{size}} libres",
