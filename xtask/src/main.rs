@@ -123,6 +123,22 @@ const SCENES: &[Scene] = &[
         at: 2.5,
     },
     Scene {
+        name: "docker",
+        at: 2.5,
+    },
+    Scene {
+        name: "docker-missing",
+        at: 2.5,
+    },
+    Scene {
+        name: "docker-stopped",
+        at: 2.5,
+    },
+    Scene {
+        name: "docker-empty",
+        at: 2.5,
+    },
+    Scene {
         name: "palette",
         at: 2.5,
     },
