@@ -688,9 +688,9 @@ mod tests {
     }
 
     #[test]
-    fn new_configs_start_balanced() {
+    fn new_configs_start_minimal() {
         let s = crate::settings::Settings::default();
-        assert_eq!(s.layout, Layout::Balanced);
+        assert_eq!(s.layout, Layout::Minimal);
         assert!(!s.context_panel);
     }
 

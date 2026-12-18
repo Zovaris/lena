@@ -74,10 +74,10 @@ pub enum Layout {
     /// Only the terminal: no sidebar, tabs, captions or status bar, and the window buttons
     /// hidden until the pointer reaches the top-left corner.
     TerminalOnly,
-    /// Tabs on top, no sidebar and no status bar.
+    /// Tabs on top, no sidebar and a short status bar. New configs start here.
+    #[default]
     Minimal,
     /// The sidebar and the status bar.
-    #[default]
     Balanced,
     /// Balanced, with the context panel on the right and the status bar's extra readings (both
     /// IP addresses and the date).
@@ -381,7 +381,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
-            layout: Layout::Balanced,
+            layout: Layout::Minimal,
             theme: Theme::Graphite,
             appearance: Appearance::System,
             language: Language::System,

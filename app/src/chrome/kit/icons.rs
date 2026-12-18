@@ -53,6 +53,31 @@ pub static SERVER: Icon = lucide!(
     r#"<rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/>"#
 );
 pub static PLUS: Icon = lucide!("plus", r#"<path d="M5 12h14"/><path d="M12 5v14"/>"#);
+/// A 16-unit frame drawn at 16 points, one unit to the point, so its strokes keep their width.
+macro_rules! sidebar {
+    ($name:literal, $body:literal) => {
+        Icon::svg(
+            $name,
+            concat!(
+                r#"<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">"#,
+                $body,
+                "</svg>"
+            ),
+        )
+    };
+}
+
+/// The sidebar's toggle, after SF Symbols' `sidebar.left`: a 16 by 13 window, outside its
+/// 1.25 stroke, with its pane a third of the way across.
+pub static SIDEBAR_LEFT: Icon = sidebar!(
+    "sidebar-left",
+    r#"<rect x="0.625" y="2.125" width="14.75" height="11.75" rx="2.5"/><path d="M5.5 2.5v11"/>"#
+);
+/// The context panel's toggle, after SF Symbols' `sidebar.right`.
+pub static SIDEBAR_RIGHT: Icon = sidebar!(
+    "sidebar-right",
+    r#"<rect x="0.625" y="2.125" width="14.75" height="11.75" rx="2.5"/><path d="M10.5 2.5v11"/>"#
+);
 pub static PANEL_LEFT: Icon = lucide!(
     "panel-left",
     r#"<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/>"#
@@ -113,10 +138,6 @@ pub static NETWORK: Icon = lucide!(
 pub static PANEL_BOTTOM: Icon = lucide!(
     "panel-bottom",
     r#"<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 15h18"/>"#
-);
-pub static PANEL_RIGHT: Icon = lucide!(
-    "panel-right",
-    r#"<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/>"#
 );
 pub static FOLDER_GIT: Icon = lucide!(
     "folder-git-2",

@@ -71,6 +71,7 @@ pub struct State {
     pub(crate) groups: groups::Groups,
     /// A message shown at the bottom of the window until it expires, such as a keybinding that
     /// took over a default shortcut.
+    /// The notice at the foot of the window and when it goes.
     pub(crate) notice: Option<(String, std::time::Instant)>,
 }
 
@@ -330,6 +331,8 @@ pub(crate) fn init() -> State {
             opacity: 1.0,
             // And in English, whatever the Mac's language.
             language: crate::i18n::Language::En,
+            // And with the sidebar the scenes were drawn with, whatever new configs start in.
+            layout: settings::Layout::Balanced,
             ..Settings::default()
         },
         tabs: vec![Tab::new(Vec::new(), None, grid_size(SIZE, true))],

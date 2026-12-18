@@ -20,7 +20,7 @@ use rune::{Cx, El, Titlebar, el, icon, text};
 use crate::State;
 use crate::tab::Tab;
 use crate::theme::{color, p};
-use controls::{icon_box, icon_button};
+use controls::icon_box;
 
 /// Height of the sidebar's top strip, and of the tab row with the sidebar closed: the window
 /// buttons sit in its middle either way, so they never move.
@@ -211,7 +211,18 @@ pub fn ask(intent: crate::intent::Intent) -> impl Fn(&mut State, &mut rune::Tx) 
 
 /// The button that opens or closes the sidebar.
 fn toggle_sidebar() -> El {
-    icon_button("toggle-sidebar", crate::t!("chrome.toggle-sidebar"), &icons::PANEL_LEFT)
+    let label = crate::t!("chrome.toggle-sidebar");
+    rune::el()
+        .key("toggle-sidebar")
+        .w(28.0)
+        .h(28.0)
+        .radius(6.0)
+        .center()
+        .hover(color(p().hover))
+        .no_window_drag()
+        .label(label)
+        .help(label)
+        .child(rune::icon(&icons::SIDEBAR_LEFT, 16.0).color(color(p().faint)))
         .on_press(intent(crate::actions::Action::ToggleSidebar))
 }
 

@@ -156,6 +156,19 @@ impl Blocks {
         }
     }
 
+    /// Moves the open block's start past the blank lines its prompt began with (a prompt that
+    /// starts with a newline, to keep it apart from the output above), so its mark sits beside
+    /// the prompt's first drawn line. `blank` says whether a line is empty.
+    pub fn skip_blank_prompt_lines(&mut self, blank: impl Fn(u64) -> bool) {
+        if let Some(b) = self.list.back_mut().filter(|b| b.output.is_none())
+            && let Some((input, _)) = b.input
+        {
+            while b.prompt < input && blank(b.prompt) {
+                b.prompt += 1;
+            }
+        }
+    }
+
     /// Drops the blocks that ended above `first`, the oldest line still kept.
     pub fn trim(&mut self, first: u64) {
         while self.list.front().is_some_and(|b| b.end.is_some_and(|e| e <= first)) {
@@ -306,6 +319,22 @@ mod tests {
         assert_eq!(blocks.len(), 1);
         assert_eq!(blocks.at_prompt().map(|b| b.prompt), Some(2));
         assert_eq!(blocks.last_finished(), None);
+    }
+
+    #[test]
+    fn a_block_starts_past_the_blank_lines_its_prompt_begins_with() {
+        let mut blocks = Blocks::default();
+        let t = Instant::now();
+        // A prompt that prints its own leading newline after the mark, as starship does.
+        blocks.mark(Mark::Prompt, (4, 0), t, |_, _| unreachable!());
+        blocks.mark(Mark::Input, (6, 2), t, |_, _| unreachable!());
+        blocks.skip_blank_prompt_lines(|line| line == 4);
+        assert_eq!(blocks.at_prompt().map(|b| b.prompt), Some(5));
+        // An all-blank prompt stops at the command line.
+        blocks.mark(Mark::Prompt, (8, 0), t, |_, _| unreachable!());
+        blocks.mark(Mark::Input, (9, 0), t, |_, _| unreachable!());
+        blocks.skip_blank_prompt_lines(|_| true);
+        assert_eq!(blocks.at_prompt().map(|b| b.prompt), Some(9));
     }
 
     #[test]

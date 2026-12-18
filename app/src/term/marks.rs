@@ -37,6 +37,12 @@ impl Screen {
         self.blocks.mark(mark, at, Instant::now(), |from, to| {
             text(term, first, from, (to - 1, cols.saturating_sub(1))).unwrap_or_default()
         });
+        if mark == BlockMark::Input {
+            let last = cols.saturating_sub(1);
+            self.blocks.skip_blank_prompt_lines(|line| {
+                text(term, first, (line, 0), (line, last)).is_some_and(|t| t.trim().is_empty())
+            });
+        }
     }
 
     /// The cursor's absolute line and column.
