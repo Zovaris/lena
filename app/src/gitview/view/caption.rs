@@ -1,0 +1,130 @@
+//! The parts of the pane's caption the git view fills in.
+
+use rune::{El, el, row, text};
+
+use crate::State;
+use crate::chrome::{icons, mono};
+use crate::gitview::look::{glyph, label};
+use crate::gitview::{Layout, Mode, View, glyphs};
+use crate::panes::PaneId;
+use crate::pr::{Checks, State as PrState};
+use crate::theme::{Rgb, color, p};
+
+use super::*;
+
+/// The parts of the caption the git view fills in: after the program, the branch, ahead and
+/// behind, and the upstream; before the position, the pull request with its checks and the
+/// layout button. `None` until there is a branch to show, so the caption keeps the folder.
+pub fn caption(v: &View, id: PaneId, focused: bool) -> Option<(Vec<El>, Vec<El>)> {
+    if v.health != crate::gitview::Health::Ready || !v.loaded {
+        return None;
+    }
+    let pal = p();
+    let st = &v.status;
+    let soft = if focused { pal.dim } else { pal.faint };
+    let branch = st.branch.clone().unwrap_or_else(|| format!("detached at {}", st.oid));
+    let mono12 = |s: String, ink: Rgb| text(s).font(mono(12.0, 400.0)).color(color(ink)).max_lines(1);
+    let mut left = vec![mono12(branch, if focused { pal.fg } else { pal.dim }).key(format!("caption-branch-{id}"))];
+    if st.ahead > 0 {
+        left.push(
+            row()
+                .gap(2.0)
+                .center_y()
+                .child(glyph(&icons::ARROW_UP, 11.0, soft))
+                .child(mono12(st.ahead.to_string(), soft)),
+        );
+    }
+    if st.behind > 0 {
+        left.push(
+            row()
+                .gap(2.0)
+                .center_y()
+                .child(glyph(&icons::ARROW_DOWN, 11.0, pal.warn))
+                .child(mono12(st.behind.to_string(), pal.warn)),
+        );
+    }
+    match &st.upstream {
+        Some(up) => left.push(
+            text(up.clone())
+                .font(mono(12.0, 400.0))
+                .color(color(pal.faint))
+                .truncate_head()
+                .shrink(),
+        ),
+        None if st.branch.is_some() => left.push(mono12("no upstream".into(), pal.faint)),
+        None => {}
+    }
+    if let Some(wt) = &v.worktree {
+        left.push(
+            row()
+                .gap(4.0)
+                .center_y()
+                .child(glyph(&icons::FOLDER_GIT, 12.0, pal.faint))
+                .child(mono12(wt.clone(), pal.faint)),
+        );
+    }
+    let mut right = Vec::new();
+    if let Some(pr) = v.pr.filter(|_| v.gh == crate::gitview::Gh::Ready) {
+        let open = pr.state == PrState::Open;
+        let (mark, ink) = match pr.checks {
+            _ if !open => (None, pal.faint),
+            Checks::None => (None, soft),
+            Checks::Passing => (Some(&icons::CIRCLE_CHECK), soft),
+            Checks::Pending => (Some(&icons::CIRCLE_DASHED), pal.warn),
+            Checks::Failing => (Some(&icons::CIRCLE_X), pal.warn),
+        };
+        let checks = match v
+            .own
+            .as_deref()
+            .filter(|d| d.number == pr.number && !d.checks.is_empty())
+        {
+            Some(d) if open => format!("{}/{} checks", d.passed(), d.checks.len()),
+            _ => pr.status().to_string(),
+        };
+        right.push(
+            row()
+                .key("git-pr")
+                .gap(5.0)
+                .center_y()
+                .help(pr.summary())
+                .label(pr.summary())
+                .child(glyph(&icons::GIT_PULL_REQUEST, 12.0, soft))
+                .child(mono12(format!("#{}", pr.number), soft))
+                .children(mark.map(|g| glyph(g, 12.0, ink)))
+                .child(mono12(checks, ink)),
+        );
+    }
+    if let Some(busy) = v.busy {
+        right.push(
+            row()
+                .gap(5.0)
+                .center_y()
+                .child(
+                    rune::icon(&icons::LOADER_CIRCLE, 11.0)
+                        .key("git-busy")
+                        .color(color(pal.faint))
+                        .looping(rune::LoopSpec::rotation(1.0)),
+                )
+                .child(label(format!("{busy}…"), 11.5, soft)),
+        );
+    }
+    if v.mode == Mode::Changes {
+        let (g, name) = match v.layout {
+            Layout::List => (&glyphs::ROWS, "Show the changes as one stream (L)"),
+            Layout::Stream => (&glyphs::COLUMNS, "Show the changes as a list beside the diff (L)"),
+        };
+        right.push(
+            el().key(format!("git-layout-{id}"))
+                .size(20.0, 18.0)
+                .center()
+                .radius(4.0)
+                .hover(color(pal.raised))
+                .role("button")
+                .label(name)
+                .help(name)
+                .on_press(move |s: &mut State| with(s, id, View::toggle_layout))
+                .child(glyph(g, 13.0, soft)),
+        );
+    }
+    Some((left, right))
+}

@@ -421,3 +421,26 @@ impl View {
         });
     }
 }
+
+/// Runs what the view in the focused pane asked the app for: a command in a new pane below
+/// it, and text on the clipboard.
+pub fn serve(s: &mut crate::State, tx: &mut rune::Tx) {
+    let tab = &mut s.tabs[s.active];
+    let Some(git) = tab.focused_mut().git.as_deref_mut() else {
+        return;
+    };
+    let (run, copy) = (git.run.take(), git.copy.take());
+    if let Some(text) = copy {
+        tx.copy(text);
+    }
+    if let Some(command) = run {
+        let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
+        let script = format!("{command}; exec \"${{SHELL:-/bin/zsh}}\" -l");
+        let wake = s.wake.clone();
+        s.tabs[s.active].split_running(
+            vec![shell, "-lc".into(), script],
+            crate::panes::Split::Down,
+            wake.as_ref(),
+        );
+    }
+}
