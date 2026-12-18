@@ -160,7 +160,7 @@ impl Entry {
 
 /// Where `gh` may be: on the path, or where Homebrew and the installer put it, for an app
 /// started from Finder with a bare path.
-const GH: &[&str] = &["gh", "/opt/homebrew/bin/gh", "/usr/local/bin/gh"];
+pub(crate) const GH: &[&str] = &["gh", "/opt/homebrew/bin/gh", "/usr/local/bin/gh"];
 
 /// The pull requests of the branches the shells are on, by work tree and branch.
 #[derive(Debug, Default)]
@@ -276,7 +276,7 @@ fn spawn(root: &Path, branch: &str) -> Option<Run> {
 
 /// Just enough JSON for `gh`'s answers.
 #[derive(Debug, Clone, PartialEq)]
-enum Json {
+pub(crate) enum Json {
     Null,
     Bool(bool),
     Num(f64),
@@ -286,35 +286,35 @@ enum Json {
 }
 
 impl Json {
-    fn parse(s: &str) -> Option<Json> {
+    pub(crate) fn parse(s: &str) -> Option<Json> {
         let mut p = Parser { s: s.as_bytes(), i: 0 };
         let v = p.value()?;
         p.ws();
         (p.i == p.s.len()).then_some(v)
     }
 
-    fn get(&self, key: &str) -> Option<&Json> {
+    pub(crate) fn get(&self, key: &str) -> Option<&Json> {
         match self {
             Json::Obj(fields) => fields.iter().find(|(k, _)| k == key).map(|(_, v)| v),
             _ => None,
         }
     }
 
-    fn str(&self) -> Option<&str> {
+    pub(crate) fn str(&self) -> Option<&str> {
         match self {
             Json::Str(s) => Some(s),
             _ => None,
         }
     }
 
-    fn num(&self) -> Option<f64> {
+    pub(crate) fn num(&self) -> Option<f64> {
         match self {
             Json::Num(n) => Some(*n),
             _ => None,
         }
     }
 
-    fn arr(&self) -> Option<&[Json]> {
+    pub(crate) fn arr(&self) -> Option<&[Json]> {
         match self {
             Json::Arr(a) => Some(a),
             _ => None,
