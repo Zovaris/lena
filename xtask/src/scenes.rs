@@ -6,7 +6,7 @@ pub(crate) struct Scene {
     pub(crate) at: f32,
 }
 
-/// Scenes compared with a reference PNG in `snapshots/`. They are drawn as the app draws them,
+/// Scenes compared with a reference PNG in the references directory (see `snapshot`). They are drawn as the app draws them,
 /// without the macOS window buttons; the app's tests check that nothing comes near those.
 pub(crate) const SCENES: &[Scene] = &[
     Scene {
@@ -250,7 +250,7 @@ pub(crate) const SCENES: &[Scene] = &[
     },
 ];
 
-/// Full-screen apps, recorded into `snapshots/apps/`, not compared.
+/// Full-screen apps, recorded into `snapshots/out/apps/`, not compared.
 pub(crate) const APPS: &[Scene] = &[
     Scene { name: "vim", at: 4.0 },
     Scene { name: "btop", at: 4.0 },

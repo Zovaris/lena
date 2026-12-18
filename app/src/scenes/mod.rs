@@ -33,7 +33,7 @@ pub type Scene = (&'static str, fn(&mut State));
 pub const SCENES: &[Scene] = &[
     ("basics", |s| scene(s, BASICS)),
     ("vim", |s| {
-        scene(s, "exec vim -u NONE -n -c 'syntax on' scripts/reference/fixture.txt")
+        scene(s, "exec vim -u NONE -n -c 'syntax on' xtask/scenes/fixture.txt")
     }),
     ("selection", |s| {
         scene(s, BASICS);

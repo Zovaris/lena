@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="./snapshots/full.png" alt="Lena: tabs grouped by project in the sidebar, a shell in the middle, git, Docker and system readings on the right" width="860" />
+  <img src="./docs/images/lena.png" alt="Lena: tabs grouped by project in the sidebar, a shell in the middle, git, Docker and system readings on the right" width="860" />
 </p>
 
 ---
@@ -134,8 +134,10 @@ Issues and pull requests are welcome. Before opening one, run what CI runs:
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace
-cargo xtask snapshot   # renders every scene and compares it with snapshots/
+cargo xtask snapshot   # renders every scene and compares it with $LENA_SNAPSHOTS or ../terminal-lab/snapshots/
 ```
+
+The snapshot reference images are kept in a separate private repository; without them `cargo xtask snapshot` still renders every scene into `snapshots/out/` and skips the comparison.
 
 [AGENTS.md](AGENTS.md) has the code map. Commits follow
 [Conventional Commits](https://www.conventionalcommits.org).
