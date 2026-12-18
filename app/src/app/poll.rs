@@ -8,7 +8,7 @@ use crate::app::*;
 use crate::panes::Pane;
 use crate::probe::Probe;
 use crate::settings::{self, Settings};
-use crate::{chrome, docker, hosts, keymap, mux, notify, passwords, sysmon};
+use crate::{chrome, docker, hosts, keymap, mux, notify, passwords, sysmon, update};
 
 pub(crate) fn setup(s: &mut State, wake: Waker) {
     if s.probing {
@@ -51,6 +51,9 @@ pub(crate) fn setup(s: &mut State, wake: Waker) {
         s.hosts = hosts::Hosts::load(wake.clone());
         s.vault = passwords::Vault::load();
         s.channels.push(Box::new(notify::System));
+        if s.settings.update_check {
+            s.daily_check = update::start_daily(Some(wake.clone()));
+        }
     }
     s.wake = Some(wake);
     s.watch();
@@ -125,6 +128,14 @@ pub(crate) fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
     }
     changed |= super::groups::end_rename(s) | s.groups.sync(&mut s.tabs);
     changed |= chrome::help::poll(s);
+    if let Some(status) = s.daily_check.as_ref().and_then(update::Check::result) {
+        s.daily_check = None;
+        if let Some(text) = update::notice(&status) {
+            s.update = status;
+            s.notice = Some((text, std::time::Instant::now()));
+            changed = true;
+        }
+    }
     changed |= sysmon::poll(s);
     changed |= docker::poll(s);
     changed |= s.hosts.poll();

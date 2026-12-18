@@ -58,6 +58,8 @@ pub struct State {
     /// The last update check's answer, and the check while it runs.
     pub(crate) update: update::Status,
     pub(crate) check: Option<update::Check>,
+    /// The once-a-day check started at launch; it only speaks up about a newer release.
+    pub(crate) daily_check: Option<update::Check>,
     /// The hosts to connect to, and the Tailscale status.
     pub(crate) hosts: hosts::Hosts,
     /// The saved passwords' labels; their secrets stay in the Keychain.
@@ -318,6 +320,7 @@ pub(crate) fn init() -> State {
         docker: docker::Docker::default(),
         update: update::Status::default(),
         check: None,
+        daily_check: None,
         hosts: hosts::Hosts::default(),
         vault: passwords::Vault::default(),
         ending: false,

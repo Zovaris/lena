@@ -41,6 +41,8 @@
 //! - `issue-url = https://linear.app/<workspace>/issue/{id}` makes issue ids such as `ABC-123`
 //!   links that open there, `{id}` standing for the id; empty (default), they are plain text.
 //!   GitHub references such as `owner/repo#123` are links either way.
+//! - `update-check = off` stops the once-a-day check for a newer release at launch; on by
+//!   default. "Check for updates" still checks when asked.
 //! - `keybind = <chord> = <action>` binds a shortcut, `keybind = <chord> = none` frees one; one
 //!   line per binding, read at launch (see `docs/keybindings.md` and `keymap.rs`).
 
@@ -327,6 +329,8 @@ pub struct Settings {
     pub persist_sessions: bool,
     /// Where issue ids open, with `{id}` for the id; `None` leaves them unlinked.
     pub issue_url: Option<String>,
+    /// Whether the app looks for a newer release at launch, at most once a day.
+    pub update_check: bool,
     /// The `keybind` lines, in order.
     pub keybinds: Vec<Keybind>,
 }
@@ -354,6 +358,7 @@ impl Default for Settings {
             shell_integration: true,
             persist_sessions: false,
             issue_url: None,
+            update_check: true,
             keybinds: Vec::new(),
         }
     }
@@ -407,6 +412,7 @@ impl Settings {
                 ("show-ip", v) => on_off(v, &mut s.show_ip, &mut bad),
                 ("shell-integration", v) => on_off(v, &mut s.shell_integration, &mut bad),
                 ("persist-sessions", v) => on_off(v, &mut s.persist_sessions, &mut bad),
+                ("update-check", v) => on_off(v, &mut s.update_check, &mut bad),
                 ("issue-url", "") => s.issue_url = None,
                 ("issue-url", v) => {
                     if v.contains(crate::links::ID) && (v.starts_with("https://") || v.starts_with("http://")) {
@@ -500,6 +506,7 @@ impl Settings {
             "context-panel" => on(self.context_panel),
             "shell-integration" => on(self.shell_integration),
             "persist-sessions" => on(self.persist_sessions),
+            "update-check" => on(self.update_check),
             "opacity" => plain_number(self.opacity),
             "system-layout" => self.system_layout.key().into(),
             key => on(self.status_items.shows(Item::ALL.into_iter().find(|i| i.key() == key)?)),
