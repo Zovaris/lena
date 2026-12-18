@@ -49,8 +49,14 @@ pub fn section(s: &State) -> El {
         .gap(8.0)
         .center_y()
         .child(match &d.error {
-            Some(why) => text(why.clone()).font(ui(11.5, 400.0)).color(color(p().warn)).grow(1.0),
-            None => hint("The secret goes to the macOS Keychain; only the label is kept here.").grow(1.0),
+            Some(why) => text(why.clone())
+                .font(ui(11.5, 400.0))
+                .color(color(p().warn))
+                .grow(1.0)
+                .shrink(),
+            None => hint("The secret goes to the macOS Keychain; only the label is kept here.")
+                .grow(1.0)
+                .shrink(),
         })
         .child(button("password-save", "Save password", true, save));
     let list = rune::col()

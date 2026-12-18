@@ -1646,6 +1646,25 @@ mod tests {
     }
 
     #[test]
+    fn every_settings_section_fits_inside_the_dialog() {
+        for section in chrome::settings::Section::ALL {
+            let mut state = init();
+            state.open_settings();
+            state.section = section;
+            let rt = frame_with(state);
+            let [x, ..] = rect(&rt, "settings-nav");
+            let w = chrome::settings::W;
+            let [cx, _, cw, _] = rect(&rt, "settings-content");
+            assert!(cx + cw <= x + w + 0.5, "{section:?}: content runs past the dialog");
+            for key in ["ssh-tint", "show-ip", "shell-integration", "status-bar", "ligatures"] {
+                if let Some(([rx, _, rw, _], _)) = rt.presented(key) {
+                    assert!(rx + rw <= x + w - 8.0, "{section:?}: {key} is clipped");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn the_grid_fits_between_the_bars() {
         let rt = frame(|_| {});
         let grid = rect(&rt, "grid-0");

@@ -9,7 +9,7 @@ use crate::State;
 use crate::settings::{Layout, Tint};
 use crate::theme::{Font, Rgb, Theme, color, p};
 
-const W: f32 = 700.0;
+pub const W: f32 = 700.0;
 const H: f32 = 470.0;
 const NAV_W: f32 = 170.0;
 
@@ -27,7 +27,7 @@ pub enum Section {
 }
 
 impl Section {
-    const ALL: [Section; 7] = [
+    pub const ALL: [Section; 7] = [
         Section::Layout,
         Section::Theme,
         Section::Font,
@@ -157,7 +157,9 @@ pub fn view(s: &State) -> Option<El> {
     };
     let content = rune::col()
         .key("settings-content")
-        .grow(1.0)
+        // Fixed, not grown: a long hint would otherwise widen the page past the dialog and push
+        // the switches out of it instead of wrapping.
+        .w(W - NAV_W)
         .h_full()
         .px(22.0)
         .py(16.0)
