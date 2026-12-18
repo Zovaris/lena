@@ -111,10 +111,10 @@ impl Tool {
                  printf '\\nReturn refreshes, q and Return closes. '; read k; [ \"$k\" = q ] && exit; done",
                 missing("gh", "brew install gh")
             ),
-            Tool::Docker => "command -v lazydocker >/dev/null 2>&1 && exec lazydocker; \
-                 command -v docker >/dev/null 2>&1 || { printf 'docker is not installed. Press Return to close.'; read _; exit; }; \
-                 while :; do printf '\\033[H\\033[2J'; docker ps; sleep 2; done"
-                .into(),
+            Tool::Docker => format!(
+                "command -v lazydocker >/dev/null 2>&1 && exec lazydocker; {}",
+                missing("lazydocker", "brew install lazydocker")
+            ),
             Tool::System | Tool::Btop => format!(
                 "command -v btop >/dev/null 2>&1 && exec btop; {}",
                 missing("btop", "brew install btop")
@@ -1271,6 +1271,7 @@ mod tests {
             (Tool::Diff, "brew install hunk"),
             (Tool::PullRequests, "brew install gh"),
             (Tool::Btop, "brew install btop"),
+            (Tool::Docker, "brew install lazydocker"),
         ] {
             let script = tool.script();
             assert!(script.contains(install), "{script}");
@@ -1278,6 +1279,20 @@ mod tests {
         assert!(Tool::Diff.script().contains("exec hunk diff"));
         assert!(Tool::PullRequests.script().contains("exec gh dash"));
         assert!(Tool::Git.in_repo() && !Tool::Docker.in_repo());
+    }
+
+    #[test]
+    fn the_docker_panel_says_how_to_install_lazydocker_instead_of_printing_docker_ps() {
+        let out = std::process::Command::new("/bin/sh")
+            .args(["-c", &Tool::Docker.script()])
+            .env("PATH", "/usr/bin:/bin")
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        let out = String::from_utf8_lossy(&out.stdout);
+        assert!(out.contains("lazydocker is not installed"), "{out}");
+        assert!(out.contains("brew install lazydocker"), "{out}");
+        assert!(!Tool::Docker.script().contains("docker ps"));
     }
 
     #[test]
