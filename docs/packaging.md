@@ -18,8 +18,11 @@ open target/release/Lena.app
      `CADisableMinimumFrameDurationOnPhone`, without which macOS keeps the display link at
      60 Hz on ProMotion displays even though Rune asks for the display's full rate. The file is
      checked with `plutil -lint`.
-   - `Resources/AppIcon.icns`: rendered from `packaging/icon.svg` with `sips` at every size
-     from 16 to 1024 pixels and packed with `iconutil`.
+   - `Resources/AppIcon.icns`: the committed `packaging/AppIcon.icns`. It is generated from
+     `packaging/icon.svg` (a cleaned copy of the original artwork, `packaging/icon-source.svg`)
+     by `scripts/icon/build.sh`, which renders every size from 16 to 1024 pixels with headless
+     Brave or Chrome, packs them with `iconutil` and refreshes `docs/icon.png`. Rerun it after
+     changing the SVG; the bundle itself needs no browser.
    - `Resources/fonts/`: the terminal fonts and their licences, from `app/fonts/`.
    - `Resources/shell/`: the zsh integration, from `app/shell/` (see
      [shell integration](shell-integration.md)).

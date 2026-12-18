@@ -15,9 +15,6 @@ const EXECUTABLE: &str = "lena";
 /// Oldest macOS the bundle opens on.
 const MIN_MACOS: &str = "13.0";
 
-/// Icon sizes in points; each is written at 1x and 2x.
-const ICON_SIZES: &[u32] = &[16, 32, 128, 256, 512];
-
 /// The CPU targets of a universal build.
 const UNIVERSAL: [&str; 2] = ["aarch64-apple-darwin", "x86_64-apple-darwin"];
 
@@ -67,7 +64,7 @@ pub fn bundle(root: &Path, universal: bool) -> Result<PathBuf, String> {
     write(&contents.join("Info.plist"), &info_plist(&version))?;
     write(&contents.join("PkgInfo"), "APPL????")?;
     run(Command::new("plutil").arg("-lint").arg(contents.join("Info.plist")))?;
-    icon(&root.join("packaging/icon.svg"), &resources.join("AppIcon.icns"))?;
+    copy(&root.join("packaging/AppIcon.icns"), &resources.join("AppIcon.icns"))?;
     let app_src = root.join("app");
     for entry in std::fs::read_dir(app_src.join("fonts")).map_err(|e| e.to_string())? {
         let path = entry.map_err(|e| e.to_string())?.path();
@@ -153,33 +150,6 @@ pub fn package_version(path: &Path) -> Result<String, String> {
         .find_map(|l| l.strip_prefix("version = \"")?.strip_suffix('"'))
         .map(String::from)
         .ok_or_else(|| format!("{}: no version", path.display()))
-}
-
-/// Renders `svg` at every icon size with `sips` and packs them into `icns` with `iconutil`.
-fn icon(svg: &Path, icns: &Path) -> Result<(), String> {
-    let set = icns.with_extension("iconset");
-    mkdir(&set)?;
-    for size in ICON_SIZES {
-        for scale in [1, 2] {
-            let px = (size * scale).to_string();
-            let name = if scale == 1 {
-                format!("icon_{size}x{size}.png")
-            } else {
-                format!("icon_{size}x{size}@2x.png")
-            };
-            run(Command::new("sips")
-                .args(["-s", "format", "png", "-z", &px, &px])
-                .arg(svg)
-                .arg("--out")
-                .arg(set.join(name)))?;
-        }
-    }
-    run(Command::new("iconutil")
-        .args(["-c", "icns"])
-        .arg(&set)
-        .arg("-o")
-        .arg(icns))?;
-    std::fs::remove_dir_all(&set).map_err(|e| e.to_string())
 }
 
 pub fn mkdir(dir: &Path) -> Result<(), String> {
