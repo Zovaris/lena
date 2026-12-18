@@ -9,11 +9,20 @@
 ## Layout (A2)
 
 - **Sidebar** on the left, open by default, toggled with ⌘B or the panel button in the title bar.
-  It lists the tabs vertically, grouped by project: the git work tree (header: repository name,
-  branch, and the worktree name when the folder is a linked worktree), the SSH host for SSH tabs,
-  otherwise the folder. Each tab is one line: an icon for what runs (shell, editor, agent,
-  Docker, or a server for SSH), its title, and only when needed the split count, a spinner while a
-  command runs, and the attention dots. A "New tab ⌘T" row closes the list. Resting the pointer
+  It lists the tabs vertically under their groups. A tab joins a group when it opens: ⌘T
+  puts it in the active tab's group right after it, ⇧⌘T in a new group (named at once), and a
+  project, from the projects picker, in that project's group (its git work tree, the SSH host,
+  otherwise the folder). A shell that changes folder never moves its tab; the user does, by
+  dragging the tab onto another tab or group header, or with "Move tab to group…" in the
+  palette. A group's header has a chevron that collapses it (a collapsed group shows its tabs'
+  attention dots and still its active tab), its name (a double-click or "Rename group"
+  renames it), its branch and worktree or its host, and on hover a button that closes every tab
+  in it, asking first when something runs. Groups are saved with the session layout. Each tab
+  is one line: an icon for what runs (shell, editor, agent, Docker, or a server for SSH), its
+  title, and only when needed the split count with a chevron, a spinner while a
+  command runs, and the attention dots. A split tab lists its panes under it (open while it is
+  active), each with an icon for its kind (shell, git, Docker, system, SSH, agent); a press
+  focuses that pane. A "New tab ⌘T" row closes the list. Resting the pointer
   on a tab for a moment opens a preview card beside it: its title, folder and branch (or host),
   what a waiting agent asked for, and the last four lines of its screen.
 - The macOS window buttons sit in the sidebar's top strip. Nothing overlaps them in any state.
@@ -22,7 +31,8 @@
 - **Sidebar closed**: the tabs move up into the top row beside the window buttons, as horizontal
   tabs. A tab never gets narrower than its icon and a few characters of its title; when they no
   longer all fit, the run that fits around the active tab stays in view and a compact "+N" button
-  lists every tab. Tabs never disappear. Only the active tab keeps room for its close button;
+  lists every tab. Tabs never disappear. With more than one group, each run of a group's tabs
+  starts with a short rule and the group's name (only the rule while the tabs are crowded). Only the active tab keeps room for its close button;
   the others show it over the end of their title on hover (and it only closes the tab once it
   shows). Crowded tabs cut their title short; the preview card under the tab carries the full
   one, with no tooltip repeating it.

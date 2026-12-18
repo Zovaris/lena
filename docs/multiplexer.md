@@ -85,7 +85,8 @@ name (which should not happen) makes the client fall back to in-process shells.
 - **Close tab / close pane / the shell exits**: the pane's handle is dropped and sends `Kill`.
 - **Quit, close the window, "Detach" in the palette**: every handle is marked detached before it
   drops, so it closes its connection without `Kill`. The layout (tabs, splits, ratios, focus,
-  each pane's session id, kind, command and folder) is written to
+  each pane's session id, kind, command and folder, and the tab groups with their names, order
+  and members) is written to
   `~/Library/Application Support/terminal/layout` (or `$XDG_STATE_HOME/terminal/layout`).
 - **Launch**: the layout file is read; each pane whose session still exists is attached,
   others start a fresh shell in the saved folder. The layout file is then removed, so a crash
