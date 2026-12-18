@@ -1,4 +1,17 @@
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use ghostty_vt::key::{self, Encoder};
+use ghostty_vt::mouse;
+
+use super::cell::mix;
+use super::encode::{encode, paste, report, strip_paste_markers, wheel};
+use super::pty::pty_size;
+use super::screen::Screen;
 use super::*;
+use crate::activity::OscScanner;
+use crate::blocks::Shown;
+use crate::theme::{Rgb, cell_h, cell_w, p};
 
 #[test]
 fn a_shell_without_a_folder_starts_at_home_not_the_app_folder() {

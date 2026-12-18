@@ -37,6 +37,7 @@ mod settings;
 mod shell;
 mod sysmon;
 mod tab;
+mod term;
 mod theme;
 mod update;
 mod vt;
