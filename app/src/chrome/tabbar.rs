@@ -85,7 +85,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let labels = match (labelled, named) {
         (false, _) => 0.0,
         (true, true) => groups as f32 * (LABEL_W + GAP),
-        (true, false) => groups as f32 * (RULE_W + GAP),
+        (true, false) => (groups - 1) as f32 * (RULE_W + GAP),
     };
     let (first, shown, width) = fit(order.len(), active, base - labels);
     let hidden = order.len() - shown;
@@ -93,7 +93,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let mut items: Vec<El> = Vec::with_capacity(shown + groups);
     for i in order.into_iter().skip(first).take(shown) {
         let group = s.tabs[i].group.id;
-        if labelled && last_group != Some(group) {
+        // Every run but the first starts with its group's rule; the first with its name too.
+        if labelled && last_group != Some(group) && (named || last_group.is_some()) {
             items.push(group_label(s, group, named));
         }
         last_group = Some(group);

@@ -150,7 +150,6 @@ fn group_view(s: &State, at: usize, id: GroupId, tabs: &[usize]) -> El {
             .font(ui(11.5, 600.0))
             .color(color(p().dim))
             .max_lines(1)
-            .shrink()
             .on_double_press(move |s: &mut State| s.start_rename(id)),
     };
     let end = if renaming.is_some() {
