@@ -2,6 +2,7 @@
 
 ## How-to
 
+- [README](../README.md): what Lena is, and how to build and run it.
 - Build, test, lint and snapshot commands: [AGENTS.md](../AGENTS.md) and [scripts](../scripts/SCRIPTS.md).
 - [Packaging](packaging.md): build, sign and install the macOS app.
 
