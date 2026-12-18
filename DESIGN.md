@@ -80,9 +80,8 @@
 ## Settings and modes
 
 - A settings modal (⌘, or the gear in the title bar) with sections for Layout, Theme, Font,
-  Terminal and Shortcuts (every action, read from the same table as the help overlay); SSH hosts
-  and Passwords are placeholders for now. Changes apply at once and are written to the config
-  file. Escape or a click outside closes it. Only one modal is open at a time: opening the
+  Terminal, Shortcuts (every action, read from the same table as the help overlay), Hosts and
+  Passwords. Changes apply at once and are written to the config file. Escape or a click outside closes it. Only one modal is open at a time: opening the
   settings, the help overlay or a picker closes the others. Terminal holds the switch for the zsh
   shell integration, on by default.
 - Three layout presets:
@@ -99,5 +98,17 @@
   no shortcut, say so and run from the palette), grouped by category and filtered as you type, then the
   running version and "Check for updates", which asks GitHub for the latest release in the
   background and says so when there is none yet or it cannot reach it.
+- **Hosts** (⇧⌘H, "Connect to host"): a picker over the hosts saved in Settings → Hosts
+  (`~/.config/terminal/hosts`, the only host file the app writes), the concrete hosts of
+  `~/.ssh/config` and its includes (read, never written), the Tailscale peers with a dot for
+  online or offline, and the hosts recently reached over `ssh` in this terminal; an icon tells
+  which. Return opens a tab running `ssh` to it, ⌘Return a split. Tailscale is asked in the
+  background every half minute, wherever its CLI is, and never holds up the window; the context
+  panel's Network section adds the tailnet's name, state and peers online.
+- **Passwords** (⇧⌘K, "Paste password"): labels (with an optional host) saved in Settings →
+  Passwords, their secrets in the macOS Keychain. Picking one pastes it into the focused pane,
+  bracketed when the program asked, and wipes it from memory; it is never shown, logged or
+  written to disk. While the focused pane's cursor sits after a password prompt, a small note
+  beside it offers them.
 - **Focus mode** (⌘.) hides the sidebar, title bar and status bar and leaves only the terminal
   under a thin centred title line (program and folder, and ⌘. to leave). ⌘. again restores them.
