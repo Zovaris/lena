@@ -21,9 +21,14 @@
 //! - `opacity = 0.95` is how opaque the window background is, from 0.5 to 1, over a blur of
 //!   the desktop; text stays opaque.
 //! - `show-ip = off` masks the IP addresses in the status bar.
-//! - `status-folder`, `status-git`, `status-pr`, `status-docker`, `status-local-ip`,
-//!   `status-tailscale-ip`, `status-cpu`, `status-memory`, `status-battery`, `status-clock`:
-//!   `off` hides that part of the status bar; all show by default.
+//! - `status-ssh`, `status-folder`, `status-git`, `status-changes`, `status-pr`,
+//!   `status-command`, `status-agent`, `status-docker`, `status-network`, `status-local-ip`,
+//!   `status-tailscale-ip`, `status-cpu`, `status-memory`, `status-disk`, `status-battery`,
+//!   `status-clock`: `on` or `off` shows or hides that part of the status bar; all but
+//!   `status-network` and `status-disk` show by default. The Minimal layout keeps only the SSH
+//!   host, folder, branch, a waiting agent and the clock.
+//! - `system-layout = strip | rail`: the system monitor's readings in a strip over the process
+//!   table (default) or a rail beside it.
 //! - `ssh-tint = #3a3034` tints the window while the active tab is on SSH; `off` keeps the
 //!   normal background, `theme` (default) takes the theme's tint.
 //! - `scrollback = 10000` is how many rows of history each tab keeps; `0` keeps none. A change
@@ -86,68 +91,125 @@ impl Layout {
     }
 }
 
-/// The parts of the status bar, each with its own switch (`status-<name> = off` hides it).
+/// The parts of the status bar, in the bar's order, each with its own switch
+/// (`status-<name> = on | off`). The first six follow the focused pane and sit on the left; the
+/// rest describe this Mac and sit on the right.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Item {
+    Ssh,
     Folder,
-    Git,
+    Branch,
+    Changes,
     PullRequest,
+    Command,
+    Agent,
     Docker,
+    Network,
     LocalIp,
     TailscaleIp,
     Cpu,
     Memory,
+    Disk,
     Battery,
     Clock,
 }
 
 impl Item {
-    pub const ALL: [Item; 10] = [
+    pub const ALL: [Item; 16] = [
+        Item::Ssh,
         Item::Folder,
-        Item::Git,
+        Item::Branch,
+        Item::Changes,
         Item::PullRequest,
+        Item::Command,
+        Item::Agent,
         Item::Docker,
+        Item::Network,
         Item::LocalIp,
         Item::TailscaleIp,
         Item::Cpu,
         Item::Memory,
+        Item::Disk,
         Item::Battery,
         Item::Clock,
     ];
 
+    /// The parts the Minimal layout keeps: where the pane is, an agent waiting, and the clock.
+    pub const MINIMAL: [Item; 5] = [Item::Ssh, Item::Folder, Item::Branch, Item::Agent, Item::Clock];
+
     /// Its config key.
     pub fn key(self) -> &'static str {
         match self {
+            Item::Ssh => "status-ssh",
             Item::Folder => "status-folder",
-            Item::Git => "status-git",
+            Item::Branch => "status-git",
+            Item::Changes => "status-changes",
             Item::PullRequest => "status-pr",
+            Item::Command => "status-command",
+            Item::Agent => "status-agent",
             Item::Docker => "status-docker",
+            Item::Network => "status-network",
             Item::LocalIp => "status-local-ip",
             Item::TailscaleIp => "status-tailscale-ip",
             Item::Cpu => "status-cpu",
             Item::Memory => "status-memory",
+            Item::Disk => "status-disk",
             Item::Battery => "status-battery",
             Item::Clock => "status-clock",
         }
     }
 
-    /// Its name in the settings, and what it shows.
+    /// Its name in the settings, and when it shows.
     pub fn label(self) -> (&'static str, &'static str) {
         match self {
-            Item::Folder => ("Folder", "The focused pane's folder, or the SSH host"),
-            Item::Git => (
-                "Git branch and changes",
-                "The branch, its worktree and the changed files",
-            ),
-            Item::PullRequest => ("Pull request", "The branch's pull request and its checks, from gh"),
-            Item::Docker => ("Docker", "How many containers run"),
-            Item::LocalIp => ("Local IP address", "The machine's address on the local network"),
-            Item::TailscaleIp => ("Tailscale IP address", "While Tailscale is connected"),
-            Item::Cpu => ("CPU", "Use across all cores"),
-            Item::Memory => ("Memory", "Used over installed"),
-            Item::Battery => ("Battery", "Charge, in the warning color when low"),
-            Item::Clock => ("Clock", "The time, and the date in the Full layout"),
+            Item::Ssh => ("SSH host", "only in remote panes"),
+            Item::Folder => ("Folder", "the focused pane's folder"),
+            Item::Branch => ("Branch", "and its worktree"),
+            Item::Changes => ("Changes", "hidden when clean"),
+            Item::PullRequest => ("Pull request", "needs gh"),
+            Item::Command => ("Command", "after 3s, and exit codes"),
+            Item::Agent => ("Agent waiting", "from any tab"),
+            Item::Docker => ("Docker", "running containers"),
+            Item::Network => ("Network rate", "down and up"),
+            Item::LocalIp => ("Local IP", "while a network is up"),
+            Item::TailscaleIp => ("Tailscale IP", "while connected"),
+            Item::Cpu => ("CPU", "use across all cores"),
+            Item::Memory => ("Memory", "used over installed"),
+            Item::Disk => ("Disk", "free on the startup disk"),
+            Item::Battery => ("Battery", "hidden on mains at 100%"),
+            Item::Clock => ("Clock", "the date in Full"),
         }
+    }
+
+    /// Whether it describes the focused pane (left) rather than this Mac (right).
+    pub fn left(self) -> bool {
+        matches!(
+            self,
+            Item::Ssh | Item::Folder | Item::Branch | Item::Changes | Item::PullRequest | Item::Command
+        )
+    }
+
+    /// When it leaves a bar too narrow for everything: 1 leaves first; `None` stays.
+    pub fn rank(self) -> Option<u8> {
+        Some(match self {
+            Item::Network => 1,
+            Item::Disk => 2,
+            Item::LocalIp => 3,
+            Item::TailscaleIp => 4,
+            Item::Battery => 5,
+            Item::Memory => 6,
+            Item::Cpu => 7,
+            Item::Docker => 8,
+            Item::PullRequest => 9,
+            Item::Folder => 10,
+            Item::Changes => 11,
+            Item::Ssh | Item::Branch | Item::Command | Item::Agent | Item::Clock => return None,
+        })
+    }
+
+    /// Whether it shows until switched off; the network rate and the disk start off.
+    fn default_on(self) -> bool {
+        !matches!(self, Item::Network | Item::Disk)
     }
 
     fn bit(self) -> u16 {
@@ -155,17 +217,25 @@ impl Item {
     }
 }
 
-/// Which parts of the status bar show; all of them by default.
+/// Which parts of the status bar show; all but the network rate and the disk by default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Items(u16);
 
 impl Default for Items {
     fn default() -> Self {
-        Items(u16::MAX)
+        Items(
+            Item::ALL
+                .into_iter()
+                .filter(|i| i.default_on())
+                .fold(0, |bits, i| bits | i.bit()),
+        )
     }
 }
 
 impl Items {
+    /// Every part on.
+    pub const ALL: Items = Items(u16::MAX);
+
     pub fn shows(self, item: Item) -> bool {
         self.0 & item.bit() != 0
     }
@@ -175,6 +245,34 @@ impl Items {
             self.0 |= item.bit();
         } else {
             self.0 &= !item.bit();
+        }
+    }
+
+    /// Only the parts both show.
+    pub fn and(self, other: Items) -> Items {
+        Items(self.0 & other.0)
+    }
+
+    /// The Minimal layout's parts.
+    pub fn minimal() -> Items {
+        Items(Item::MINIMAL.into_iter().fold(0, |bits, i| bits | i.bit()))
+    }
+}
+
+/// How the system monitor lays out its readings: a strip of four columns over the process
+/// table, or a rail down its left.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SystemLayout {
+    #[default]
+    Strip,
+    Rail,
+}
+
+impl SystemLayout {
+    pub fn key(self) -> &'static str {
+        match self {
+            SystemLayout::Strip => "strip",
+            SystemLayout::Rail => "rail",
         }
     }
 }
@@ -214,6 +312,8 @@ pub struct Settings {
     pub opacity: f32,
     /// Whether the status bar shows IP addresses rather than a mask.
     pub show_ip: bool,
+    /// How the system monitor lays out its readings.
+    pub system_layout: SystemLayout,
     /// Background while the active tab is on SSH.
     pub ssh_tint: Tint,
     /// Rows of history each tab keeps.
@@ -245,6 +345,7 @@ impl Default for Settings {
             translucent_chrome: false,
             opacity: DEFAULT_OPACITY,
             show_ip: true,
+            system_layout: SystemLayout::Strip,
             ssh_tint: Tint::Theme,
             scrollback: DEFAULT_SCROLLBACK,
             shell_integration: true,
@@ -323,6 +424,9 @@ impl Settings {
                     Ok(rows) if rows <= MAX_SCROLLBACK => s.scrollback = rows,
                     _ => bad("a number of rows from 0 to 1000000"),
                 },
+                ("system-layout", "strip") => s.system_layout = SystemLayout::Strip,
+                ("system-layout", "rail") => s.system_layout = SystemLayout::Rail,
+                ("system-layout", _) => bad("`strip` or `rail`"),
                 ("layout", v) => match Layout::from_key(v) {
                     Some(l) => s.layout = l,
                     None => bad("`terminal-only`, `minimal`, `balanced` or `full`"),
@@ -357,6 +461,15 @@ impl Settings {
         s
     }
 
+    /// The parts of the status bar that show in this layout: Minimal keeps only its own.
+    pub fn bar_items(&self) -> Items {
+        if self.layout == Layout::Minimal {
+            self.status_items.and(Items::minimal())
+        } else {
+            self.status_items
+        }
+    }
+
     /// The background while the active tab is on SSH, if any.
     pub fn ssh_tint(&self) -> Option<Rgb> {
         match self.ssh_tint {
@@ -385,6 +498,7 @@ impl Settings {
             "shell-integration" => on(self.shell_integration),
             "persist-sessions" => on(self.persist_sessions),
             "opacity" => trim(self.opacity),
+            "system-layout" => self.system_layout.key().into(),
             key => on(self.status_items.shows(Item::ALL.into_iter().find(|i| i.key() == key)?)),
         })
     }
@@ -651,7 +765,7 @@ mod tests {
     fn status_bar_parts_turn_off_one_by_one() {
         let (s, warned) = parse("status-local-ip = off\nstatus-git = off\nstatus-cpu = maybe");
         assert_eq!(warned, vec![3]);
-        assert!(!s.status_items.shows(Item::LocalIp) && !s.status_items.shows(Item::Git));
+        assert!(!s.status_items.shows(Item::LocalIp) && !s.status_items.shows(Item::Branch));
         assert!(s.status_items.shows(Item::TailscaleIp) && s.status_items.shows(Item::Cpu));
         assert_eq!(s.value("status-git").as_deref(), Some("off"));
         assert_eq!(s.value("status-clock").as_deref(), Some("on"));
@@ -701,6 +815,43 @@ mod tests {
         assert_eq!(migrate(&fresh), fresh.join("lena"));
         assert!(!fresh.join("lena").exists());
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn the_network_rate_and_disk_start_off_and_turn_on() {
+        let d = Items::default();
+        assert!(!d.shows(Item::Network) && !d.shows(Item::Disk));
+        assert!(d.shows(Item::LocalIp) && d.shows(Item::Command) && d.shows(Item::Agent));
+        let (s, warned) = parse("status-network = on\nstatus-disk = on\nstatus-ssh = off");
+        assert!(warned.is_empty());
+        assert!(s.status_items.shows(Item::Network) && s.status_items.shows(Item::Disk));
+        assert!(!s.status_items.shows(Item::Ssh));
+        assert_eq!(s.value("status-disk").as_deref(), Some("on"));
+    }
+
+    #[test]
+    fn every_part_has_a_distinct_key_and_the_minimal_set_never_leaves() {
+        let mut keys: Vec<&str> = Item::ALL.iter().map(|i| i.key()).collect();
+        keys.sort_unstable();
+        keys.dedup();
+        assert_eq!(keys.len(), Item::ALL.len());
+        let mut ranks: Vec<u8> = Item::ALL.iter().filter_map(|i| i.rank()).collect();
+        ranks.sort_unstable();
+        assert_eq!(ranks, (1..=11).collect::<Vec<u8>>());
+        for i in Item::MINIMAL {
+            assert!(i.rank().is_none() || i == Item::Folder, "{i:?}");
+        }
+        let m = Items::minimal();
+        assert_eq!(Item::ALL.iter().filter(|i| m.shows(**i)).count(), 5);
+    }
+
+    #[test]
+    fn the_system_layout_is_remembered() {
+        assert_eq!(parse("").0.system_layout, SystemLayout::Strip);
+        let s = parse("system-layout = rail").0;
+        assert_eq!(s.system_layout, SystemLayout::Rail);
+        assert_eq!(s.value("system-layout").as_deref(), Some("rail"));
+        assert_eq!(parse("system-layout = side").1, vec![1]);
     }
 
     #[test]

@@ -118,11 +118,10 @@ const SCENES: &[Scene] = &[
         s.lights = true;
     }),
     ("groups-home", groups_home_scene),
-    ("status-bar-settings", |s| {
-        chrome_scene(s);
-        s.modal = true;
-        s.section = chrome::settings::Section::StatusBar;
-    }),
+    ("status-settings", chrome::statusbar::settings_scene),
+    ("status-default", chrome::statusbar::default_scene),
+    ("status-minimal", chrome::statusbar::minimal_scene),
+    ("status-all", chrome::statusbar::all_scene),
     ("hover", hover_scene),
     ("settings", |s| {
         chrome_scene(s);
@@ -148,7 +147,9 @@ const SCENES: &[Scene] = &[
     ("flood", |s| scene(s, "seq -f '%.0f' 1 1000000; exec cat")),
     ("flood-cat", |s| scene(s, FLOOD_CAT)),
     ("split", split_scene),
-    ("system", system_scene),
+    ("system-a", sysmon::strip_scene),
+    ("system-b", sysmon::rail_scene),
+    ("ports", sysmon::ports_scene),
     ("quick-select", |s| scene(s, QUICK)),
     ("blocks", |s| {
         scene(s, BLOCKS);
@@ -234,19 +235,6 @@ fn split_scene(s: &mut State) {
         area_with(SIZE, s.sidebar, s.settings.status_bar, false),
         vt::DEFAULT_SCALE,
     );
-}
-
-/// The system monitor zoomed over a shell, with a fixed minute of readings.
-fn system_scene(s: &mut State) {
-    scene(s, IDLE);
-    let tab = &mut s.tabs[0];
-    tab.open_tool(Tool::System, Split::Right, None);
-    tab.layout.toggle_zoom();
-    tab.fit(
-        area_with(SIZE, s.sidebar, s.settings.status_bar, false),
-        vt::DEFAULT_SCALE,
-    );
-    s.monitor = sysmon::fixture();
 }
 
 /// A short prompt with `git status`, then `cat` to stay open.
@@ -374,6 +362,9 @@ fn chrome_scene(s: &mut State) {
             local: Some("192.168.1.23".into()),
             tailscale: Some("100.101.7.42".into()),
         },
+        rate: Some((1_600_000, 220_000)),
+        disk: Some((312 << 30, 994 << 30)),
+        cpu_hot: false,
     };
     s.probing = false;
     s.groups.sync(&mut s.tabs);
@@ -594,13 +585,13 @@ impl State {
         }
     }
 
-    /// Picks a layout preset: Minimal closes the sidebar and hides the status bar, the others
-    /// show both.
+    /// Picks a layout preset: Minimal closes the sidebar and keeps a short status bar, Terminal
+    /// only hides both, the others show both.
     pub fn set_layout(&mut self, layout: settings::Layout) {
         use settings::Layout::{Full, Minimal, TerminalOnly};
         let full = !matches!(layout, Minimal | TerminalOnly);
         self.settings.layout = layout;
-        self.settings.status_bar = full;
+        self.settings.status_bar = layout != TerminalOnly;
         self.settings.context_panel = layout == Full;
         self.sidebar = full;
         self.focus = layout == TerminalOnly;
@@ -856,6 +847,7 @@ impl State {
                 self.watch();
             }
             Action::Tool(tool) => self.open_tool(tool, Split::Right),
+            Action::Ports => sysmon::open_ports(self),
             Action::Projects | Action::Palette | Action::Connect | Action::PastePassword => {
                 let host = tab.place.ssh.clone();
                 let kind = match action {
@@ -1203,7 +1195,7 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.picker.is_some() {
         return on_picker_key(s, ev, tx);
     }
-    if sysmon::focused(s) && sysmon::on_key(&mut s.monitor, ev) {
+    if sysmon::focused(s) && sysmon::on_key(s, ev) {
         return true;
     }
     let tab = s.tabs[s.active].focused_mut();
@@ -1515,7 +1507,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 Some(git) => gitview::view(git, id, inner, dim),
                 None => pane_view(pane, inner, dim),
             },
-            panes::PaneKind::Tool(tool) if tool.native() => sysmon::view::view(&s.monitor, id, inner, dim),
+            panes::PaneKind::Tool(tool) if tool.native() => sysmon::view::view(s, id, inner, dim),
             _ => pane_view(pane, inner, dim),
         });
         bars.extend(scrollbar(pane, grid_origin(insets, inner)));
@@ -2146,6 +2138,10 @@ mod tests {
                 chrome_scene(&mut s);
                 s.settings.layout = settings::Layout::Full;
                 s.settings.context_panel = panel;
+                // Room for both addresses in the bar's narrow window.
+                for item in [settings::Item::Branch, settings::Item::Docker, settings::Item::Memory] {
+                    s.settings.status_items.set(item, false);
+                }
                 s
             })
         };
@@ -2340,7 +2336,10 @@ mod tests {
         rect(&rt, "settings");
         rt.click("preset-minimal");
         rt.frame(0.2);
-        assert!(!rt.state.sidebar && !rt.state.settings.status_bar);
+        assert!(
+            !rt.state.sidebar && rt.state.settings.status_bar,
+            "Minimal keeps a short bar"
+        );
         rt.click("settings-nav-appearance");
         rt.frame(0.3);
         rt.click("font-size-up");

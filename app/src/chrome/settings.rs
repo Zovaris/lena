@@ -291,7 +291,7 @@ fn layout(s: &State) -> El {
         let on = s.settings.layout == preset;
         let (name, about) = match preset {
             Layout::TerminalOnly => ("Terminal only", "Just the terminal"),
-            Layout::Minimal => ("Minimal", "Tabs on top"),
+            Layout::Minimal => ("Minimal", "Tabs on top, a short status bar"),
             Layout::Balanced => ("Balanced", "Sidebar and status bar"),
             Layout::Full => ("Full", "Adds the context panel"),
         };
@@ -574,30 +574,137 @@ fn terminal(s: &State) -> El {
         ))
 }
 
-/// A switch per part of the status bar, under the bar's own switch.
+/// The bar's own switch, a preview of the bar at the page's width, then a switch per part in two
+/// columns that mirror the bar, and the order in which parts leave a narrow window.
 fn status_bar(s: &State) -> El {
-    let items = crate::settings::Item::ALL.into_iter().map(|item| {
-        let on = s.settings.status_items.shows(item);
-        let (name, about) = item.label();
-        switch(item.key().to_string(), name, Some(about), on, move |s: &mut State| {
+    use crate::settings::Item;
+    let items = s.settings.bar_items();
+    let column = |left: bool| {
+        let rows = Item::ALL.into_iter().filter(move |i| i.left() == left).map(|item| {
             let on = s.settings.status_items.shows(item);
-            s.settings.status_items.set(item, !on);
-            s.changed(&[item.key()]);
-        })
+            let (name, about) = item.label();
+            row()
+                .key(item.key())
+                .w_full()
+                .h(34.0)
+                .gap(8.0)
+                .center_y()
+                .border_sides([0.0, 0.0, 1.0, 0.0], color(p().line))
+                .role("switch")
+                .checked(on)
+                .label(name)
+                .on_press(move |s: &mut State| {
+                    let on = s.settings.status_items.shows(item);
+                    s.settings.status_items.set(item, !on);
+                    s.changed(&[item.key()]);
+                })
+                .child(
+                    icon(super::statusbar::glyph(item), 14.0)
+                        .color(color(p().faint))
+                        .icon_stroke_scale(0.875),
+                )
+                .child(text(name).font(ui(13.0, 400.0)).color(color(p().fg)).max_lines(1))
+                .child(
+                    text(about)
+                        .font(ui(12.0, 400.0))
+                        .color(color(p().faint))
+                        .truncate()
+                        .grow(1.0)
+                        .shrink(),
+                )
+                .child(track(on))
+        });
+        let (title, about) = if left {
+            ("Left", "follows the focused pane")
+        } else {
+            ("Right", "this Mac")
+        };
+        rune::col()
+            .w(0.0)
+            .grow(1.0)
+            .child(row().h(28.0).gap(6.0).center_y().child(label(title)).child(hint(about)))
+            .children(rows)
+    };
+    let preview = rune::col()
+        .key("status-preview")
+        .w_full()
+        .mt(8.0)
+        .radius(6.0)
+        .border(1.0, color(p().line2))
+        .clip_rounded(6.0)
+        .child(
+            el().w_full()
+                .px(12.0)
+                .py(6.0)
+                .border_sides([0.0, 0.0, 1.0, 0.0], color(p().line))
+                .child(hint(
+                    "Preview at this width. Parts that do not fit leave in the order below.",
+                )),
+        )
+        .child(
+            super::statusbar::bar(s, items, PREVIEW_W, true)
+                .w_full()
+                .h(30.0)
+                .px(8.0)
+                .fill(color(p().bar)),
+        );
+    let minimal = (s.settings.layout == Layout::Minimal).then(|| {
+        hint("The Minimal layout keeps only the SSH host, folder, branch, a waiting agent and the clock.").mt(8.0)
     });
     rune::col()
         .w_full()
-        .child(switch(
+        .child(switch_cap(
+            "⇧⌘J",
             "status-bar".into(),
-            "Status bar",
-            Some("⇧⌘J shows or hides it"),
+            "Show the status bar",
+            None,
             s.settings.status_bar,
             |s: &mut State| {
                 s.settings.status_bar = !s.settings.status_bar;
                 s.changed(&["status-bar"]);
             },
         ))
-        .children(items)
+        .child(preview)
+        .children(minimal)
+        .child(
+            row()
+                .key("status-columns")
+                .w_full()
+                .pt(14.0)
+                .gap(28.0)
+                .child(column(true))
+                .child(column(false)),
+        )
+        .child(
+            hint(
+                "A part with nothing to show takes no room. When the window is narrow, parts leave in \
+                 this order: network rate, disk, local IP, Tailscale IP, battery, memory, CPU, Docker, \
+                 pull request, folder, changes. SSH host, branch, command, agent and clock stay.",
+            )
+            .pt(16.0),
+        )
+}
+
+/// Room for the preview's parts: the page's width less the preview's padding.
+const PREVIEW_W: f32 = W - NAV_W - 56.0 - 18.0 - 16.0;
+
+/// A switch's track and knob, on or off.
+fn track(on: bool) -> El {
+    let knob = el()
+        .w(14.0)
+        .h(14.0)
+        .radius(7.0)
+        .fill(color(if on { p().bar } else { p().dim }));
+    row()
+        .w(34.0)
+        .h(20.0)
+        .padding(2.0)
+        .radius(10.0)
+        .fill(color(if on { p().accent } else { p().raised }))
+        .border(1.0, color(if on { p().accent } else { p().line2 }))
+        .center_y()
+        .children(on.then(|| el().grow(1.0)))
+        .child(knob)
 }
 
 /// A setting that is on or off, with a line under its name: its name and what it does, then a
@@ -637,21 +744,6 @@ fn switch_with(
     on: bool,
     flip: impl Fn(&mut State) + 'static,
 ) -> El {
-    let knob = el()
-        .w(14.0)
-        .h(14.0)
-        .radius(7.0)
-        .fill(color(if on { p().bar } else { p().dim }));
-    let track = row()
-        .w(34.0)
-        .h(20.0)
-        .padding(2.0)
-        .radius(10.0)
-        .fill(color(if on { p().accent } else { p().raised }))
-        .border(1.0, color(if on { p().accent } else { p().line2 }))
-        .center_y()
-        .children(on.then(|| el().grow(1.0)))
-        .child(knob);
     row()
         .key(key)
         .w_full()
@@ -672,7 +764,7 @@ fn switch_with(
                 .children(about.map(|a| text(a).font(ui(12.0, 400.0)).color(color(p().faint)).max_lines(2))),
         )
         .children(cap.map(keycap_text))
-        .child(track)
+        .child(track(on))
 }
 
 /// Every action and its shortcut, from the same table the keys, the palette and the help

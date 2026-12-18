@@ -106,10 +106,6 @@ pub static KEY_ROUND: Icon = lucide!(
 pub static CHEVRON_RIGHT: Icon = lucide!("chevron-right", r#"<path d="m9 18 6-6-6-6"/>"#);
 pub static CHEVRON_DOWN: Icon = lucide!("chevron-down", r#"<path d="m6 9 6 6 6-6"/>"#);
 pub static MINUS: Icon = lucide!("minus", r#"<path d="M5 12h14"/>"#);
-pub static GLOBE: Icon = lucide!(
-    "globe",
-    r#"<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>"#
-);
 pub static NETWORK: Icon = lucide!(
     "network",
     r#"<rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/>"#
@@ -161,13 +157,25 @@ pub static HARD_DRIVE: Icon = lucide!(
 );
 pub static ARROW_DOWN: Icon = lucide!("arrow-down", r#"<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>"#);
 pub static ARROW_UP: Icon = lucide!("arrow-up", r#"<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>"#);
-pub static ZAP: Icon = lucide!(
-    "zap",
-    r#"<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>"#
+pub static WIFI: Icon = lucide!(
+    "wifi",
+    r#"<path d="M12 20h.01"/><path d="M2 8.82a15 15 0 0 1 20 0"/><path d="M5 12.859a10 10 0 0 1 14 0"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/>"#
 );
-pub static MONITOR: Icon = lucide!(
-    "monitor",
-    r#"<rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/>"#
+pub static ARROW_DOWN_UP: Icon = lucide!(
+    "arrow-down-up",
+    r#"<path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="m21 8-4-4-4 4"/><path d="M17 4v16"/>"#
+);
+pub static LAYOUT_PANEL_TOP: Icon = lucide!(
+    "layout-panel-top",
+    r#"<rect width="18" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/>"#
+);
+pub static LAYOUT_PANEL_LEFT: Icon = lucide!(
+    "layout-panel-left",
+    r#"<rect width="7" height="18" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/>"#
+);
+pub static EXTERNAL_LINK: Icon = lucide!(
+    "external-link",
+    r#"<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h3"/>"#
 );
 pub static GAUGE: Icon = lucide!(
     "gauge",
