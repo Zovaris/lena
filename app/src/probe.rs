@@ -67,6 +67,66 @@ pub struct System {
     /// The date as `Wed 16 Dec`.
     pub date: String,
     pub network: Network,
+    /// Bytes a second received and sent over every interface but loopback.
+    pub rate: Option<(u64, u64)>,
+    /// The startup disk's free and total bytes.
+    pub disk: Option<(u64, u64)>,
+    /// Whether the CPU stayed above [`HOT_CPU`] percent for [`HOT_FOR`].
+    pub cpu_hot: bool,
+}
+
+/// CPU use above this, held for [`HOT_FOR`], takes the warning color.
+pub const HOT_CPU: u8 = 90;
+
+/// How long the CPU must stay hot before the bar says so.
+const HOT_FOR: Duration = Duration::from_secs(10);
+
+/// What the probe keeps between samples: the network counters for a rate, and how long the CPU
+/// has been hot.
+#[derive(Default)]
+struct Meter {
+    nets: Option<sysinfo::Networks>,
+    /// The counters last read, and when.
+    last: Option<(u64, u64, std::time::Instant)>,
+    hot_since: Option<std::time::Instant>,
+}
+
+impl Meter {
+    /// Adds the rate, the disk and the CPU's heat to `system`.
+    fn fill(&mut self, system: &mut System) {
+        let now = std::time::Instant::now();
+        if self.nets.is_none() {
+            self.nets = sysinfo::Networks::new_with_refreshed_list().ok();
+        }
+        if let Some(nets) = &mut self.nets {
+            nets.refresh(true);
+            let (rx, tx) = nets
+                .iter()
+                .filter(|(name, _)| !name.to_string_lossy().starts_with("lo"))
+                .fold((0u64, 0u64), |(r, t), (_, n)| {
+                    (r + n.total_received(), t + n.total_transmitted())
+                });
+            if let Some((r0, t0, at)) = self.last {
+                let secs = now.duration_since(at).as_secs_f64();
+                let per = |a: u64, b: u64| crate::sysmon::rate(a, b, secs) as u64;
+                system.rate = Some((per(r0, rx), per(t0, tx)));
+            }
+            self.last = Some((rx, tx, now));
+        }
+        system.disk = sysinfo::Disks::new_with_refreshed_list().ok().and_then(|disks| {
+            disks
+                .iter()
+                .find(|d| d.mount_point() == Path::new("/"))
+                .map(|d| (d.available_space(), d.total_space()))
+        });
+        match system.cpu {
+            Some(c) if c > HOT_CPU => {
+                let since = *self.hot_since.get_or_insert(now);
+                system.cpu_hot = now.duration_since(since) >= HOT_FOR;
+            }
+            _ => self.hot_since = None,
+        }
+    }
 }
 
 /// Memory in use (active, wired and compressed) and installed, in bytes.
@@ -120,6 +180,7 @@ impl Probe {
         std::thread::Builder::new().name("probe".into()).spawn(move || {
             let mut pids = Vec::new();
             let mut prs = crate::pr::Prs::default();
+            let mut meter = Meter::default();
             loop {
                 match shells_rx.recv_timeout(PERIOD) {
                     Ok(next) => pids = next,
@@ -129,8 +190,10 @@ impl Probe {
                 while let Ok(next) = shells_rx.try_recv() {
                     pids = next;
                 }
+                let mut system = system();
+                meter.fill(&mut system);
                 let report = Report {
-                    system: system(),
+                    system,
                     places: places(&pids, &mut prs),
                 };
                 if reports_tx.send(report).is_err() {
@@ -182,6 +245,7 @@ fn system() -> System {
         containers,
         date,
         network: network(),
+        ..System::default()
     }
 }
 
