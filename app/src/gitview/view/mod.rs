@@ -24,7 +24,7 @@ use overlay::*;
 use rune::{El, Tx, el, row, text};
 
 use super::look::small_code;
-use super::{Commit, Layout, Mode, View, prs, states, stream};
+use super::{Commit, Confirmed, Layout, Mode, View, prs, states, stream};
 use crate::State;
 use crate::chrome::controls::{CONTROL_H, Segment, button, field, hint, segmented};
 use crate::chrome::ui;
@@ -95,7 +95,11 @@ pub fn view(v: &View, id: PaneId, rect: Rect, dim: Option<Rgb>) -> El {
         .child(body)
         .child(key_row(v, id, w));
     root = root.children(v.toast.as_ref().map(|t| toast(&t.text, t.ok, w, h)));
-    root = root.children(v.confirm.as_ref().map(|c| confirm(&c.question, id, w, h)));
+    root = root.children(
+        v.confirm
+            .as_ref()
+            .map(|c| confirm(&c.question, matches!(c.what, Confirmed::Pr(_)), id, w, h)),
+    );
     root = root.children(v.help.then(|| help(v, id, w, h)));
     if let Some(surface) = dim {
         root = root.child(
@@ -139,11 +143,25 @@ pub fn switch(v: &View, id: PaneId, short: bool) -> El {
     segmented(
         "git-switch",
         vec![
-            seg("git-switch-changes", "Changes", changes, Mode::Changes),
-            seg("git-switch-history", "History", None, Mode::History),
+            seg(
+                "git-switch-changes",
+                crate::t!("git.switch.changes"),
+                changes,
+                Mode::Changes,
+            ),
+            seg(
+                "git-switch-history",
+                crate::t!("git.switch.history"),
+                None,
+                Mode::History,
+            ),
             seg(
                 "git-switch-prs",
-                if short { "PRs" } else { "Pull requests" },
+                if short {
+                    crate::t!("git.switch.prs-short")
+                } else {
+                    crate::t!("git.switch.prs")
+                },
                 prs,
                 Mode::Prs,
             ),
@@ -179,7 +197,7 @@ fn stream_layout(v: &View, id: PaneId, w: f32, h: f32) -> El {
         let caret = editing.then(|| el().key("git-commit-caret").size(1.0, 15.0).fill(color(p().fg)));
         row().children(caret).child(
             text(if message.is_empty() {
-                "Commit message".to_string()
+                crate::t!("git.commit.message").to_string()
             } else {
                 message.lines().next().unwrap_or("").to_string()
             })
@@ -193,7 +211,7 @@ fn stream_layout(v: &View, id: PaneId, w: f32, h: f32) -> El {
         .gap(8.0)
         .center_y()
         .grow(1.0)
-        .label("Commit message")
+        .label(crate::t!("git.commit.message"))
         .on_press(move |s: &mut State| with(s, id, View::open_commit))
         .child(body.shrink().grow(1.0))
         .children((!message.is_empty()).then(|| small_code(hint_text, hint_ink).key("git-commit-length")));
@@ -245,7 +263,7 @@ fn key_row(v: &View, id: PaneId, w: f32) -> El {
     for (k, what) in keys {
         r = r.child(hint(k, what));
     }
-    r.child(el().grow(1.0)).child(hint("?", "all keys"))
+    r.child(el().grow(1.0)).child(hint("?", crate::t!("git.key.all-keys")))
 }
 
 #[cfg(test)]

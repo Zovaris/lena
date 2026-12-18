@@ -23,7 +23,7 @@ pub(super) fn history_column(v: &View, id: PaneId, w: f32, h: f32) -> El {
         .clip_rounded(0.0)
         .children(top);
     if v.log.is_empty() {
-        return col.child(label("No commits yet", 12.0, p().faint).px(8.0).pt(8.0));
+        return col.child(label(crate::t!("git.no-commits"), 12.0, p().faint).px(8.0).pt(8.0));
     }
     let now = v.now();
     for (i, c) in v.log.iter().enumerate().take(((h - SWITCH_ROW) / FILE_ROW) as usize) {

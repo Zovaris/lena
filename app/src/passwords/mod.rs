@@ -76,17 +76,17 @@ impl Vault {
     pub fn add(&mut self, label: &str, host: Option<&str>, secret: &SecretString) -> Result<(), String> {
         let label = label.trim();
         if label.is_empty() {
-            return Err("A password needs a label.".into());
+            return Err(crate::t!("passwords.error.no-label").into());
         }
         if label.contains(char::is_control) || host.is_some_and(|h| h.contains(char::is_control)) {
-            return Err("The label and host cannot have tabs or line breaks.".into());
+            return Err(crate::t!("passwords.error.tabs").into());
         }
         if secret.is_empty() {
-            return Err("The password is empty.".into());
+            return Err(crate::t!("passwords.error.empty").into());
         }
         self.backend
             .store(label, secret)
-            .map_err(|e| format!("The Keychain refused it: {e}"))?;
+            .map_err(|e| crate::t!("passwords.error.refused", error = e))?;
         let entry = Entry {
             label: label.to_string(),
             host: host.map(str::trim).filter(|h| !h.is_empty()).map(str::to_string),

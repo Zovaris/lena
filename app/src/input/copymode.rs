@@ -171,9 +171,9 @@ fn prev_word(lines: &[Vec<char>], (x, y): Point) -> Point {
 pub fn view(pane: &Pane, origin: (f32, f32), width: f32) -> Option<El> {
     pane.copy?;
     let hint = if pane.selection.is_some() {
-        "copy · y to copy · esc"
+        crate::t!("copymode.hint-selected")
     } else {
-        "copy · v to select · esc"
+        crate::t!("copymode.hint")
     };
     let rect = [origin.0 + width - PAD_X, origin.1 + PAD_Y, 0.0, 0.0];
     Some(

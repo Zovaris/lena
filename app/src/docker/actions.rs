@@ -114,7 +114,7 @@ pub fn start_engine(s: &mut State, r: Runtime) {
             std::thread::spawn(move || {
                 let _ = std::process::Command::new("open").args(["-a", &app]).status();
             });
-            s.docker.note = Some(format!("Starting {}…", r.name()));
+            s.docker.note = Some(crate::t!("docker.doing.up", project = r.name()));
         }
         None => run_in_pane(s, &r.start()),
     }

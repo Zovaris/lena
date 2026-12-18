@@ -44,13 +44,13 @@ impl Section {
 
     fn label(self) -> &'static str {
         match self {
-            Section::Layout => "Layout",
-            Section::Appearance => "Appearance",
-            Section::Terminal => "Terminal",
-            Section::StatusBar => "Status bar",
-            Section::Shortcuts => "Shortcuts",
-            Section::SshHosts => "SSH hosts",
-            Section::Passwords => "Passwords",
+            Section::Layout => crate::t!("settings.section.layout"),
+            Section::Appearance => crate::t!("settings.section.appearance"),
+            Section::Terminal => crate::t!("settings.section.terminal"),
+            Section::StatusBar => crate::t!("settings.section.status-bar"),
+            Section::Shortcuts => crate::t!("settings.section.shortcuts"),
+            Section::SshHosts => crate::t!("settings.section.hosts"),
+            Section::Passwords => crate::t!("settings.section.passwords"),
         }
     }
 
@@ -122,7 +122,11 @@ pub fn view(s: &State) -> Option<El> {
     let saved = rune::col()
         .px(10.0)
         .gap(2.0)
-        .child(text("Saved to").font(ui(12.0, 400.0)).color(color(p().faint)))
+        .child(
+            text(crate::t!("settings.saved-to"))
+                .font(ui(12.0, 400.0))
+                .color(color(p().faint)),
+        )
         .child(
             text("~/.config/lena/config")
                 .font(mono(11.5, 400.0))
@@ -140,10 +144,11 @@ pub fn view(s: &State) -> Option<El> {
         .fill(color(p().bar))
         .border_sides([0.0, 1.0, 0.0, 0.0], color(p().line))
         .child(
-            el().px(10.0)
-                .pt(2.0)
-                .pb(10.0)
-                .child(text("Settings").font(ui(12.0, 600.0)).color(color(p().dim))),
+            el().px(10.0).pt(2.0).pb(10.0).child(
+                text(crate::t!("settings.title"))
+                    .font(ui(12.0, 600.0))
+                    .color(color(p().dim)),
+            ),
         )
         .children(nav)
         .child(el().grow(1.0))
@@ -155,7 +160,7 @@ pub fn view(s: &State) -> Option<El> {
         .radius(6.0)
         .center()
         .hover(color(p().hover))
-        .label("Close settings")
+        .label(crate::t!("settings.close"))
         .on_press(close)
         .child(icon(&icons::X, 15.0).color(color(p().faint)));
     let header = row()
@@ -210,7 +215,7 @@ pub fn view(s: &State) -> Option<El> {
         .fill(color(p().bg))
         .border(1.0, color(p().line2))
         .role("dialog")
-        .label("Settings")
+        .label(crate::t!("settings.title"))
         .modal_tx(true, close)
         .child(nav)
         .child(content);
@@ -267,23 +272,45 @@ fn stepper(key: &'static str, value: String, down: Intent, up: Intent) -> El {
         .radius(6.0)
         .center_y()
         .border(1.0, color(p().line2))
-        .child(button(format!("{key}-down"), &icons::MINUS, "Decrease", down))
+        .child(button(
+            format!("{key}-down"),
+            &icons::MINUS,
+            crate::t!("settings.decrease"),
+            down,
+        ))
         .child(
             el().w(52.0)
                 .center()
                 .child(text(value).font(mono(12.0, 400.0)).color(color(p().fg))),
         )
-        .child(button(format!("{key}-up"), &icons::PLUS, "Increase", up))
+        .child(button(
+            format!("{key}-up"),
+            &icons::PLUS,
+            crate::t!("settings.increase"),
+            up,
+        ))
 }
 
 fn layout(s: &State) -> El {
     let card = |preset: Layout| {
         let on = s.settings.layout == preset;
         let (name, about) = match preset {
-            Layout::TerminalOnly => ("Terminal only", "Just the terminal"),
-            Layout::Minimal => ("Minimal", "Tabs on top, a short status bar"),
-            Layout::Balanced => ("Balanced", "Sidebar and status bar"),
-            Layout::Full => ("Full", "Adds the context panel"),
+            Layout::TerminalOnly => (
+                crate::t!("settings.preset.terminal-only"),
+                crate::t!("settings.preset.terminal-only.about"),
+            ),
+            Layout::Minimal => (
+                crate::t!("settings.preset.minimal"),
+                crate::t!("settings.preset.minimal.about"),
+            ),
+            Layout::Balanced => (
+                crate::t!("settings.preset.balanced"),
+                crate::t!("settings.preset.balanced.about"),
+            ),
+            Layout::Full => (
+                crate::t!("settings.preset.full"),
+                crate::t!("settings.preset.full.about"),
+            ),
         };
         let ink = if on { p().line2 } else { p().raised };
         let block = |w: f32| el().w(w).h_full().radius(3.0).fill(color(ink));
@@ -354,45 +381,45 @@ fn layout(s: &State) -> El {
         .child(switch_cap(
             Action::ToggleSidebar,
             "sidebar".into(),
-            "Sidebar",
-            Some("When hidden, tabs move to the top row"),
+            crate::t!("settings.sidebar"),
+            Some(crate::t!("settings.sidebar.about")),
             s.sidebar,
             intent(Action::ToggleSidebar),
         ))
         .child(switch_cap(
             Action::StatusBar,
             "status-bar".into(),
-            "Status bar",
+            crate::t!("settings.status-bar"),
             None,
             s.settings.status_bar,
             intent(Action::StatusBar),
         ))
         .child(switch(
             "pane-captions".into(),
-            "Pane captions",
-            Some("Program, folder and position above every pane"),
+            crate::t!("settings.pane-captions"),
+            Some(crate::t!("settings.pane-captions.about")),
             s.settings.pane_captions,
             ask(Intent::Flip(Switch::PaneCaptions)),
         ))
         .child(switch_cap(
             Action::ContextPanel,
             "context-panel".into(),
-            "Context panel",
-            Some("Git, Docker, system and network for the focused tab"),
+            crate::t!("settings.context-panel"),
+            Some(crate::t!("settings.context-panel.about")),
             s.settings.context_panel,
             intent(Action::ContextPanel),
         ))
         .child(switch(
             "group-tabs".into(),
-            "Group tabs by project",
-            Some("By repository; tabs outside a repository go to Home"),
+            crate::t!("settings.group-tabs"),
+            Some(crate::t!("settings.group-tabs.about")),
             s.settings.group_tabs,
             ask(Intent::Flip(Switch::GroupTabs)),
         ));
     rune::col()
         .w_full()
-        .child(group("Preset", cards))
-        .child(group("Show", show))
+        .child(group(crate::t!("settings.group.preset"), cards))
+        .child(group(crate::t!("settings.group.show"), show))
         .children(window(s))
 }
 
@@ -402,19 +429,19 @@ fn window(s: &State) -> Option<El> {
         .w_full()
         .child(switch(
             "translucent-chrome".into(),
-            "Translucent chrome",
-            Some("The desktop blurs through the sidebar and the bars"),
+            crate::t!("settings.translucent-chrome"),
+            Some(crate::t!("settings.translucent-chrome.about")),
             s.settings.translucent_chrome,
             ask(Intent::Flip(Switch::TranslucentChrome)),
         ))
         .child(switch(
             "hide-window-buttons".into(),
-            "Hide window buttons in Terminal only",
-            Some("They show when the pointer reaches the top-left corner"),
+            crate::t!("settings.hide-window-buttons"),
+            Some(crate::t!("settings.hide-window-buttons.about")),
             s.settings.hide_window_buttons,
             ask(Intent::Flip(Switch::HideWindowButtons)),
         ));
-    Some(group("Window", body))
+    Some(group(crate::t!("settings.group.window"), body))
 }
 
 /// A theme's swatch: its background with its text, red and blue.
@@ -461,6 +488,16 @@ fn appearance(s: &State) -> El {
         .label(a.label())
         .on_press(ask(Intent::SetAppearance(a)))
     }));
+    let languages = row().gap(8.0).children(crate::i18n::Language::ALL.into_iter().map(|l| {
+        let on = s.settings.language == l;
+        chip(
+            format!("language-{}", l.key()),
+            text(l.label()).font(ui(13.0, 400.0)).color(color(p().fg)),
+            on,
+        )
+        .label(l.label())
+        .on_press(ask(Intent::SetLanguage(l)))
+    }));
     let fonts = row().gap(8.0).children(Font::ALL.into_iter().map(|f| {
         let on = s.settings.font == f;
         chip(
@@ -479,7 +516,7 @@ fn appearance(s: &State) -> El {
         .label(f.label())
         .on_press(ask(Intent::SetFont(f)))
     }));
-    let size = format!("{} pt", s.settings.font_size.round() as u32);
+    let size = crate::t!("settings.font-size", size = s.settings.font_size.round() as u32);
     let family = row()
         .w_full()
         .gap(8.0)
@@ -494,21 +531,20 @@ fn appearance(s: &State) -> El {
         ));
     rune::col()
         .w_full()
-        .child(group("Mode", modes))
-        .child(group("Theme", themes))
-        .child(group("Font and size", family))
+        .child(group(crate::t!("settings.group.mode"), modes))
+        .child(group(crate::t!("settings.group.language"), languages))
+        .child(group(crate::t!("settings.group.theme"), themes))
+        .child(group(crate::t!("settings.group.font"), family))
         .child(
             rune::col()
                 .w_full()
                 .pt(12.0)
-                .child(hint(
-                    "⌘+ and ⌘− change the size from the keyboard, ⌘0 goes back to 13 pt.",
-                ))
+                .child(hint(crate::t!("settings.font-size.hint")))
                 .child(el().h(8.0))
                 .child(switch(
                     "ligatures".into(),
-                    "Ligatures",
-                    Some("Draw -> != and the like as one glyph"),
+                    crate::t!("settings.ligatures"),
+                    Some(crate::t!("settings.ligatures.about")),
                     s.settings.ligatures,
                     ask(Intent::Flip(Switch::Ligatures)),
                 )),
@@ -525,33 +561,32 @@ fn terminal(s: &State) -> El {
                 .w_full()
                 .child(switch(
                     "ssh-tint".into(),
-                    "Tint the window on SSH",
+                    crate::t!("settings.ssh-tint"),
                     None,
                     s.settings.ssh_tint != Tint::Off,
                     ask(Intent::Flip(Switch::SshTint)),
                 ))
                 .child(switch(
                     "show-ip".into(),
-                    "Show IP addresses",
-                    Some("Off masks them in the status bar and the context panel"),
+                    crate::t!("settings.show-ip"),
+                    Some(crate::t!("settings.show-ip.about")),
                     s.settings.show_ip,
                     ask(Intent::Flip(Switch::ShowIp)),
                 ))
                 .child(switch(
                     "shell-integration".into(),
-                    "Shell integration",
-                    Some("Marks zsh prompts and commands for ⌘↑ ⌘↓ and command blocks. New panes follow a change."),
+                    crate::t!("settings.shell-integration"),
+                    Some(crate::t!("settings.shell-integration.about")),
                     s.settings.shell_integration,
                     ask(Intent::Flip(Switch::ShellIntegration)),
                 )),
         )
         .child(group(
-            "Scrollback: lines of history each pane keeps",
-            hint(&format!(
-                "Each pane keeps {} lines of history (default {}). Set `scrollback` in \
-                 ~/.config/lena/config; new panes use it.",
-                thousands(rows),
-                thousands(crate::settings::DEFAULT_SCROLLBACK),
+            crate::t!("settings.group.scrollback"),
+            hint(&crate::t!(
+                "settings.scrollback.hint",
+                rows = thousands(rows),
+                default = thousands(crate::settings::DEFAULT_SCROLLBACK),
             )),
         ))
 }
@@ -606,9 +641,15 @@ fn status_bar(s: &State) -> El {
                 .child(track(on))
         });
         let (title, about) = if left {
-            ("Left", "follows the focused pane")
+            (
+                crate::t!("settings.status.left"),
+                crate::t!("settings.status.left.about"),
+            )
         } else {
-            ("Right", "this Mac")
+            (
+                crate::t!("settings.status.right"),
+                crate::t!("settings.status.right.about"),
+            )
         };
         rune::col()
             .w(0.0)
@@ -628,9 +669,7 @@ fn status_bar(s: &State) -> El {
                 .px(12.0)
                 .py(6.0)
                 .border_sides([0.0, 0.0, 1.0, 0.0], color(p().line))
-                .child(hint(
-                    "Preview at this width. Parts that do not fit leave in the order below.",
-                )),
+                .child(hint(crate::t!("settings.status.preview"))),
         )
         .child(
             crate::chrome::statusbar::bar(s, items, PREVIEW_W, true)
@@ -639,15 +678,13 @@ fn status_bar(s: &State) -> El {
                 .px(8.0)
                 .fill(color(p().bar)),
         );
-    let minimal = (s.settings.layout == Layout::Minimal).then(|| {
-        hint("The Minimal layout keeps only the SSH host, folder, branch, a waiting agent and the clock.").mt(8.0)
-    });
+    let minimal = (s.settings.layout == Layout::Minimal).then(|| hint(crate::t!("settings.status.minimal")).mt(8.0));
     rune::col()
         .w_full()
         .child(switch_cap(
             Action::StatusBar,
             "status-bar".into(),
-            "Show the status bar",
+            crate::t!("settings.status.show"),
             None,
             s.settings.status_bar,
             intent(Action::StatusBar),
@@ -663,14 +700,7 @@ fn status_bar(s: &State) -> El {
                 .child(column(true))
                 .child(column(false)),
         )
-        .child(
-            hint(
-                "A part with nothing to show takes no room. When the window is narrow, parts leave in \
-                 this order: network rate, disk, local IP, Tailscale IP, battery, memory, CPU, Docker, \
-                 pull request, folder, changes. SSH host, branch, command, agent and clock stay.",
-            )
-            .pt(16.0),
-        )
+        .child(hint(crate::t!("settings.status.order")).pt(16.0))
 }
 
 /// Room for the preview's parts: the page's width less the preview's padding.
@@ -767,7 +797,7 @@ fn shortcuts() -> El {
                 .into_iter()
                 .map(|(c, rows)| crate::chrome::help::group("shortcut-group", c, rows)),
         )
-        .child(hint("⌘+, ⌘− and ⌘0 make the font bigger, smaller or the default size."))
+        .child(hint(crate::t!("settings.shortcuts.font-hint")))
 }
 
 #[cfg(test)]
@@ -804,7 +834,7 @@ mod tests {
         let mut rt = rune::Runtime::new(s, crate::view, (1200.0, 800.0), rune::Env::new(true, 1.0));
         rt.frame(0.0);
         for c in crate::actions::Category::ALL {
-            let key = format!("shortcut-group-{}", c.title().to_lowercase().replace(' ', "-"));
+            let key = format!("shortcut-group-{}", c.key());
             assert!(rt.presented(&key).is_some(), "{key}");
         }
     }

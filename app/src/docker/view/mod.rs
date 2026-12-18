@@ -132,10 +132,8 @@ fn state_ink(status: Status) -> (Rgb, bool) {
 
 fn confirm(d: &Docker) -> Option<El> {
     let question = match d.confirm.as_ref()? {
-        Confirm::Remove { name, .. } => format!("Remove {name}? Return removes it, Escape keeps it."),
-        Confirm::Down { project } => {
-            format!("Take {project} down? Its containers and networks are removed. Return confirms, Escape keeps it.")
-        }
+        Confirm::Remove { name, .. } => crate::t!("docker.confirm.remove", name = name),
+        Confirm::Down { project } => crate::t!("docker.confirm.down", project = project),
     };
     Some(
         row()
@@ -153,22 +151,25 @@ fn confirm(d: &Docker) -> Option<El> {
 }
 
 fn footer(d: &Docker) -> El {
-    let hints: &[(&str, &str)] = match &d.engine {
-        Some(Engine::Ready { .. }) if !d.containers.is_empty() => &[
-            ("j k", "move"),
-            ("s", "start / stop"),
-            ("r", "restart"),
-            ("⏎", "shell"),
-            ("/", "search"),
-            ("U", "compose up"),
-            ("D", "compose down"),
-            ("x", "remove"),
+    let again = crate::t!("docker.hint.check-again");
+    let hints: Vec<(&str, &str)> = match &d.engine {
+        Some(Engine::Ready { .. }) if !d.containers.is_empty() => vec![
+            ("j k", crate::t!("docker.hint.move")),
+            ("s", crate::t!("docker.hint.start-stop")),
+            ("r", crate::t!("docker.hint.restart")),
+            ("⏎", crate::t!("docker.hint.shell")),
+            ("/", crate::t!("docker.hint.search")),
+            ("U", crate::t!("docker.hint.compose-up")),
+            ("D", crate::t!("docker.hint.compose-down")),
+            ("x", crate::t!("docker.hint.remove")),
         ],
-        Some(Engine::Stopped { runtime: Some(_), .. }) => &[("⏎", "start the engine"), ("r", "check again")],
-        _ => &[("r", "check again")],
+        Some(Engine::Stopped { runtime: Some(_), .. }) => {
+            vec![("⏎", crate::t!("docker.hint.start-engine")), ("r", again)]
+        }
+        _ => vec![("r", again)],
     };
     let mut keys = row().gap(12.0).center_y().shrink().clip_rounded(0.0);
-    for (k, what) in hints {
+    for (k, what) in &hints {
         keys = keys.child(
             row()
                 .gap(5.0)
@@ -185,16 +186,22 @@ fn footer(d: &Docker) -> El {
             row()
                 .gap(6.0)
                 .center_y()
-                .child(code(format!("context {context}"), 11.0, p().faint))
+                .child(code(
+                    crate::t!("docker.footer.context", context = context),
+                    11.0,
+                    p().faint,
+                ))
                 .child(code("·", 11.0, p().faint))
                 .child(code(
-                    format!("{up} running"),
+                    crate::t!("docker.footer.running", count = up),
                     11.0,
                     if up > 0 { p().green } else { p().faint },
                 ))
-                .children((down > 0).then(|| code(format!("· {down} not running"), 11.0, p().faint)))
+                .children(
+                    (down > 0).then(|| code(crate::t!("docker.footer.not-running", count = down), 11.0, p().faint)),
+                )
         }
-        (None, Some(Engine::Stopped { .. })) => code("engine not running", 11.0, p().warn),
+        (None, Some(Engine::Stopped { .. })) => code(crate::t!("docker.footer.engine-stopped"), 11.0, p().warn),
         _ => el(),
     };
     row()

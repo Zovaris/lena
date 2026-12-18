@@ -20,7 +20,7 @@ pub fn section(s: &State) -> El {
         .child(
             field(
                 "host-name",
-                "Name",
+                crate::t!("hosts.name"),
                 &d.name,
                 |s| &mut s.hosts.draft.name,
                 Intent::SaveHost,
@@ -30,7 +30,7 @@ pub fn section(s: &State) -> El {
         .child(
             field(
                 "host-address",
-                "Address",
+                crate::t!("hosts.address"),
                 &d.hostname,
                 |s| &mut s.hosts.draft.hostname,
                 Intent::SaveHost,
@@ -40,7 +40,7 @@ pub fn section(s: &State) -> El {
         .child(
             field(
                 "host-user",
-                "User",
+                crate::t!("hosts.user"),
                 &d.user,
                 |s| &mut s.hosts.draft.user,
                 Intent::SaveHost,
@@ -50,7 +50,7 @@ pub fn section(s: &State) -> El {
         .child(
             field(
                 "host-port",
-                "Port",
+                crate::t!("hosts.port"),
                 &d.port,
                 |s| &mut s.hosts.draft.port,
                 Intent::SaveHost,
@@ -64,18 +64,25 @@ pub fn section(s: &State) -> El {
         .center_y()
         .child(match &d.error {
             Some(why) => text(why.clone()).font(ui(11.5, 400.0)).color(color(p().warn)).grow(1.0),
-            None => hint("Saved to ~/.config/lena/hosts. ~/.ssh/config is only read.").grow(1.0),
+            None => hint(crate::t!("hosts.saved-hint")).grow(1.0),
         })
         .children(editing.then(|| {
-            button("host-cancel", "Cancel")
+            button("host-cancel", crate::t!("hosts.cancel"))
                 .build()
                 .on_press(ask(Intent::CancelHost))
         }))
         .child(
-            button("host-save", if editing { "Save" } else { "Add host" })
-                .primary()
-                .build()
-                .on_press(ask(Intent::SaveHost)),
+            button(
+                "host-save",
+                if editing {
+                    crate::t!("hosts.save")
+                } else {
+                    crate::t!("hosts.add")
+                },
+            )
+            .primary()
+            .build()
+            .on_press(ask(Intent::SaveHost)),
         );
     let hosts = s.hosts.all();
     let list = rune::col()
@@ -86,18 +93,18 @@ pub fn section(s: &State) -> El {
         .scroll(rune::ScrollSpec::default())
         .scroll_edge_fade(10.0)
         .children(hosts.iter().enumerate().map(|(i, h)| line(i, h)))
-        .children(
-            hosts
-                .is_empty()
-                .then(|| hint("No hosts yet: add one above, or to ~/.ssh/config.").pt(8.0)),
-        );
+        .children(hosts.is_empty().then(|| hint(crate::t!("hosts.empty")).pt(8.0)));
     rune::col()
         .w_full()
         .grow(1.0)
         .min_h(0.0)
         .gap(14.0)
         .child(group(
-            if editing { "Edit host" } else { "Add a host" },
+            if editing {
+                crate::t!("hosts.edit-title")
+            } else {
+                crate::t!("hosts.add-title")
+            },
             rune::col().w_full().gap(8.0).child(inputs).child(actions),
         ))
         .child(
@@ -109,8 +116,8 @@ pub fn section(s: &State) -> El {
                 .child(
                     row()
                         .w_full()
-                        .child(label("Hosts").grow(1.0))
-                        .child(hint("⇧⌘H connects")),
+                        .child(label(crate::t!("hosts.list")).grow(1.0))
+                        .child(hint(crate::t!("hosts.connect-hint"))),
                 )
                 .child(list),
         )
@@ -123,9 +130,9 @@ fn line(i: usize, h: &Host) -> El {
     let online = h.online.map(|on| {
         let dot = el().size(6.0, 6.0).radius(3.0);
         let (dot, word) = if on {
-            (dot.fill(color(p().dim)), "online")
+            (dot.fill(color(p().dim)), crate::t!("hosts.online"))
         } else {
-            (dot.border(1.0, color(p().faint)), "offline")
+            (dot.border(1.0, color(p().faint)), crate::t!("hosts.offline"))
         };
         row()
             .gap(5.0)
@@ -137,13 +144,13 @@ fn line(i: usize, h: &Host) -> El {
     let (edit, remove) = (h.name.clone(), h.name.clone());
     let offline = h.online == Some(false);
     let connect = Intent::Connect(h.argv());
-    let connect_button = button(format!("host-{i}-connect"), "Connect")
+    let connect_button = button(format!("host-{i}-connect"), crate::t!("hosts.connect"))
         .disabled(offline)
         .build()
         .help(if offline {
-            "This Tailscale peer is offline"
+            crate::t!("hosts.peer-offline")
         } else {
-            "Open a tab running ssh to this host"
+            crate::t!("hosts.connect-help")
         })
         .on_press(move |s: &mut State, tx: &mut rune::Tx| {
             if !offline {
@@ -190,10 +197,11 @@ fn line(i: usize, h: &Host) -> El {
         .child(text(h.kind.label()).font(ui(11.0, 400.0)).color(color(p().faint)))
         .child(connect_button)
         .children(saved.then(|| {
-            row_button(format!("host-{i}-edit"), "Edit host", &icons::PENCIL).on_press(ask(Intent::EditHost(edit)))
+            row_button(format!("host-{i}-edit"), crate::t!("hosts.edit"), &icons::PENCIL)
+                .on_press(ask(Intent::EditHost(edit)))
         }))
         .children(saved.then(|| {
-            row_button(format!("host-{i}-remove"), "Remove host", &icons::TRASH)
+            row_button(format!("host-{i}-remove"), crate::t!("hosts.remove"), &icons::TRASH)
                 .on_press(ask(Intent::RemoveHost(remove)))
         }))
 }

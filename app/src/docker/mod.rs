@@ -81,12 +81,12 @@ impl Op {
     /// What the footer says while it runs.
     pub fn doing(&self) -> String {
         match self {
-            Op::Start(_) => "Starting…".into(),
-            Op::Stop(_) => "Stopping…".into(),
-            Op::Restart(_) => "Restarting…".into(),
-            Op::Remove(_) => "Removing…".into(),
-            Op::Up { project, .. } => format!("Starting {project}…"),
-            Op::Down(p) => format!("Taking {p} down…"),
+            Op::Start(_) => crate::t!("docker.doing.start").into(),
+            Op::Stop(_) => crate::t!("docker.doing.stop").into(),
+            Op::Restart(_) => crate::t!("docker.doing.restart").into(),
+            Op::Remove(_) => crate::t!("docker.doing.remove").into(),
+            Op::Up { project, .. } => crate::t!("docker.doing.up", project = project),
+            Op::Down(p) => crate::t!("docker.doing.down", project = p),
         }
     }
 }

@@ -32,7 +32,11 @@ pub(crate) fn setup(s: &mut State, wake: Waker) {
         s.notice = match conflicts.as_slice() {
             [] => None,
             [one] => Some(one.message()),
-            [first, rest @ ..] => Some(format!("{} (and {} more; see the log)", first.message(), rest.len())),
+            [first, rest @ ..] => Some(crate::t!(
+                "notice.keybind-conflicts",
+                first = first.message(),
+                more = rest.len()
+            )),
         }
         .map(|m| (m, std::time::Instant::now()));
     }

@@ -187,7 +187,6 @@ pub fn hunk_header(base: El, header: &str, lit: bool, offer: Offer) -> El {
         .child(code(ranges, p().faint))
         .child(code(shown(context), p().dim).shrink())
         .child(el().grow(1.0));
-    let verb = |staged: bool| if staged { "unstage" } else { "stage" };
     match offer {
         Offer::None => {}
         Offer::Hunk { staged, discard } => {
@@ -195,8 +194,15 @@ pub fn hunk_header(base: El, header: &str, lit: bool, offer: Offer) -> El {
                 row()
                     .gap(10.0)
                     .center_y()
-                    .child(hint("space", format!("{} hunk", verb(staged))))
-                    .children(discard.then(|| hint("x", "discard"))),
+                    .child(hint(
+                        "space",
+                        if staged {
+                            crate::t!("git.hunk.unstage-hunk")
+                        } else {
+                            crate::t!("git.hunk.stage-hunk")
+                        },
+                    ))
+                    .children(discard.then(|| hint("x", crate::t!("git.hunk.discard")))),
             );
         }
         Offer::Lines { n, staged } => {
@@ -204,17 +210,16 @@ pub fn hunk_header(base: El, header: &str, lit: bool, offer: Offer) -> El {
                 row()
                     .gap(10.0)
                     .center_y()
-                    .child(strong(
-                        if n == 1 {
-                            "1 line selected".into()
+                    .child(strong(crate::tn!("git.hunk.lines-selected", n), 11.5, p().fg))
+                    .child(hint(
+                        "space",
+                        if staged {
+                            crate::t!("git.hunk.unstage-lines")
                         } else {
-                            format!("{n} lines selected")
+                            crate::t!("git.hunk.stage-lines")
                         },
-                        11.5,
-                        p().fg,
                     ))
-                    .child(hint("space", format!("{} lines", verb(staged))))
-                    .child(hint("esc", "clear")),
+                    .child(hint("esc", crate::t!("git.hunk.clear"))),
             );
         }
     }

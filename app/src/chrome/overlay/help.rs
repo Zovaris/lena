@@ -15,7 +15,6 @@ use crate::update::{self, Status};
 
 const W: f32 = 620.0;
 /// What a row says in place of the keycap for an action that only runs from the palette.
-pub const NO_SHORTCUT: &str = "no shortcut";
 const H: f32 = 500.0;
 
 /// The open overlay.
@@ -27,7 +26,7 @@ pub struct Help {
 /// The shortcuts matching `query` (actions only the palette runs have none), grouped in [`Category::ALL`]'s order; empty groups are
 /// left out.
 pub fn groups(query: &str) -> Vec<(Category, Vec<&'static Entry>)> {
-    let hits = fuzzy::filter(query, ACTIONS, |e| e.title);
+    let hits = fuzzy::filter(query, ACTIONS, |e| e.name());
     Category::ALL
         .into_iter()
         .filter_map(|c| {
@@ -98,7 +97,7 @@ pub fn view(s: &State) -> Option<El> {
         .radius(6.0)
         .center()
         .hover(color(p().hover))
-        .label("Close help")
+        .label(crate::t!("help.close"))
         .on_press(close)
         .child(icon(&icons::X, 13.0).color(color(p().faint)));
     let header = row()
@@ -112,14 +111,16 @@ pub fn view(s: &State) -> Option<El> {
                 .icon_stroke_scale(0.875),
         )
         .child(
-            text("Keyboard shortcuts")
+            text(crate::t!("help.title"))
                 .font(ui(15.0, 600.0))
                 .color(color(p().fg))
                 .grow(1.0),
         )
         .child(close_button);
     let query = if help.query.is_empty() {
-        text("Search shortcuts").font(ui(13.0, 400.0)).color(color(p().faint))
+        text(crate::t!("help.search"))
+            .font(ui(13.0, 400.0))
+            .color(color(p().faint))
     } else {
         text(help.query.clone()).font(ui(13.0, 400.0)).color(color(p().fg))
     };
@@ -133,7 +134,7 @@ pub fn view(s: &State) -> Option<El> {
         .center_y()
         .border(1.0, color(p().line))
         .role("searchbox")
-        .label("Search shortcuts")
+        .label(crate::t!("help.search"))
         .child(
             icon(&icons::SEARCH, 14.0)
                 .color(color(p().faint))
@@ -147,7 +148,7 @@ pub fn view(s: &State) -> Option<El> {
         );
     let groups = groups(&help.query);
     let empty = groups.is_empty().then(|| {
-        text("No shortcuts match")
+        text(crate::t!("help.no-match"))
             .key("help-empty")
             .font(ui(12.5, 400.0))
             .color(color(p().faint))
@@ -180,7 +181,7 @@ pub fn view(s: &State) -> Option<El> {
         .fill(color(p().bg))
         .border(1.0, color(p().line))
         .role("dialog")
-        .label("Keyboard shortcuts")
+        .label(crate::t!("help.title"))
         .modal_tx(true, close)
         .child(header)
         .child(field)
@@ -201,7 +202,7 @@ pub fn view(s: &State) -> Option<El> {
 /// too.
 pub(super) fn group(prefix: &str, c: Category, rows: Vec<&'static Entry>) -> El {
     rune::col()
-        .key(format!("{prefix}-{}", c.title().to_lowercase().replace(' ', "-")))
+        .key(format!("{prefix}-{}", c.key()))
         .w_full()
         .child(text(c.title()).font(ui(11.0, 600.0)).color(color(p().faint)).pb(4.0))
         .children(rows.into_iter().map(|e| {
@@ -211,7 +212,7 @@ pub(super) fn group(prefix: &str, c: Category, rows: Vec<&'static Entry>) -> El 
                 .center_y()
                 .border_sides([0.0, 0.0, 1.0, 0.0], color(p().line))
                 .child(
-                    text(e.title)
+                    text(e.name())
                         .font(ui(12.0, 400.0))
                         .color(color(p().fg))
                         .max_lines(1)
@@ -220,11 +221,8 @@ pub(super) fn group(prefix: &str, c: Category, rows: Vec<&'static Entry>) -> El 
                 )
                 .child(crate::keymap::chord(e).map_or_else(
                     || {
-                        text(NO_SHORTCUT)
-                            .key(format!(
-                                "{prefix}-no-shortcut-{}",
-                                e.title.to_lowercase().replace(' ', "-")
-                            ))
+                        text(crate::t!("help.no-shortcut"))
+                            .key(format!("{prefix}-no-shortcut-{}", e.id.replace('_', "-")))
                             .font(ui(11.0, 400.0))
                             .color(color(p().faint))
                     },
@@ -250,13 +248,17 @@ fn about(status: &Status) -> El {
         .center_y()
         .border(1.0, color(p().line))
         .role("button")
-        .label("Check for updates")
+        .label(crate::t!("help.check-updates"))
         .child(
             icon(&icons::REFRESH_CW, 12.0)
                 .color(color(p().dim))
                 .icon_stroke_scale(0.875),
         )
-        .child(text("Check for updates").font(ui(12.0, 400.0)).color(color(p().dim)));
+        .child(
+            text(crate::t!("help.check-updates"))
+                .font(ui(12.0, 400.0))
+                .color(color(p().dim)),
+        );
     if !checking {
         button = button
             .hover(color(p().hover))
@@ -275,7 +277,7 @@ fn about(status: &Status) -> El {
                 .color(color(p().faint))
                 .icon_stroke_scale(0.875),
         )
-        .child(text("Lena").font(ui(12.0, 500.0)).color(color(p().dim)))
+        .child(text("Lena").font(ui(12.0, 500.0)).color(color(p().dim))) // i18n: verbatim
         .child(text(update::VERSION).font(mono(11.0, 400.0)).color(color(p().faint)))
         .child(el().grow(1.0))
         .child(

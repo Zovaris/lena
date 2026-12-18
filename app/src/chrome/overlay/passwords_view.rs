@@ -23,8 +23,8 @@ pub fn section(s: &State) -> El {
             .key("password-secret-input")
             .grow(1.0)
             .color(color(p().fg))
-            .placeholder("Password", color(p().faint))
-            .label("Password")
+            .placeholder(crate::t!("passwords.password"), color(p().faint))
+            .label(crate::t!("passwords.password"))
             .on_secret_edit(|s: &mut State| &mut s.vault.draft.secret)
             .on_submit(ask(Intent::SavePassword)),
     );
@@ -34,7 +34,7 @@ pub fn section(s: &State) -> El {
         .child(
             field(
                 "password-label",
-                "Label",
+                crate::t!("passwords.label"),
                 &d.label,
                 |s| &mut s.vault.draft.label,
                 Intent::SavePassword,
@@ -44,7 +44,7 @@ pub fn section(s: &State) -> El {
         .child(
             field(
                 "password-host",
-                "Host (optional)",
+                crate::t!("passwords.host"),
                 &d.host,
                 |s| &mut s.vault.draft.host,
                 Intent::SavePassword,
@@ -62,12 +62,10 @@ pub fn section(s: &State) -> El {
                 .color(color(p().warn))
                 .grow(1.0)
                 .shrink(),
-            None => hint("The secret goes to the macOS Keychain; only the label is kept here.")
-                .grow(1.0)
-                .shrink(),
+            None => hint(crate::t!("passwords.keychain-hint")).grow(1.0).shrink(),
         })
         .child(
-            button("password-save", "Save password")
+            button("password-save", crate::t!("passwords.save"))
                 .primary()
                 .build()
                 .on_press(ask(Intent::SavePassword)),
@@ -80,14 +78,19 @@ pub fn section(s: &State) -> El {
         .scroll(rune::ScrollSpec::default())
         .scroll_edge_fade(10.0)
         .children(s.vault.entries.iter().enumerate().map(|(i, e)| line(i, e)))
-        .children(s.vault.entries.is_empty().then(|| hint("No passwords yet.").pt(8.0)));
+        .children(
+            s.vault
+                .entries
+                .is_empty()
+                .then(|| hint(crate::t!("passwords.empty")).pt(8.0)),
+        );
     rune::col()
         .w_full()
         .grow(1.0)
         .min_h(0.0)
         .gap(14.0)
         .child(group(
-            "Add a password",
+            crate::t!("passwords.add-title"),
             rune::col().w_full().gap(8.0).child(inputs).child(actions),
         ))
         .child(
@@ -99,8 +102,8 @@ pub fn section(s: &State) -> El {
                 .child(
                     row()
                         .w_full()
-                        .child(label("Saved").grow(1.0))
-                        .child(hint("⇧⌘K pastes one; a password prompt offers it")),
+                        .child(label(crate::t!("passwords.saved")).grow(1.0))
+                        .child(hint(crate::t!("passwords.saved-hint"))),
                 )
                 .child(list),
         )
@@ -139,8 +142,12 @@ fn line(i: usize, e: &Entry) -> El {
         .child(el().grow(1.0))
         .child(text("••••••••").font(ui(11.0, 400.0)).color(color(p().faint)))
         .child(
-            row_button(format!("password-{i}-remove"), "Forget password", &icons::TRASH)
-                .on_press(ask(Intent::ForgetPassword(forget))),
+            row_button(
+                format!("password-{i}-remove"),
+                crate::t!("passwords.forget"),
+                &icons::TRASH,
+            )
+            .on_press(ask(Intent::ForgetPassword(forget))),
         )
 }
 
@@ -161,11 +168,11 @@ pub fn hint_view(origin: (f32, f32), cursor: (u16, u16)) -> El {
         .border(1.0, color(p().line))
         .hover(color(p().hover))
         .role("button")
-        .label("Paste a saved password")
+        .label(crate::t!("passwords.paste-saved"))
         .on_press(crate::chrome::intent(Action::PastePassword))
         .child(icon(&icons::KEY_ROUND, 11.0).color(color(p().faint)))
         .child(
-            text("Paste a saved password")
+            text(crate::t!("passwords.paste-saved"))
                 .font(ui(11.5, 400.0))
                 .color(color(p().dim)),
         )

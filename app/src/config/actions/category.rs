@@ -29,16 +29,31 @@ impl Category {
         Category::LineEditing,
     ];
 
+    /// Its name, in the user's language.
     pub fn title(self) -> &'static str {
         match self {
-            Category::General => "General",
-            Category::Tabs => "Tabs",
-            Category::Panes => "Panes",
-            Category::Window => "Window",
-            Category::Search => "Search",
-            Category::Clipboard => "Clipboard",
-            Category::Commands => "Commands",
-            Category::LineEditing => "Line editing",
+            Category::General => crate::t!("category.general"),
+            Category::Tabs => crate::t!("category.tabs"),
+            Category::Panes => crate::t!("category.panes"),
+            Category::Window => crate::t!("category.window"),
+            Category::Search => crate::t!("category.search"),
+            Category::Clipboard => crate::t!("category.clipboard"),
+            Category::Commands => crate::t!("category.commands"),
+            Category::LineEditing => crate::t!("category.line-editing"),
+        }
+    }
+
+    /// A stable slug for element keys, whatever the language: `general`, `line-editing`.
+    pub fn key(self) -> &'static str {
+        match self {
+            Category::General => "general",
+            Category::Tabs => "tabs",
+            Category::Panes => "panes",
+            Category::Window => "window",
+            Category::Search => "search",
+            Category::Clipboard => "clipboard",
+            Category::Commands => "commands",
+            Category::LineEditing => "line-editing",
         }
     }
 }

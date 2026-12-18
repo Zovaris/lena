@@ -51,11 +51,11 @@ impl Status {
     pub fn message(&self) -> String {
         match self {
             Status::Idle => String::new(),
-            Status::Checking => "Checking…".into(),
-            Status::UpToDate => "Up to date".into(),
-            Status::NoReleases => "Up to date (no releases yet)".into(),
-            Status::Available(tag) => format!("{tag} is available: {}", upgrade_command()),
-            Status::Failed => "Could not check; are you online?".into(),
+            Status::Checking => crate::t!("update.checking").into(),
+            Status::UpToDate => crate::t!("update.up-to-date").into(),
+            Status::NoReleases => crate::t!("update.no-releases").into(),
+            Status::Available(tag) => crate::t!("update.available", tag = tag, command = upgrade_command()),
+            Status::Failed => crate::t!("update.failed").into(),
         }
     }
 }
@@ -148,7 +148,7 @@ pub fn start_daily(wake: Option<Waker>) -> Option<Check> {
 /// silent.
 pub fn notice(status: &Status) -> Option<String> {
     match status {
-        Status::Available(tag) => Some(format!("Lena {tag} is available. Upgrade: {}", upgrade_command())),
+        Status::Available(tag) => Some(crate::t!("update.notice", tag = tag, command = upgrade_command())),
         _ => None,
     }
 }

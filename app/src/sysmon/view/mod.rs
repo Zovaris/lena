@@ -199,15 +199,20 @@ fn toolbar(s: &State, id: PaneId, rail: bool) -> El {
         .border(1.0, color(p().line))
         .child(tab(
             "system-page-processes",
-            "Processes",
+            crate::t!("sysmon.page.processes"),
             count.to_string(),
             Page::Processes,
         ))
-        .child(tab("system-page-ports", "Ports", ports, Page::Ports));
+        .child(tab(
+            "system-page-ports",
+            crate::t!("sysmon.page.ports"),
+            ports,
+            Page::Ports,
+        ));
     let (glyph, name) = if rail {
-        (&icons::LAYOUT_PANEL_TOP, "Readings in a strip (⌃L)")
+        (&icons::LAYOUT_PANEL_TOP, crate::t!("sysmon.layout.strip"))
     } else {
-        (&icons::LAYOUT_PANEL_LEFT, "Readings in a rail (⌃L)")
+        (&icons::LAYOUT_PANEL_LEFT, crate::t!("sysmon.layout.rail"))
     };
     let layout = el()
         .key("system-layout")
@@ -221,7 +226,9 @@ fn toolbar(s: &State, id: PaneId, rail: bool) -> El {
         .on_press(super::toggle_layout)
         .child(icon(glyph, 14.0).color(color(p().dim)).icon_stroke_scale(0.875));
     let filter = if m.filter.is_empty() {
-        text("Type to filter").font(ui(12.5, 400.0)).color(color(p().faint))
+        text(crate::t!("sysmon.filter"))
+            .font(ui(12.5, 400.0))
+            .color(color(p().faint))
     } else {
         text(m.filter.clone()).font(mono(12.0, 400.0)).color(color(p().fg))
     };
@@ -269,11 +276,14 @@ fn foot(m: &Monitor) -> El {
     if let Some(ending) = &m.confirm {
         let (question, yes) = if ending.force {
             (
-                format!("{} ({}) is still running. Force it to quit?", ending.name, ending.pid),
-                "Force quit",
+                crate::t!("sysmon.confirm.force", name = ending.name, pid = ending.pid),
+                crate::t!("sysmon.confirm.force-quit"),
             )
         } else {
-            (format!("Quit {} ({})?", ending.name, ending.pid), "Quit")
+            (
+                crate::t!("sysmon.confirm.quit", name = ending.name, pid = ending.pid),
+                crate::t!("sysmon.confirm.quit-button"),
+            )
         };
         return bar
             .key("system-confirm")
@@ -293,7 +303,10 @@ fn foot(m: &Monitor) -> El {
                     .grow(1.0)
                     .shrink(),
             )
-            .child(button("system-keep", "Keep", "esc", false).on_press(|s: &mut State| s.monitor.confirm = None))
+            .child(
+                button("system-keep", crate::t!("sysmon.confirm.keep"), "esc", false)
+                    .on_press(|s: &mut State| s.monitor.confirm = None),
+            )
             .child(button("system-end", yes, "⏎", true).on_press(|s: &mut State| {
                 if let Some((pid, signal)) = s.monitor.confirmed(Instant::now()) {
                     super::end(pid, signal);
@@ -310,27 +323,27 @@ fn foot(m: &Monitor) -> El {
     let (hints, note) = match m.page {
         Page::Processes => (
             vec![
-                hint("↑↓", "move"),
-                hint("type", "filter"),
-                hint("tab", "sort"),
-                hint("⏎", "go to its tab"),
-                hint("⌘⌫", "quit process"),
-                hint("⌃P", "ports"),
-                hint("⌃L", "layout"),
+                hint("↑↓", crate::t!("sysmon.hint.move")),
+                hint(crate::t!("sysmon.hint.type-key"), crate::t!("sysmon.hint.filter")),
+                hint("tab", crate::t!("sysmon.hint.sort")),
+                hint("⏎", crate::t!("sysmon.hint.go-to-tab")),
+                hint("⌘⌫", crate::t!("sysmon.hint.quit-process")),
+                hint("⌃P", crate::t!("sysmon.hint.ports")),
+                hint("⌃L", crate::t!("sysmon.hint.layout")),
             ],
-            "Updates every second",
+            crate::t!("sysmon.note.processes"),
         ),
         Page::Ports => (
             vec![
-                hint("↑↓", "move"),
-                hint("type", "filter"),
-                hint("tab", "sort"),
-                hint("⏎", "open in browser"),
-                hint("⌘⌫", "quit its process"),
-                hint("⌃P", "processes"),
-                hint("⌃L", "layout"),
+                hint("↑↓", crate::t!("sysmon.hint.move")),
+                hint(crate::t!("sysmon.hint.type-key"), crate::t!("sysmon.hint.filter")),
+                hint("tab", crate::t!("sysmon.hint.sort")),
+                hint("⏎", crate::t!("sysmon.hint.open-browser")),
+                hint("⌘⌫", crate::t!("sysmon.hint.quit-its-process")),
+                hint("⌃P", crate::t!("sysmon.hint.processes")),
+                hint("⌃L", crate::t!("sysmon.hint.layout")),
             ],
-            "Your processes, every 2 seconds",
+            crate::t!("sysmon.note.ports"),
         ),
     };
     bar.h(KEYS_H)

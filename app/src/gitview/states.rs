@@ -27,48 +27,49 @@ const CLONE: &str =
 
 /// A page that takes the whole view: git missing, not a repository, or still looking.
 pub fn page(v: &View, id: PaneId, w: f32, h: f32) -> Option<El> {
-    let at = v.root.as_deref().map(tilde).unwrap_or_else(|| "This folder".into());
+    let at = v
+        .root
+        .as_deref()
+        .map(tilde)
+        .unwrap_or_else(|| crate::t!("git.state.this-folder").into());
     let body = match v.health {
         Health::Ready => return None,
-        Health::Loading => rune::col().child(label("Reading the repository…", 12.0, p().faint)),
+        Health::Loading => rune::col().child(label(crate::t!("git.state.reading"), 12.0, p().faint)),
         Health::NoGit => missing(
             id,
             &glyphs::TRIANGLE_ALERT,
-            "git is not installed",
-            "This view runs the git program on your Mac, and none was found on PATH. Apple ships it \
-             with the Command Line Tools.",
+            crate::t!("git.nogit.title"),
+            crate::t!("git.nogit.body"),
             &[
-                (XCODE, Some("Apple Command Line Tools, about 1 GB")),
+                (XCODE, Some(crate::t!("git.nogit.xcode-note"))),
                 (
                     BREW_GIT,
                     Some(if v.brew {
-                        "With Homebrew, if you use it"
+                        crate::t!("git.nogit.brew-note")
                     } else {
-                        "Needs Homebrew (brew.sh), which is not installed"
+                        crate::t!("git.nogit.no-brew-note")
                     }),
                 ),
             ],
-            ("Run the first command in a new pane", XCODE),
+            (crate::t!("git.nogit.run"), XCODE),
             vec![check_again(id)],
-            "After it installs, press Check again; the view looks for git once more.",
+            crate::t!("git.nogit.foot"),
         ),
         Health::NotRepo => missing(
             id,
             &icons::FOLDER,
-            "This folder is not a git repository",
-            &format!(
-                "{at} has no repository in it or above it. Start one here, or open the view from a pane inside a repository."
-            ),
+            crate::t!("git.norepo.title"),
+            &crate::t!("git.norepo.body", at = at),
             &[(GIT_INIT, None)],
-            ("Run git init here", GIT_INIT),
+            (crate::t!("git.norepo.run"), GIT_INIT),
             vec![
-                button("git-clone", "Clone a repository")
+                button("git-clone", crate::t!("git.norepo.clone"))
                     .keycap("c")
                     .build()
                     .on_press(move |s: &mut State, tx: &mut rune::Tx| with_tx(s, tx, id, |v| v.run_in_pane(CLONE))),
                 check_again(id),
             ],
-            "The view starts showing the repository as soon as one is here.",
+            crate::t!("git.norepo.foot"),
         ),
     };
     Some(centered(id, body, w, h))
@@ -87,7 +88,7 @@ fn centered(id: PaneId, body: El, w: f32, h: f32) -> El {
 }
 
 fn check_again(id: PaneId) -> El {
-    button("git-check-again", "Check again")
+    button("git-check-again", crate::t!("git.check-again"))
         .keycap("r")
         .build()
         .on_press(move |s: &mut State| with(s, id, View::recheck))
@@ -121,7 +122,7 @@ fn missing(
         );
     for (i, (cmd, note)) in commands.iter().enumerate() {
         let cmd: &'static str = cmd;
-        let copy = button(format!("git-copy-{i}"), "Copy")
+        let copy = button(format!("git-copy-{i}"), crate::t!("git.copy"))
             .icon(&glyphs::COPY)
             .build()
             .on_press(move |s: &mut State, tx: &mut rune::Tx| with_tx(s, tx, id, |v| v.copy = Some(cmd.into())));
@@ -160,35 +161,33 @@ pub fn no_gh(v: &View, id: PaneId, w: f32, h: f32) -> El {
         missing(
             id,
             &icons::GIT_PULL_REQUEST,
-            "Sign in to the GitHub CLI",
-            "This list is read through gh, which is installed but not signed in. Changes, history, \
-             commit, pull and push work without it.",
+            crate::t!("git.gh.signin.title"),
+            crate::t!("git.gh.signin.body"),
             &[(GH_LOGIN, None)],
-            ("Run gh auth login in a new pane", GH_LOGIN),
+            (crate::t!("git.gh.signin.run"), GH_LOGIN),
             vec![check_again(id)],
-            "Until then the pull request part of the caption and of the status bar stays hidden.",
+            crate::t!("git.gh.foot"),
         )
     } else {
         missing(
             id,
             &icons::GIT_PULL_REQUEST,
-            "Pull requests need the GitHub CLI",
-            "This list is read through gh, which is not installed. Changes, history, commit, pull and \
-             push work without it.",
+            crate::t!("git.gh.missing.title"),
+            crate::t!("git.gh.missing.body"),
             &[
                 (
                     BREW_GH,
                     Some(if v.brew {
-                        "Then sign in once:"
+                        crate::t!("git.gh.missing.then-sign-in")
                     } else {
-                        "Needs Homebrew (brew.sh), which is not installed. Then sign in once:"
+                        crate::t!("git.gh.missing.no-brew")
                     }),
                 ),
                 (GH_LOGIN, None),
             ],
-            ("Run both in a new pane", "brew install gh && gh auth login"),
+            (crate::t!("git.gh.missing.run"), "brew install gh && gh auth login"),
             vec![check_again(id)],
-            "Until then the pull request part of the caption and of the status bar stays hidden.",
+            crate::t!("git.gh.foot"),
         )
     };
     centered(id, body, w, h)
@@ -199,25 +198,21 @@ pub fn no_gh(v: &View, id: PaneId, w: f32, h: f32) -> El {
 pub fn clean(v: &View, id: PaneId, w: f32, h: f32) -> El {
     let pal = p();
     let st = &v.status;
-    let branch = st.branch.clone().unwrap_or_else(|| "this commit".into());
+    let branch = st
+        .branch
+        .clone()
+        .unwrap_or_else(|| crate::t!("git.clean.this-commit").into());
     let remote = st
         .upstream
         .as_deref()
         .and_then(|u| u.split('/').next())
-        .unwrap_or("its upstream");
-    let commits = |n: u32| {
-        if n == 1 {
-            "1 commit".to_string()
-        } else {
-            format!("{n} commits")
-        }
-    };
+        .unwrap_or(crate::t!("git.clean.its-upstream"));
     let standing = match (st.upstream.is_some(), st.ahead, st.behind) {
-        (false, ..) => "It has no upstream yet; Push publishes it.".to_string(),
-        (true, 0, 0) => format!("Your branch is up to date with {remote}."),
-        (true, a, 0) => format!("Your branch is {} ahead of {remote}.", commits(a)),
-        (true, 0, b) => format!("Your branch is {} behind {remote}.", commits(b)),
-        (true, a, b) => format!("Your branch is {} ahead of {remote} and {b} behind.", commits(a)),
+        (false, ..) => crate::t!("git.clean.no-upstream").to_string(),
+        (true, 0, 0) => crate::t!("git.clean.up-to-date", remote = remote),
+        (true, a, 0) => crate::tn!("git.clean.ahead", a, remote = remote),
+        (true, 0, b) => crate::tn!("git.clean.behind", b, remote = remote),
+        (true, a, b) => crate::tn!("git.clean.diverged", a, remote = remote, behind = b),
     };
     let now = v.now();
     let mut list = rune::col().key("git-recent").gap(2.0);
@@ -233,9 +228,9 @@ pub fn clean(v: &View, id: PaneId, w: f32, h: f32) -> El {
         button(
             "git-pull",
             if st.behind > 0 {
-                format!("Pull {}", st.behind)
+                crate::t!("git.pull-n", count = st.behind)
             } else {
-                "Pull".into()
+                crate::t!("git.pull").into()
             },
         )
         .icon(&icons::ARROW_DOWN)
@@ -246,9 +241,9 @@ pub fn clean(v: &View, id: PaneId, w: f32, h: f32) -> El {
         button(
             "git-push",
             if st.ahead > 0 {
-                format!("Push {}", st.ahead)
+                crate::t!("git.push-n", count = st.ahead)
             } else {
-                "Push".into()
+                crate::t!("git.push").into()
             },
         )
         .icon(&icons::ARROW_UP)
@@ -269,14 +264,14 @@ pub fn clean(v: &View, id: PaneId, w: f32, h: f32) -> El {
                 .pt(12.0)
                 .gap(6.0)
                 .child(glyph(&icons::CIRCLE_CHECK, 18.0, pal.dim))
-                .child(strong("Nothing to commit", 13.0, pal.fg).pt(8.0))
+                .child(strong(crate::t!("git.clean.title"), 13.0, pal.fg).pt(8.0))
                 .child(
-                    text(format!("The working tree matches {branch}. {standing}"))
+                    text(crate::t!("git.clean.body", branch = branch, standing = standing))
                         .font(ui(12.0, 400.0))
                         .color(color(pal.dim)),
                 )
                 .child(row().pt(8.0).gap(8.0).child(pull).child(push))
-                .child(strong("Recent commits", 12.0, pal.fg).pt(22.0).pb(4.0)),
+                .child(strong(crate::t!("git.clean.recent"), 12.0, pal.fg).pt(22.0).pb(4.0)),
         )
         .child(list.px(4.0))
 }
@@ -290,7 +285,7 @@ pub fn last_commit(v: &View, id: PaneId, w: f32, h: f32) -> El {
         return rune::col()
             .w(w)
             .h(h)
-            .child(label("No commits yet", 12.0, pal.faint).px(12.0).pt(12.0));
+            .child(label(crate::t!("git.no-commits"), 12.0, pal.faint).px(12.0).pt(12.0));
     };
     let files = v
         .shown
@@ -298,16 +293,11 @@ pub fn last_commit(v: &View, id: PaneId, w: f32, h: f32) -> El {
         .filter(|(hash, _)| *hash == c.hash)
         .map(|(_, f)| f.as_slice());
     let n = files.map_or(0, <[_]>::len);
-    let meta = format!(
-        "{} · {} ago{}",
-        c.author,
-        super::gh::age(v.now() - c.time),
-        match n {
-            0 => String::new(),
-            1 => " · 1 file".into(),
-            n => format!(" · {n} files"),
-        }
-    );
+    let age = super::gh::age(v.now() - c.time);
+    let meta = match n {
+        0 => crate::t!("git.commit.meta", author = c.author, age = age),
+        n => crate::tn!("git.commit.meta-files", n, author = c.author, age = age),
+    };
     let head = row()
         .key("git-commit-head")
         .w(w)
@@ -335,56 +325,88 @@ pub fn last_commit(v: &View, id: PaneId, w: f32, h: f32) -> El {
         .child(head)
         .child(match files {
             Some(files) => stream::commit_files(v, id, files, w, body_h),
-            None => label("Loading…", 12.0, pal.faint).px(12.0).pt(10.0),
+            None => label(crate::t!("git.loading"), 12.0, pal.faint).px(12.0).pt(10.0),
         })
 }
 
 /// The keys the key row shows for what is on screen.
 pub fn keys(v: &View) -> Vec<(&'static str, &'static str)> {
     if v.commit.is_some() {
-        return vec![("⌘↵", "commit"), ("⇧↵", "new line"), ("⇥", "amend"), ("esc", "leave")];
+        return vec![
+            ("⌘↵", crate::t!("git.key.commit")),
+            ("⇧↵", crate::t!("git.key.new-line")),
+            ("⇥", crate::t!("git.key.amend")),
+            ("esc", crate::t!("git.key.leave")),
+        ];
     }
     match v.health {
-        Health::NoGit => return vec![("↩", "install"), ("r", "check again")],
-        Health::NotRepo => return vec![("↩", "run git init"), ("c", "clone"), ("r", "check again")],
+        Health::NoGit => {
+            return vec![
+                ("↩", crate::t!("git.key.install")),
+                ("r", crate::t!("git.key.check-again")),
+            ];
+        }
+        Health::NotRepo => {
+            return vec![
+                ("↩", crate::t!("git.key.run-git-init")),
+                ("c", crate::t!("git.key.clone")),
+                ("r", crate::t!("git.key.check-again")),
+            ];
+        }
         Health::Loading => return Vec::new(),
         Health::Ready => {}
     }
     match v.mode {
         Mode::Prs if matches!(v.gh, Gh::Missing | Gh::SignedOut) => {
             vec![
-                ("↩", "install"),
-                ("r", "check again"),
-                ("1", "changes"),
-                ("2", "history"),
+                ("↩", crate::t!("git.key.install")),
+                ("r", crate::t!("git.key.check-again")),
+                ("1", crate::t!("git.key.changes")),
+                ("2", crate::t!("git.key.history")),
             ]
         }
         Mode::Prs => vec![
-            ("j k", "move"),
-            ("↩", "show diff"),
-            ("c", "check out"),
-            ("o", "open in browser"),
-            ("r", "refresh"),
+            ("j k", crate::t!("git.key.move")),
+            ("↩", crate::t!("git.key.show-diff")),
+            ("c", crate::t!("git.key.check-out")),
+            ("o", crate::t!("git.key.open-in-browser")),
+            ("r", crate::t!("git.key.refresh")),
         ],
-        Mode::History => vec![("j k", "move"), ("1", "changes"), ("3", "pull requests")],
+        Mode::History => vec![
+            ("j k", crate::t!("git.key.move")),
+            ("1", crate::t!("git.key.changes")),
+            ("3", crate::t!("git.key.pull-requests")),
+        ],
         Mode::Changes if v.loaded && v.status.files.is_empty() => {
-            vec![("p", "pull"), ("P", "push"), ("2", "history"), ("3", "pull requests")]
+            vec![
+                ("p", crate::t!("git.key.pull")),
+                ("P", crate::t!("git.key.push")),
+                ("2", crate::t!("git.key.history")),
+                ("3", crate::t!("git.key.pull-requests")),
+            ]
         }
         Mode::Changes if v.layout == Layout::Stream => {
             vec![
-                ("space", "stage"),
-                ("v", "select lines"),
-                ("↩", "fold"),
-                ("c", "commit"),
+                ("space", crate::t!("git.key.stage")),
+                ("v", crate::t!("git.key.select-lines")),
+                ("↩", crate::t!("git.key.fold")),
+                ("c", crate::t!("git.key.commit")),
             ]
         }
         Mode::Changes => vec![
-            ("j k", "move"),
-            ("space", "stage"),
-            ("v", "select lines"),
-            ("x", "discard"),
-            ("s", if v.split { "unified" } else { "side by side" }),
-            ("c", "commit"),
+            ("j k", crate::t!("git.key.move")),
+            ("space", crate::t!("git.key.stage")),
+            ("v", crate::t!("git.key.select-lines")),
+            ("x", crate::t!("git.key.discard")),
+            (
+                "s",
+                if v.split {
+                    crate::t!("git.key.unified")
+                } else {
+                    crate::t!("git.key.side-by-side")
+                },
+            ),
+            ("c", crate::t!("git.key.commit")),
         ],
     }
 }

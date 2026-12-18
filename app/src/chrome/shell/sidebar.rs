@@ -65,10 +65,15 @@ pub fn view(s: &State) -> El {
         .radius(6.0)
         .center_y()
         .hover(color(p().hover))
-        .label("New tab")
+        .label(crate::t!("sidebar.new-tab"))
         .on_press(crate::chrome::intent(crate::actions::Action::NewTab))
         .child(icon_box(icon(&icons::PLUS, 14.0).color(color(p().faint))))
-        .child(text("New tab").font(ui(13.0, 400.0)).color(color(p().faint)).grow(1.0))
+        .child(
+            text(crate::t!("sidebar.new-tab"))
+                .font(ui(13.0, 400.0))
+                .color(color(p().faint))
+                .grow(1.0),
+        )
         .child(keycap("⌘T"));
     rune::col()
         .key("sidebar")
@@ -111,23 +116,33 @@ fn footer() -> El {
         .px(8.0)
         .gap(2.0)
         .center_y()
-        .child(run("palette", "Command palette (⇧⌘P)", &icons::SEARCH, Action::Palette))
-        .child(run("hosts", "Connect to host (⇧⌘H)", &icons::SERVER, Action::Connect))
+        .child(run(
+            "palette",
+            crate::t!("chrome.command-palette"),
+            &icons::SEARCH,
+            Action::Palette,
+        ))
+        .child(run(
+            "hosts",
+            crate::t!("sidebar.connect-to-host"),
+            &icons::SERVER,
+            Action::Connect,
+        ))
         .child(run(
             "passwords",
-            "Paste password (⇧⌘K)",
+            crate::t!("sidebar.paste-password"),
             &icons::KEY_ROUND,
             Action::PastePassword,
         ))
         .child(el().grow(1.0))
         .child(run(
             "shortcuts",
-            "Keyboard shortcuts (⌘/)",
+            crate::t!("sidebar.keyboard-shortcuts"),
             &icons::KEYBOARD,
             Action::Help,
         ))
         .child(
-            icon_button("settings", "Settings (⌘,)", &icons::SETTINGS)
+            icon_button("settings", crate::t!("chrome.settings"), &icons::SETTINGS)
                 .on_press(crate::chrome::intent(crate::actions::Action::Settings)),
         )
 }
@@ -199,7 +214,10 @@ fn group_marks(s: &State, id: GroupId, tabs: &[usize]) -> Vec<El> {
 
 fn group_view(s: &State, at: usize, id: GroupId, tabs: &[usize]) -> El {
     let group = s.groups.get(id);
-    let name = group.map_or_else(|| "Other".to_string(), |g| g.name.clone());
+    let name = group.map_or_else(
+        || crate::t!("chrome.group-other").to_string(),
+        |g| g.shown_name().to_string(),
+    );
     let origin = group.and_then(|g| g.origin.as_ref());
     let collapsed = group.is_some_and(|g| g.collapsed);
     let renaming = s.groups.renaming.as_ref().filter(|r| r.id == id);
@@ -213,9 +231,9 @@ fn group_view(s: &State, at: usize, id: GroupId, tabs: &[usize]) -> El {
         .hover(color(p().hover))
         .group_opacity(if collapsed { 1.0 } else { 0.0 }, 1.0)
         .label(if collapsed {
-            format!("Expand {name}")
+            crate::t!("sidebar.expand", name = name)
         } else {
-            format!("Collapse {name}")
+            crate::t!("sidebar.collapse", name = name)
         })
         .on_press(ask(Intent::ToggleGroup(id)))
         .child(
@@ -239,7 +257,7 @@ fn group_view(s: &State, at: usize, id: GroupId, tabs: &[usize]) -> El {
             .radius(4.0)
             .border(1.0, color(p().line2))
             .color(color(p().fg))
-            .label("Group name")
+            .label(crate::t!("sidebar.group-name"))
             .on_edit(|s: &mut State| &mut s.groups.renaming.as_mut().expect("renaming").edit)
             .on_submit(ask(Intent::FinishRename)),
         None => text(name.clone())
@@ -282,7 +300,7 @@ fn group_view(s: &State, at: usize, id: GroupId, tabs: &[usize]) -> El {
             .center()
             .hover(color(p().line2))
             .group_opacity(0.0, 1.0)
-            .label(format!("Close {name}"))
+            .label(crate::t!("chrome.close-named", name = name))
             .on_press(ask(Intent::CloseGroup(id)))
             .child(icon(&icons::X, 12.0).color(color(p().dim)))
     });
@@ -378,7 +396,7 @@ fn pane_row(s: &State, i: usize, tab: &Tab, id: crate::panes::PaneId, group: Opt
         .radius(6.0)
         .center_y()
         .hover(color(p().hover))
-        .label(format!("Focus {title}"))
+        .label(crate::t!("chrome.focus-named", name = title))
         .on_press(ask(Intent::FocusPane(i, id)))
         .child(
             text(title)
@@ -411,7 +429,7 @@ fn tab_row(s: &State, i: usize, group: Option<Option<&Origin>>) -> El {
             .radius(4.0)
             .center_y()
             .hover(color(p().line2))
-            .label("Show panes")
+            .label(crate::t!("sidebar.show-panes"))
             .on_press(ask(Intent::ShowPanes(i, true)))
             .child(text(panes.to_string()).font(mono(12.0, 400.0)).color(color(p().faint)))
             .child(icon(&icons::PANEL_LEFT, 12.0).color(color(p().faint)))
@@ -424,7 +442,7 @@ fn tab_row(s: &State, i: usize, group: Option<Option<&Origin>>) -> El {
             .center()
             .hover(color(p().line2))
             .group_opacity(0.0, 1.0)
-            .label("Hide panes")
+            .label(crate::t!("sidebar.hide-panes"))
             .on_press(ask(Intent::ShowPanes(i, false)))
             .child(icon(&icons::CHEVRON_DOWN, 12.0).color(color(p().faint)))
     });
@@ -436,7 +454,7 @@ fn tab_row(s: &State, i: usize, group: Option<Option<&Origin>>) -> El {
         .center()
         .hover(color(p().line2))
         .group_opacity(0.0, 1.0)
-        .label(format!("Close {title}"))
+        .label(crate::t!("chrome.close-named", name = title))
         .on_press(ask(Intent::CloseTab(i)))
         .child(icon(&icons::X, 12.0).color(color(p().dim)));
     let mut tab_row = row()

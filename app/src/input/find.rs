@@ -82,7 +82,7 @@ pub fn view(tab: &Pane, origin: (f32, f32), width: f32) -> Option<El> {
     let (status, ink) = match &tab.found {
         _ if bar.query.is_empty() => (String::new(), p().faint),
         Some(f) if f.total == 0 && f.searching => ("…".into(), p().faint),
-        Some(f) if f.total == 0 => ("no matches".into(), p().warn),
+        Some(f) if f.total == 0 => (crate::t!("find.no-matches").into(), p().warn),
         Some(f) => {
             let more = if f.searching { "+" } else { "" };
             match f.current {
@@ -93,7 +93,7 @@ pub fn view(tab: &Pane, origin: (f32, f32), width: f32) -> Option<El> {
         None => ("…".into(), p().faint),
     };
     let query = if bar.query.is_empty() {
-        text("find").font(font()).color(color(p().faint))
+        text(crate::t!("find.placeholder")).font(font()).color(color(p().faint))
     } else {
         text(bar.query.as_str()).font(font()).color(color(p().fg))
     };

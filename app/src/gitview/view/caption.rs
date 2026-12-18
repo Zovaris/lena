@@ -22,7 +22,10 @@ pub fn caption(v: &View, id: PaneId, focused: bool) -> Option<(Vec<El>, Vec<El>)
     let pal = p();
     let st = &v.status;
     let soft = if focused { pal.dim } else { pal.faint };
-    let branch = st.branch.clone().unwrap_or_else(|| format!("detached at {}", st.oid));
+    let branch = st
+        .branch
+        .clone()
+        .unwrap_or_else(|| crate::t!("git.caption.detached", oid = st.oid));
     let mono12 = |s: String, ink: Rgb| text(s).font(mono(12.0, 400.0)).color(color(ink)).max_lines(1);
     let mut left = vec![mono12(branch, if focused { pal.fg } else { pal.dim }).key(format!("caption-branch-{id}"))];
     if st.ahead > 0 {
@@ -51,7 +54,7 @@ pub fn caption(v: &View, id: PaneId, focused: bool) -> Option<(Vec<El>, Vec<El>)
                 .truncate_head()
                 .shrink(),
         ),
-        None if st.branch.is_some() => left.push(mono12("no upstream".into(), pal.faint)),
+        None if st.branch.is_some() => left.push(mono12(crate::t!("git.caption.no-upstream").into(), pal.faint)),
         None => {}
     }
     if let Some(wt) = &v.worktree {
@@ -78,7 +81,7 @@ pub fn caption(v: &View, id: PaneId, focused: bool) -> Option<(Vec<El>, Vec<El>)
             .as_deref()
             .filter(|d| d.number == pr.number && !d.checks.is_empty())
         {
-            Some(d) if open => format!("{}/{} checks", d.passed(), d.checks.len()),
+            Some(d) if open => crate::t!("git.caption.checks", passed = d.passed(), total = d.checks.len()),
             _ => pr.status().to_string(),
         };
         right.push(
@@ -105,13 +108,13 @@ pub fn caption(v: &View, id: PaneId, focused: bool) -> Option<(Vec<El>, Vec<El>)
                         .color(color(pal.faint))
                         .looping(rune::LoopSpec::rotation(1.0)),
                 )
-                .child(label(format!("{busy}…"), 11.5, soft)),
+                .child(label(super::busy_word(busy), 11.5, soft)),
         );
     }
     if v.mode == Mode::Changes {
         let (g, name) = match v.layout {
-            Layout::List => (&glyphs::ROWS, "Show the changes as one stream (L)"),
-            Layout::Stream => (&glyphs::COLUMNS, "Show the changes as a list beside the diff (L)"),
+            Layout::List => (&glyphs::ROWS, crate::t!("git.caption.to-stream")),
+            Layout::Stream => (&glyphs::COLUMNS, crate::t!("git.caption.to-list")),
         };
         right.push(
             el().key(format!("git-layout-{id}"))

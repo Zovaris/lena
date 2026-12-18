@@ -191,10 +191,10 @@ fn list() -> Listing {
             // lsof exits with 1 when nothing matched, with nothing on stdout.
             Ok(out) => return Ok(parse(&String::from_utf8_lossy(&out.stdout))),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(format!("lsof failed: {e}")),
+            Err(e) => return Err(crate::t!("sysmon.ports.lsof-failed", error = e)),
         }
     }
-    Err("lsof is not available, so the ports cannot be listed.".into())
+    Err(crate::t!("sysmon.ports.no-lsof").into())
 }
 
 /// Ports for the snapshot scene and tests.

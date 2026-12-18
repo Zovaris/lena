@@ -31,14 +31,12 @@ pub(super) fn commit_label(v: &View, short: bool) -> (String, bool) {
     let amend = v.commit.as_ref().is_some_and(|c| c.amend);
     let n = v.status.count(Section::Staged);
     if amend {
-        return ("Amend last commit".into(), true);
+        return (crate::t!("git.commit.amend").into(), true);
     }
     let text = match (n, short) {
-        (0, _) => "Nothing staged".to_string(),
-        (1, true) => "Commit 1 file".into(),
-        (n, true) => format!("Commit {n} files"),
-        (1, false) => "Commit 1 staged file".into(),
-        (n, false) => format!("Commit {n} staged files"),
+        (0, _) => crate::t!("git.commit.nothing-staged").to_string(),
+        (n, true) => crate::tn!("git.commit.files", n),
+        (n, false) => crate::tn!("git.commit.staged-files", n),
     };
     (text, n > 0)
 }
@@ -51,12 +49,23 @@ pub(super) fn pull_push(v: &View, id: PaneId, compact: bool) -> (El, El) {
     let (pull, push) = if compact {
         (count(st.behind).trim().to_string(), count(st.ahead).trim().to_string())
     } else {
-        (format!("Pull{}", count(st.behind)), format!("Push{}", count(st.ahead)))
+        (
+            if st.behind > 0 {
+                crate::t!("git.pull-n", count = st.behind)
+            } else {
+                crate::t!("git.pull").into()
+            },
+            if st.ahead > 0 {
+                crate::t!("git.push-n", count = st.ahead)
+            } else {
+                crate::t!("git.push").into()
+            },
+        )
     };
     let mut pull = button(
         "git-pull",
         if busy == Some("Pulling") {
-            "Pulling…".into()
+            super::busy_word("Pulling")
         } else {
             pull
         },
@@ -67,7 +76,7 @@ pub(super) fn pull_push(v: &View, id: PaneId, compact: bool) -> (El, El) {
     let mut push = button(
         "git-push",
         if busy == Some("Pushing") {
-            "Pushing…".into()
+            super::busy_word("Pushing")
         } else {
             push
         },
@@ -103,7 +112,12 @@ pub(super) fn commit_box(v: &View, id: PaneId, w: f32) -> El {
             .child(
                 row().children(caret).child(
                     text(if first.is_empty() {
-                        if c.amend { "Keep the last message" } else { "Summary" }.to_string()
+                        if c.amend {
+                            crate::t!("git.commit.keep-message")
+                        } else {
+                            crate::t!("git.commit.summary")
+                        }
+                        .to_string()
                     } else {
                         first.to_string()
                     })
@@ -114,7 +128,7 @@ pub(super) fn commit_box(v: &View, id: PaneId, w: f32) -> El {
             )
             .child(
                 text(if rest.is_empty() {
-                    "Description".to_string()
+                    crate::t!("git.commit.description").to_string()
                 } else {
                     rest.to_string()
                 })
@@ -128,13 +142,13 @@ pub(super) fn commit_box(v: &View, id: PaneId, w: f32) -> El {
         .h(MESSAGE_H)
         .py(8.0)
         .gap(8.0)
-        .label("Commit message")
+        .label(crate::t!("git.commit.message"))
         .on_press(move |s: &mut State| with(s, id, View::open_commit))
         .child(summary.shrink().grow(1.0).h_full())
         .children((!message.is_empty()).then(|| {
             small_code(hint_text, hint_ink)
                 .key("git-commit-length")
-                .help("First line length: aim for 50, at most 72")
+                .help(crate::t!("git.commit.length-help"))
         }));
     let (what, ok) = commit_label(v, false);
     let commit = button("git-commit-button", what)
@@ -225,4 +239,13 @@ pub(super) fn message_lines(edit: &TextEdit, w: f32, most: usize) -> El {
 
 pub(super) fn text_el(s: &str, ink: Rgb) -> El {
     text(s.to_string()).font(ui(12.5, 400.0)).color(color(ink)).max_lines(1)
+}
+
+/// What the view says while the worker pulls or pushes; `busy` is the worker's `Pulling` or
+/// `Pushing`.
+pub(super) fn busy_word(busy: &str) -> String {
+    match busy {
+        "Pushing" => crate::t!("git.busy.pushing").into(),
+        _ => crate::t!("git.busy.pulling").into(),
+    }
 }

@@ -117,20 +117,16 @@ impl Detail {
     /// Why it cannot be merged yet, if anything stops it.
     pub fn merge_blocked(&self) -> Option<String> {
         if self.state != Some(State::Open) {
-            return Some("Merge needs an open pull request".into());
+            return Some(crate::t!("git.pr.blocked.not-open").into());
         }
         if self.failed() > 0 {
-            return Some(plural(self.failed(), "check failed", "checks failed"));
+            return Some(crate::tn!("git.pr.blocked.failed", self.failed()));
         }
         match self.running() {
             0 => None,
-            n => Some(format!("Merge waits for {}", plural(n, "check", "checks"))),
+            n => Some(crate::tn!("git.pr.blocked.waits", n)),
         }
     }
-}
-
-fn plural(n: usize, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
 }
 
 /// A `gh` command that never prompts, on the first of the usual places that has it.
@@ -199,18 +195,21 @@ impl Act {
         match result {
             Some(out) if out.status.success() => (
                 match self {
-                    Act::Checkout(n) => format!("Checked out #{n}"),
-                    Act::Merge(n) => format!("Merged #{n}"),
-                    Act::Open(_) => "Opened in the browser".into(),
+                    Act::Checkout(n) => crate::t!("git.pr.done.checkout", number = n),
+                    Act::Merge(n) => crate::t!("git.pr.done.merge", number = n),
+                    Act::Open(_) => crate::t!("git.pr.done.open").into(),
                 },
                 true,
             ),
             Some(out) => {
                 let err = String::from_utf8_lossy(&out.stderr);
-                let line = err.lines().rfind(|l| !l.trim().is_empty()).unwrap_or("gh failed");
+                let line = err
+                    .lines()
+                    .rfind(|l| !l.trim().is_empty())
+                    .unwrap_or(crate::t!("git.pr.gh-failed"));
                 (line.trim().to_string(), false)
             }
-            None => ("gh is not installed".into(), false),
+            None => (crate::t!("git.pr.gh-missing").into(), false),
         }
     }
 }
@@ -366,12 +365,12 @@ pub fn epoch(t: &str) -> Option<i64> {
 pub fn age(secs: i64) -> String {
     let s = secs.max(0);
     match s {
-        0..60 => format!("{s}s"),
-        60..3600 => format!("{}m", s / 60),
-        3600..86_400 => format!("{}h", s / 3600),
-        86_400..604_800 => format!("{}d", s / 86_400),
-        604_800..31_536_000 => format!("{}w", s / 604_800),
-        _ => format!("{}y", s / 31_536_000),
+        0..60 => crate::t!("git.age.seconds", n = s),
+        60..3600 => crate::t!("git.age.minutes", n = s / 60),
+        3600..86_400 => crate::t!("git.age.hours", n = s / 3600),
+        86_400..604_800 => crate::t!("git.age.days", n = s / 86_400),
+        604_800..31_536_000 => crate::t!("git.age.weeks", n = s / 604_800),
+        _ => crate::t!("git.age.years", n = s / 31_536_000),
     }
 }
 

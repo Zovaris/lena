@@ -49,7 +49,7 @@ pub(super) fn card(key: &'static str, w: f32, h: f32, card_w: f32, card_h: f32) 
         .border(1.0, color(p().line2))
 }
 
-pub(super) fn confirm(question: &str, id: PaneId, w: f32, h: f32) -> El {
+pub(super) fn confirm(question: &str, merge: bool, id: PaneId, w: f32, h: f32) -> El {
     let answer = |yes: bool| {
         move |s: &mut State| {
             with(s, id, |v| {
@@ -61,16 +61,15 @@ pub(super) fn confirm(question: &str, id: PaneId, w: f32, h: f32) -> El {
             })
         }
     };
-    let merge = question.starts_with("Merge");
     card("git-confirm", w, h, 360.0, 110.0)
         .role("alertdialog")
         .label(question.to_string())
         .child(text(question.to_string()).font(ui(13.0, 500.0)).color(color(p().fg)))
         .child(label(
             if merge {
-                "Merges on GitHub with a merge commit."
+                crate::t!("git.confirm.merge-note")
             } else {
-                "This cannot be undone."
+                crate::t!("git.confirm.undo-note")
             },
             11.5,
             p().faint,
@@ -82,56 +81,69 @@ pub(super) fn confirm(question: &str, id: PaneId, w: f32, h: f32) -> El {
                 .center_y()
                 .child(el().grow(1.0))
                 .child(
-                    button("git-confirm-cancel", "Cancel")
+                    button("git-confirm-cancel", crate::t!("git.confirm.cancel"))
                         .keycap("esc")
                         .build()
                         .on_press(answer(false)),
                 )
                 .child(
-                    button("git-confirm-yes", if merge { "Merge" } else { "Discard" })
-                        .primary()
-                        .keycap("y")
-                        .build()
-                        .on_press(answer(true)),
+                    button(
+                        "git-confirm-yes",
+                        if merge {
+                            crate::t!("git.confirm.merge-button")
+                        } else {
+                            crate::t!("git.confirm.discard-button")
+                        },
+                    )
+                    .primary()
+                    .keycap("y")
+                    .build()
+                    .on_press(answer(true)),
                 ),
         )
 }
 
 /// Every key of the view.
-pub const KEYS_ALL: &[(&str, &str)] = &[
-    ("1 2 3", "Changes, History, Pull requests"),
-    ("L", "List or stream layout"),
-    ("j k ↑ ↓", "Move"),
-    ("⇥", "Switch between files and diff"),
-    ("↩ l", "Open the diff; in the stream, fold"),
-    ("space", "Stage or unstage the file, hunk or line"),
-    ("v", "Select a range of lines"),
-    ("] [", "Next or previous hunk"),
-    ("a", "Stage or unstage everything"),
-    ("x d", "Discard, after asking"),
-    ("c", "Write the commit message"),
-    ("⌘↵", "Commit"),
-    ("A", "Amend the last commit"),
-    ("P p", "Push, pull"),
-    ("s", "Side by side, when wide"),
-    ("r", "Refresh, or check again"),
-];
+pub fn keys_all() -> [(&'static str, &'static str); 16] {
+    [
+        ("1 2 3", crate::t!("git.help.modes")),
+        ("L", crate::t!("git.help.layout")),
+        ("j k ↑ ↓", crate::t!("git.help.move")),
+        ("⇥", crate::t!("git.help.switch")),
+        ("↩ l", crate::t!("git.help.open")),
+        ("space", crate::t!("git.help.stage")),
+        ("v", crate::t!("git.help.select")),
+        ("] [", crate::t!("git.help.hunks")),
+        ("a", crate::t!("git.help.stage-all")),
+        ("x d", crate::t!("git.help.discard")),
+        ("c", crate::t!("git.help.write")),
+        ("⌘↵", crate::t!("git.help.commit")),
+        ("A", crate::t!("git.help.amend")),
+        ("P p", crate::t!("git.help.push-pull")),
+        ("s", crate::t!("git.help.split")),
+        ("r", crate::t!("git.help.refresh")),
+    ]
+}
 
 pub(super) fn help(_v: &View, id: PaneId, w: f32, h: f32) -> El {
     let mut c = card("git-help", w, h, 400.0, 400.0)
         .role("dialog")
-        .label("Git view keys")
+        .label(crate::t!("git.help.label"))
         .on_press(move |s: &mut State| with(s, id, |v| v.help = false))
-        .child(text("Keys").font(ui(13.0, 600.0)).color(color(p().fg)));
-    for (k, what) in KEYS_ALL {
+        .child(
+            text(crate::t!("git.help.title"))
+                .font(ui(13.0, 600.0))
+                .color(color(p().fg)),
+        );
+    for (k, what) in keys_all() {
         c = c.child(
             row()
                 .w_full()
                 .h(20.0)
                 .gap(10.0)
                 .center_y()
-                .child(row().w(80.0).child(keycap(*k)))
-                .child(label(*what, 12.0, p().dim)),
+                .child(row().w(80.0).child(keycap(k)))
+                .child(label(what, 12.0, p().dim)),
         );
     }
     c

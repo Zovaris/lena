@@ -92,16 +92,24 @@ pub(super) fn files(v: &View, id: PaneId, w: f32, h: f32) -> El {
             true
         });
     if !v.loaded {
-        col = col.child(label("Reading the repository…", 12.0, p().faint).px(12.0).pt(12.0));
+        col = col.child(label(crate::t!("git.state.reading"), 12.0, p().faint).px(12.0).pt(12.0));
     }
     let inner = w - 8.0;
     for entry in list.iter().skip(top).take(fit) {
         col = col.child(match *entry {
             Entry::Title(staged, n) => {
                 let (title, action, key) = if staged {
-                    ("Staged", "Unstage all", "git-title-staged")
+                    (
+                        crate::t!("git.files.staged"),
+                        crate::t!("git.files.unstage-all"),
+                        "git-title-staged",
+                    )
                 } else {
-                    ("Changes", "Stage all", "git-title-changes")
+                    (
+                        crate::t!("git.files.changes"),
+                        crate::t!("git.files.stage-all"),
+                        "git-title-changes",
+                    )
                 };
                 row()
                     .key(key)

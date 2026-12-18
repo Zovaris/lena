@@ -85,7 +85,7 @@ pub(super) fn apply(root: &Path, patch: &str, cached: bool, way: Way) -> Result<
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("cannot run git: {e}"))?;
+        .map_err(|e| crate::t!("git.error.cannot-run", error = e))?;
     if let Some(mut stdin) = child.stdin.take() {
         stdin.write_all(patch.as_bytes()).map_err(|e| e.to_string())?;
     }

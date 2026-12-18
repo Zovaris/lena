@@ -239,7 +239,7 @@ fn system() -> System {
     let battery = run("pmset", &["-g", "batt"]).and_then(|s| battery(&s));
     let now = chrono::Local::now();
     let clock = now.format("%H:%M").to_string();
-    let date = now.format("%a %-d %b").to_string();
+    let date = short_date(&now);
     let ps = run("docker", &["ps", "--format", "{{.Names}}\t{{.Ports}}"]);
     let containers = ps
         .as_deref()
@@ -590,6 +590,18 @@ fn battery(pmset: &str) -> Option<Battery> {
         percent,
         charging: state == "charging" || state == "charged" || state.starts_with("finishing"),
     })
+}
+
+/// `Wed 16 Dec` in the chrome's language.
+pub(crate) fn short_date(now: &chrono::DateTime<chrono::Local>) -> String {
+    use chrono::Datelike;
+    let pick = |list: &str, i: usize| list.split(' ').nth(i).unwrap_or_default().to_string();
+    let weekday = pick(
+        crate::t!("date.weekdays"),
+        now.weekday().num_days_from_monday() as usize,
+    );
+    let month = pick(crate::t!("date.months"), now.month0() as usize);
+    crate::t!("date.short", weekday = weekday, day = now.day(), month = month)
 }
 
 #[cfg(test)]

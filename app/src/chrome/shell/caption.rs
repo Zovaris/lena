@@ -52,7 +52,7 @@ fn row_view(pane: &Pane, rect: Rect, at: usize, of: usize, focused: bool) -> El 
                 .center_y()
                 .child(el().w(7.0).h(7.0).radius(3.5).fill(color(pal.warn)))
                 .child(
-                    text("waiting for you")
+                    text(crate::t!("caption.waiting-for-you"))
                         .font(mono(12.0, 400.0))
                         .color(color(pal.warn))
                         .max_lines(1),
@@ -91,7 +91,7 @@ fn row_view(pane: &Pane, rect: Rect, at: usize, of: usize, focused: bool) -> El 
         .fill(color(pal.bar))
         .border_sides([0.0, 0.0, 1.0, 0.0], color(pal.line))
         .clip_rounded(0.0)
-        .label(format!("Focus {program}"))
+        .label(crate::t!("chrome.focus-named", name = program))
         .child(icon(glyph(k), 13.0).color(color(glyph_ink)).icon_stroke_scale(0.875))
         .child(text(program).font(mono(12.0, 700.0)).color(color(strong)).max_lines(1))
         .children(context.map(|c| {

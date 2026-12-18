@@ -266,7 +266,10 @@ impl Tracker {
                 let title = match (title.is_empty(), &self.activity.agent) {
                     (false, _) => title,
                     (true, Some(agent)) => agent.name.clone(),
-                    (true, None) => self.command.clone().unwrap_or_else(|| "Terminal".into()),
+                    (true, None) => self
+                        .command
+                        .clone()
+                        .unwrap_or_else(|| crate::t!("notify.title.terminal").into()),
                 };
                 Some(self.notice(Reason::Requested, title, Some(body)))
             }
@@ -292,7 +295,7 @@ impl Tracker {
             });
         }
         (now.duration_since(started) >= LONG_COMMAND).then(|| {
-            let title = command.unwrap_or_else(|| "Command".into());
+            let title = command.unwrap_or_else(|| crate::t!("notify.title.command").into());
             self.notice(Reason::Finished(exit), title, None)
         })
     }
