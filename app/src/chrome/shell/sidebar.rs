@@ -4,11 +4,13 @@
 //! tab with splits lists its panes under it, open while it is active. Tabs drag onto another
 //! tab or header to move there. The top strip holds the window buttons and moves the window.
 
-use super::Surface;
+use crate::chrome::Surface;
 use rune::{El, el, icon, row, text, text_input};
 
-use super::{SIDEBAR_W, TOP, activity_mark, hover_preview, icon_box, icons, keycap, kind_icon, label, mono, ui};
 use crate::State;
+use crate::chrome::{
+    SIDEBAR_W, TOP, activity_mark, hover_preview, icon_box, icons, keycap, kind_icon, label, mono, ui,
+};
 use crate::groups::{GroupId, Origin};
 use crate::panes::Pane;
 use crate::tab::Tab;
@@ -33,7 +35,7 @@ pub fn view(s: &State) -> El {
         .center_y()
         .window_drag()
         .child(el().grow(1.0))
-        .child(super::toggle_sidebar());
+        .child(crate::chrome::toggle_sidebar());
     let groups: Vec<El> = if s.settings.group_tabs {
         s.groups
             .arrange(&s.tabs)
@@ -97,7 +99,7 @@ pub fn view(s: &State) -> El {
 fn footer() -> El {
     use crate::actions::Action;
     let run = |key, label, glyph, action: Action| {
-        super::icon_button(key, label, glyph).on_press(move |s: &mut State, tx: &mut rune::Tx| {
+        crate::chrome::icon_button(key, label, glyph).on_press(move |s: &mut State, tx: &mut rune::Tx| {
             crate::intent::Intents::act(s, action, tx);
         })
     };
@@ -123,7 +125,10 @@ fn footer() -> El {
             &icons::KEYBOARD,
             Action::Help,
         ))
-        .child(super::icon_button("settings", "Settings (⌘,)", &icons::SETTINGS).on_press(super::on_open_settings))
+        .child(
+            crate::chrome::icon_button("settings", "Settings (⌘,)", &icons::SETTINGS)
+                .on_press(crate::chrome::on_open_settings),
+        )
 }
 
 /// The branch (and worktree) of the group's repository, as one of its tabs last saw it.
@@ -353,7 +358,7 @@ fn hint_text(h: String, ink: crate::theme::Rgb) -> El {
 fn pane_row(s: &State, i: usize, tab: &Tab, id: crate::panes::PaneId, group: Option<Option<&Origin>>) -> El {
     let Some(pane) = tab.pane(id) else { return el() };
     let focused = i == s.active && tab.layout.focus == id;
-    let title = super::caption::heading(pane).0;
+    let title = crate::chrome::caption::heading(pane).0;
     let hint = hint(pane, group.flatten(), group.is_some());
     row()
         .key(format!("pane-{i}-{id}"))

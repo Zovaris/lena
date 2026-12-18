@@ -107,7 +107,7 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(find::view(pane, origin, w))
         .children(copymode::view(pane, origin, w))
         .children(quick::view(pane, origin))
-        .children(chrome::passwords::prompt_hint(s, pane, origin))
+        .children(chrome::passwords_view::prompt_hint(s, pane, origin))
         .children(bars)
         .children(chrome::hover_card(s))
         .children(
@@ -117,7 +117,7 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .into_iter()
                 .flatten(),
         )
-        .children(chrome::settings::view(s))
+        .children(chrome::settings_view::view(s))
         .children(chrome::help::view(s))
         .children(notice(s, cx.window_size()))
 }

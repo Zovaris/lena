@@ -4,9 +4,9 @@
 
 use rune::{El, Icon, TextEdit, el, icon, row, text, text_input};
 
-use super::settings::{group, hint};
-use super::{icons, mono, ui};
 use crate::State;
+use crate::chrome::settings_view::{group, hint};
+use crate::chrome::{icons, mono, ui};
 use crate::hosts::{Host, Kind};
 use crate::theme::{color, p};
 
@@ -151,7 +151,7 @@ pub fn section(s: &State) -> El {
                 .child(
                     row()
                         .w_full()
-                        .child(super::settings::label("Hosts").grow(1.0))
+                        .child(crate::chrome::settings_view::label("Hosts").grow(1.0))
                         .child(hint("⇧⌘H connects")),
                 )
                 .child(list),

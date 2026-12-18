@@ -107,7 +107,7 @@ pub(crate) fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 /// change the font size, ⌘0 resets it.
 fn window_shortcut(s: &mut State, c: char, tx: &mut Tx) -> Option<bool> {
     match c {
-        ',' if s.modal => chrome::settings::close(s, tx),
+        ',' if s.modal => chrome::settings_view::close(s, tx),
         ',' => s.open_settings(),
         '=' | '+' => s.step_font_size(1.0),
         '-' | '_' => s.step_font_size(-1.0),

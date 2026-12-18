@@ -5,9 +5,9 @@
 
 use rune::{El, Key, KeyEvent, Tx, el, icon, row, text};
 
-use super::{icons, keycap_text, mono, ui};
 use crate::State;
 use crate::actions::{ACTIONS, Category, Entry, category};
+use crate::chrome::{icons, keycap_text, mono, ui};
 use crate::fuzzy;
 use crate::theme::{color, p};
 use crate::update::{self, Status};

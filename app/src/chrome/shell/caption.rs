@@ -6,8 +6,8 @@
 
 use rune::{El, el, icon, row, text};
 
-use super::{Kind, icons, kind, mono};
 use crate::State;
+use crate::chrome::{Kind, icons, kind, mono};
 use crate::panes::{Pane, PaneKind, Rect};
 use crate::tab::tilde;
 use crate::theme::{CAPTION_H, Rgb, color, p};

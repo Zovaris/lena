@@ -6,12 +6,12 @@
 //! masked when the settings hide them). A section with nothing to say is not drawn. It reads only
 //! what the probe and the activity tracker already sampled, so drawing it runs no command.
 
-use super::Surface;
+use crate::chrome::Surface;
 use rune::{El, Icon, el, icon, row, text};
 
-use super::{icons, mono, statusbar, ui};
 use crate::State;
 use crate::activity::Activity;
+use crate::chrome::{icons, mono, statusbar, ui};
 use crate::hosts::tailscale::Tailnet;
 use crate::probe::{Battery, Place, System};
 use crate::theme::{Rgb, color, p};
@@ -237,7 +237,7 @@ fn network(system: &System, show: bool) -> Vec<Fact> {
 /// the window is too short for all of them.
 pub fn view(s: &State) -> El {
     let tab = &s.tabs[s.active];
-    let place = super::place::of(tab);
+    let place = crate::chrome::place::of(tab);
     let sections = sections(&place, &s.system, s.settings.show_ip, s.hosts.tailnet.as_ref());
     rune::col()
         .key("context")
@@ -287,7 +287,7 @@ fn needs_you(a: &Activity) -> Option<El> {
                     term.text(bytes.into());
                 }
             })
-            .child(super::keycap(cap))
+            .child(crate::chrome::keycap(cap))
             .child(text(name).font(ui(12.0, 400.0)).color(color(p().dim)))
     };
     Some(

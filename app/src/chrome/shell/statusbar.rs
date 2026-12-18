@@ -11,11 +11,11 @@
 
 use std::time::{Duration, Instant};
 
-use super::Surface;
+use crate::chrome::Surface;
 use rune::{El, Icon, el, icon, row, text};
 
-use super::{BOTTOM, Tool, icons, mono, on_open_tool};
 use crate::State;
+use crate::chrome::{BOTTOM, Tool, icons, mono, on_open_tool};
 use crate::hosts::tailscale::Tailnet;
 use crate::pr::{self, Checks, Pr};
 use crate::probe::Battery;
@@ -41,7 +41,7 @@ const FRAME_W: f32 = 8.0 + 12.0 + 22.0 + GAP + 16.0;
 
 /// The status bar for a window `width` points wide.
 pub fn view(s: &State, width: f32) -> El {
-    let panel = super::context::shown(s);
+    let panel = crate::chrome::context::shown(s);
     let toggle = el()
         .key("context-toggle")
         .w(22.0)
@@ -51,7 +51,7 @@ pub fn view(s: &State, width: f32) -> El {
         .hover(color(p().hover))
         .label("Context panel (⇧⌘B)")
         .help("Context panel (⇧⌘B)")
-        .on_press(super::context::toggle)
+        .on_press(crate::chrome::context::toggle)
         .child(icon(&icons::PANEL_RIGHT, 13.0).color(color(if panel { p().fg } else { p().faint })));
     let toggle = if panel { toggle.fill(color(p().raised)) } else { toggle };
     bar(s, s.settings.bar_items(), width - FRAME_W, !panel)
@@ -131,7 +131,7 @@ impl Part {
 /// Every part with something to say, in the bar's order.
 fn parts(s: &State, items: Items, addresses: bool, now: Instant) -> Vec<Part> {
     let tab = &s.tabs[s.active];
-    let place = &*super::place::of(tab);
+    let place = &*crate::chrome::place::of(tab);
     let system = &s.system;
     let on = |item| items.shows(item);
     let local = place.ssh.is_none();

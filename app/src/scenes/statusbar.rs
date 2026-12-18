@@ -46,5 +46,5 @@ pub fn all_scene(s: &mut State) {
 pub fn settings_scene(s: &mut State) {
     default_scene(s);
     s.modal = true;
-    s.section = crate::chrome::settings::Section::StatusBar;
+    s.section = crate::chrome::settings_view::Section::StatusBar;
 }

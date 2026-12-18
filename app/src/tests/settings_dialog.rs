@@ -4,13 +4,13 @@ use super::*;
 
 #[test]
 fn every_settings_section_fits_inside_the_dialog() {
-    for section in chrome::settings::Section::ALL {
+    for section in chrome::settings_view::Section::ALL {
         let mut state = init();
         state.open_settings();
         state.section = section;
         let rt = frame_with(state);
         let [x, ..] = rect(&rt, "settings-nav");
-        let w = chrome::settings::W;
+        let w = chrome::settings_view::W;
         let [cx, _, cw, _] = rect(&rt, "settings-content");
         assert!(cx + cw <= x + w + 0.5, "{section:?}: content runs past the dialog");
         for key in ["ssh-tint", "show-ip", "shell-integration", "status-bar", "ligatures"] {

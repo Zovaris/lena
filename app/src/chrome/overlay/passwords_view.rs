@@ -4,11 +4,11 @@
 
 use rune::{Align, El, Side, el, icon, row, secret_input, text};
 
-use super::hosts::{boxed, button, field, row_button};
-use super::settings::{group, hint, label};
-use super::{icons, keycap, ui};
 use crate::State;
 use crate::actions::Action;
+use crate::chrome::hosts_view::{boxed, button, field, row_button};
+use crate::chrome::settings_view::{group, hint, label};
+use crate::chrome::{icons, keycap, ui};
 use crate::panes::Pane;
 use crate::passwords::Entry;
 use crate::theme::{cell_h, cell_w, color, p};

@@ -5,18 +5,13 @@
 //! status bar runs along the bottom, unless the settings or ⇧⌘J hide it. The panes fill what
 //! they leave. The settings modal opens over all of it.
 
-pub mod caption;
-pub mod context;
-pub mod controls;
-pub mod help;
-pub mod hosts;
-pub mod icons;
-pub mod passwords;
-pub mod place;
-pub mod settings;
-pub mod sidebar;
-pub mod statusbar;
-pub mod tabbar;
+mod kit;
+mod overlay;
+mod shell;
+
+pub use kit::{controls, icons};
+pub use overlay::{help, hosts_view, passwords_view, settings_view};
+pub use shell::{caption, context, place, sidebar, statusbar, tabbar};
 
 use rune::{Cx, El, Family, Icon, TextStyle, Titlebar, el, icon, text};
 

@@ -142,13 +142,13 @@ pub const SCENES: &[Scene] = &[
         chrome_scene(s);
         s.hosts = crate::hosts::sample();
         s.modal = true;
-        s.section = crate::chrome::settings::Section::SshHosts;
+        s.section = crate::chrome::settings_view::Section::SshHosts;
     }),
     ("passwords", |s| {
         chrome_scene(s);
         s.vault = passwords::sample();
         s.modal = true;
-        s.section = crate::chrome::settings::Section::Passwords;
+        s.section = crate::chrome::settings_view::Section::Passwords;
     }),
     ("password-prompt", |s| {
         scene(s, SUDO);

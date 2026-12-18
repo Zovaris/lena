@@ -4,7 +4,7 @@
 
 use rune::{El, Icon, el, icon, row, text};
 
-use super::{mono, ui};
+use crate::chrome::{mono, ui};
 use crate::theme::{color, p};
 
 /// The height of a button, a segmented control and a one-line field.

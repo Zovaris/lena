@@ -5,9 +5,9 @@
 
 use rune::{El, Icon, el, icon, row, text};
 
-use super::{icons, keycap_text, mono, ui};
 use crate::State;
 use crate::actions::Action;
+use crate::chrome::{icons, keycap_text, mono, ui};
 use crate::settings::{Layout, Tint};
 use crate::theme::{Font, Rgb, Theme, color, p};
 
@@ -172,8 +172,8 @@ pub fn view(s: &State) -> Option<El> {
         Section::Terminal => terminal(s),
         Section::StatusBar => status_bar(s),
         Section::Shortcuts => shortcuts(),
-        Section::SshHosts => super::hosts::section(s),
-        Section::Passwords => super::passwords::section(s),
+        Section::SshHosts => crate::chrome::hosts_view::section(s),
+        Section::Passwords => crate::chrome::passwords_view::section(s),
     };
     let content = rune::col()
         .key("settings-content")
@@ -218,7 +218,7 @@ pub fn view(s: &State) -> Option<El> {
             .h_full()
             .center()
             // Clear of the window buttons' strip in a small window.
-            .pt(super::TOP + 6.0)
+            .pt(crate::chrome::TOP + 6.0)
             .pb(24.0)
             .px(24.0)
             .fill(rune::Color::srgb_u8(0x08, 0x09, 0x0a).alpha(if p().light { 0.3 } else { 0.62 }))
@@ -382,7 +382,7 @@ fn layout(s: &State) -> El {
             "Context panel",
             Some("Git, Docker, system and network for the focused tab"),
             s.settings.context_panel,
-            super::context::toggle,
+            crate::chrome::context::toggle,
         ))
         .child(switch(
             "group-tabs".into(),
@@ -599,7 +599,7 @@ fn status_bar(s: &State) -> El {
                     s.changed(&[item.key()]);
                 })
                 .child(
-                    icon(super::statusbar::glyph(item), 14.0)
+                    icon(crate::chrome::statusbar::glyph(item), 14.0)
                         .color(color(p().faint))
                         .icon_stroke_scale(0.875),
                 )
@@ -642,7 +642,7 @@ fn status_bar(s: &State) -> El {
                 )),
         )
         .child(
-            super::statusbar::bar(s, items, PREVIEW_W, true)
+            crate::chrome::statusbar::bar(s, items, PREVIEW_W, true)
                 .w_full()
                 .h(30.0)
                 .px(8.0)
@@ -775,9 +775,9 @@ fn shortcuts() -> El {
         .w_full()
         .gap(12.0)
         .children(
-            super::help::groups("")
+            crate::chrome::help::groups("")
                 .into_iter()
-                .map(|(c, rows)| super::help::group("shortcut-group", c, rows)),
+                .map(|(c, rows)| crate::chrome::help::group("shortcut-group", c, rows)),
         )
         .child(hint("⌘+, ⌘− and ⌘0 make the font bigger, smaller or the default size."))
 }

@@ -44,7 +44,7 @@ pub struct State {
     pub(crate) over_close: Option<usize>,
     /// Whether the settings modal is open, and the section it shows.
     pub(crate) modal: bool,
-    pub(crate) section: chrome::settings::Section,
+    pub(crate) section: chrome::settings_view::Section,
     /// The config file the settings modal writes to; `None` in scenes and tests.
     pub(crate) config: Option<PathBuf>,
     /// The projects picker or the command palette, while one is open.
@@ -310,7 +310,7 @@ pub(crate) fn init() -> State {
         hovered: None,
         over_close: None,
         modal: false,
-        section: chrome::settings::Section::default(),
+        section: chrome::settings_view::Section::default(),
         config: None,
         picker: None,
         help: None,
