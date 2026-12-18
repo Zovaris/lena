@@ -132,10 +132,11 @@ impl Picker {
         Picker::new(Kind::Palette, items)
     }
 
-    /// Every host, with an icon for where it comes from and whether a Tailscale peer is online.
+    /// Every host that answers SSH, with an icon for where it comes from and whether a
+    /// Tailscale peer is online.
     pub fn hosts(hosts: &crate::hosts::Hosts) -> Self {
         let items = hosts
-            .all()
+            .connectable()
             .into_iter()
             .map(|h| Item {
                 detail: h.detail(),

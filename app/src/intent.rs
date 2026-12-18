@@ -82,6 +82,8 @@ pub enum Intent {
     /// Loads a saved host into the form.
     EditHost(String),
     RemoveHost(String),
+    /// Shows or hides, on the hosts page, the hosts and devices that cannot be connected to.
+    ShowAllHosts,
     /// Saves the password being typed to the Keychain.
     SavePassword,
     /// Removes a saved password from the Keychain.

@@ -62,3 +62,16 @@ fn font_size_shortcuts_step_and_reset_within_range() {
     s.step_opacity(-1.0);
     assert_eq!(s.settings.opacity, 0.5);
 }
+
+#[test]
+fn the_mode_tiles_are_small_and_start_at_the_section_edge() {
+    let mut state = init();
+    state.open_settings();
+    state.section = chrome::settings_view::Section::Appearance;
+    let rt = frame_with(state);
+    let modes = rect(&rt, "appearance-modes");
+    let section = rect(&rt, "section-mode");
+    assert_eq!(modes[0], section[0], "aligned left with the section");
+    let tile = rect(&rt, "appearance-system");
+    assert!(tile[2] <= 90.0 && tile[3] <= 80.0, "small tiles, label below: {tile:?}");
+}

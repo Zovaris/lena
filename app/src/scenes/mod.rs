@@ -185,12 +185,12 @@ pub const SCENES: &[Scene] = &[
     }),
     ("groups", groups_scene),
     ("hosts", hosts_scene),
-    ("hosts-settings", |s| {
-        chrome_scene(s);
-        s.hosts = crate::hosts::sample();
-        s.modal = true;
-        s.section = crate::chrome::settings_view::Section::SshHosts;
+    ("hosts-settings", |s| hosts_settings(s, false)),
+    ("hosts-settings-light", |s| {
+        hosts_settings(s, false);
+        s.settings.appearance = theme::Appearance::Light;
     }),
+    ("hosts-settings-all", |s| hosts_settings(s, true)),
     ("passwords", |s| {
         chrome_scene(s);
         s.vault = passwords::sample();
@@ -209,6 +209,15 @@ pub const SCENES: &[Scene] = &[
         }
     }),
     // The same chrome in Spanish, to catch text that runs longer than the English it replaces.
+    ("es-hosts-settings", |s| {
+        hosts_settings(s, false);
+        spanish(s);
+    }),
+    ("es-hosts-settings-light", |s| {
+        hosts_settings(s, false);
+        s.settings.appearance = theme::Appearance::Light;
+        spanish(s);
+    }),
     ("es-chrome", |s| {
         chrome_scene(s);
         spanish(s);

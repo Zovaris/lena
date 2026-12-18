@@ -41,6 +41,8 @@ pub struct Peer {
     pub ip: Option<String>,
     pub online: bool,
     pub os: String,
+    /// Whether it runs Tailscale SSH, which `status` shows by listing its SSH host keys.
+    pub ssh: bool,
 }
 
 impl Tailnet {
@@ -124,6 +126,10 @@ fn peer(v: &Value) -> Option<Peer> {
         ip: ipv4(v),
         online: v.get("Online").and_then(Value::as_bool).unwrap_or(false),
         os: str_of("OS").to_string(),
+        ssh: v
+            .get("sshHostKeys")
+            .and_then(Value::as_array)
+            .is_some_and(|keys| !keys.is_empty()),
     })
 }
 
@@ -227,21 +233,23 @@ impl Watcher {
 /// A tailnet for scenes and tests.
 #[cfg(any(test, feature = "tooling"))]
 pub fn sample() -> Tailnet {
-    let peer = |name: &str, ip: &str, online: bool, os: &str| Peer {
+    let peer = |name: &str, ip: &str, online: bool, os: &str, ssh: bool| Peer {
         name: name.into(),
         dns: Some(format!("{name}.tail1234.ts.net")),
         ip: Some(ip.into()),
         online,
         os: os.into(),
+        ssh,
     };
     Tailnet {
         name: "me@example.com".into(),
         state: "Running".into(),
         ip: Some("100.101.7.42".into()),
         peers: vec![
-            peer("mini", "100.88.12.3", true, "macOS"),
-            peer("nas", "100.92.40.17", true, "linux"),
-            peer("pi", "100.71.5.9", false, "linux"),
+            peer("mini", "100.88.12.3", true, "macOS", true),
+            peer("nas", "100.92.40.17", true, "linux", false),
+            peer("phone", "100.77.2.8", true, "iOS", false),
+            peer("pi", "100.71.5.9", false, "linux", false),
         ],
     }
 }
@@ -258,7 +266,7 @@ mod tests {
       "Self": {"HostName": "laptop", "DNSName": "laptop.tail1234.ts.net.", "TailscaleIPs": ["100.101.7.42", "fd7a:115c:a1e0::1"], "Online": true},
       "Peer": {
         "nodekey:1": {"HostName": "pi", "DNSName": "pi.tail1234.ts.net.", "OS": "linux", "TailscaleIPs": ["fd7a::2", "100.71.5.9"], "Online": false},
-        "nodekey:2": {"HostName": "Mini", "DNSName": "mini.tail1234.ts.net.", "OS": "macOS", "TailscaleIPs": ["100.88.12.3"], "Online": true},
+        "nodekey:2": {"HostName": "Mini", "DNSName": "mini.tail1234.ts.net.", "OS": "macOS", "TailscaleIPs": ["100.88.12.3"], "Online": true, "sshHostKeys": ["ssh-ed25519 AAAA"]},
         "nodekey:3": {"HostName": "", "DNSName": "nas.tail1234.ts.net.", "OS": "linux", "TailscaleIPs": ["100.92.40.17"], "Online": true},
         "nodekey:4": {"HostName": "", "DNSName": "", "TailscaleIPs": []}
       }
@@ -279,6 +287,12 @@ mod tests {
             "the IPv4 address, not the IPv6 one"
         );
         assert_eq!(t.peers[0].target(), "mini.tail1234.ts.net");
+        let ssh: Vec<bool> = t.peers.iter().map(|p| p.ssh).collect();
+        assert_eq!(
+            ssh,
+            [true, false, false],
+            "only peers listing SSH host keys run Tailscale SSH"
+        );
     }
 
     #[test]

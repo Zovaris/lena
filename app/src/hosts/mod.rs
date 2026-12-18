@@ -3,11 +3,20 @@
 //! (read, never written), the Tailscale peers, and the hosts recently reached over `ssh` in this
 //! terminal (`~/.config/lena/recent-hosts`). A name listed by more than one source shows
 //! once, from the first of them in that order.
+//!
+//! Only hosts that answer SSH can be connected to: a Tailscale peer must be online and either
+//! run Tailscale SSH or answer on port 22 (asked once, off the UI thread, each time the hosts
+//! page or picker opens), and a `~/.ssh/config` host that only serves Git (GitHub and the like)
+//! is never offered.
 
 pub mod config;
 pub mod tailscale;
 
+use std::collections::HashMap;
+use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, channel};
+use std::time::Duration;
 
 use config::Entry;
 use rune::{TextEdit, Waker};
@@ -15,6 +24,50 @@ use tailscale::{Tailnet, Watcher};
 
 /// How many recent hosts are kept.
 const RECENT: usize = 12;
+/// How long a peer may take to answer on port 22.
+const PROBE_TIMEOUT: Duration = Duration::from_millis(300);
+/// Hosts that serve Git over SSH but give no shell.
+const GIT_HOSTS: &[&str] = &[
+    "github.com",
+    "gitlab.com",
+    "bitbucket.org",
+    "ssh.dev.azure.com",
+    "codeberg.org",
+];
+
+/// Whether a host can be reached over SSH.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reach {
+    /// It answers SSH, or (for hosts the user named) is assumed to.
+    Ssh,
+    /// A Tailscale peer whose port 22 is still being asked.
+    Checking,
+    /// A Tailscale peer that is online without SSH.
+    NoSsh,
+    /// A Tailscale peer that is offline.
+    Offline,
+    /// A Git service: `ssh` reaches it, but there is no shell.
+    GitOnly,
+}
+
+impl Reach {
+    /// What a row says instead of offering Connect; `None` when it can be connected to.
+    pub fn label(self) -> Option<&'static str> {
+        match self {
+            Reach::Ssh => None,
+            Reach::Checking => Some(crate::t!("hosts.reach.checking")),
+            Reach::NoSsh => Some(crate::t!("hosts.reach.no-ssh")),
+            Reach::Offline => Some(crate::t!("hosts.reach.offline")),
+            Reach::GitOnly => Some(crate::t!("hosts.reach.git-only")),
+        }
+    }
+}
+
+/// Whether a host only serves Git: a known Git service, or an entry whose user is `git`.
+pub fn git_only(name: &str, hostname: Option<&str>, user: Option<&str>) -> bool {
+    let known = |h: &str| GIT_HOSTS.iter().any(|g| h.eq_ignore_ascii_case(g));
+    known(name) || hostname.is_some_and(known) || user == Some("git")
+}
 
 /// Where a host comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,9 +99,15 @@ pub struct Host {
     pub kind: Kind,
     /// Whether a Tailscale peer is online; `None` for other hosts.
     pub online: Option<bool>,
+    pub reach: Reach,
 }
 
 impl Host {
+    /// Whether it can be connected to.
+    pub fn connectable(&self) -> bool {
+        self.reach == Reach::Ssh
+    }
+
     /// The command that connects to it. Hosts from `~/.ssh/config` and recent ones go by name,
     /// so `ssh` applies the config; saved hosts spell out what they set.
     pub fn argv(&self) -> Vec<String> {
@@ -157,6 +216,15 @@ pub struct Hosts {
     pub recent: Vec<String>,
     pub tailnet: Option<Tailnet>,
     pub draft: Draft,
+    /// Whether port 22 answered on each Tailscale peer asked, by peer name.
+    pub ports: HashMap<String, bool>,
+    /// Whether the hosts page lists hosts and devices that cannot be connected to.
+    pub show_all: bool,
+    /// Whether the hosts page or picker is open, so a newly seen peer is asked at once.
+    pub showing: bool,
+    /// The answers of the port 22 check under way.
+    probe: Option<Receiver<(String, bool)>>,
+    wake: Option<Waker>,
     /// Where the saved and recent hosts live; `None` in scenes and tests, which write nothing.
     dir: Option<PathBuf>,
     watcher: Option<Watcher>,
@@ -175,19 +243,102 @@ impl Hosts {
             tailnet: None,
             draft: Draft::default(),
             dir,
-            watcher: Watcher::start(wake),
+            watcher: Watcher::start(wake.clone()),
+            wake: Some(wake),
+            ..Hosts::default()
         }
     }
 
-    /// Takes Tailscale's latest answer; true when it changed.
+    /// Takes Tailscale's latest answer and the port checks' answers; true when either changed.
     pub fn poll(&mut self) -> bool {
-        match self.watcher.as_ref().and_then(Watcher::latest) {
-            Some(tailnet) => {
-                self.tailnet = tailnet;
-                true
+        let mut changed = false;
+        if let Some(rx) = &self.probe {
+            for (name, open) in rx.try_iter() {
+                changed |= self.ports.insert(name, open) != Some(open);
             }
-            None => false,
+            if let Err(std::sync::mpsc::TryRecvError::Disconnected) = rx.try_recv() {
+                self.probe = None;
+            }
         }
+        if let Some(tailnet) = self.watcher.as_ref().and_then(Watcher::latest) {
+            self.tailnet = tailnet;
+            if self.showing {
+                self.check(false);
+            }
+            changed = true;
+        }
+        changed
+    }
+
+    /// Notes whether the hosts page or picker is showing; opening it asks every online peer
+    /// without Tailscale SSH whether port 22 answers.
+    pub fn show(&mut self, showing: bool) {
+        if showing && !self.showing {
+            self.check(true);
+        }
+        self.showing = showing;
+    }
+
+    /// Asks the online peers without Tailscale SSH (all of them, or only those not asked yet)
+    /// whether port 22 answers, each on its own short-lived thread. Does nothing without a waker
+    /// (scenes and tests) or while a check is under way.
+    fn check(&mut self, all: bool) {
+        let Some(wake) = self.wake.clone() else { return };
+        if self.probe.is_some() {
+            return;
+        }
+        let peers: Vec<(String, String)> = self
+            .tailnet
+            .iter()
+            .filter(|t| t.connected())
+            .flat_map(|t| &t.peers)
+            .filter(|p| p.online && !p.ssh && (all || !self.ports.contains_key(&p.name)))
+            .filter_map(|p| Some((p.name.clone(), p.ip.clone()?)))
+            .collect();
+        if peers.is_empty() {
+            return;
+        }
+        let (tx, rx) = channel();
+        for (name, ip) in peers {
+            let (tx, wake) = (tx.clone(), wake.clone());
+            let spawned = std::thread::Builder::new().name("ssh-probe".into()).spawn(move || {
+                let open = ip
+                    .parse::<std::net::IpAddr>()
+                    .is_ok_and(|ip| TcpStream::connect_timeout(&SocketAddr::new(ip, 22), PROBE_TIMEOUT).is_ok());
+                let _ = tx.send((name, open));
+                wake();
+            });
+            if spawned.is_err() {
+                return;
+            }
+        }
+        self.probe = Some(rx);
+    }
+
+    /// How a Tailscale peer can be reached.
+    fn peer_reach(&self, p: &tailscale::Peer) -> Reach {
+        match (p.online, p.ssh, self.ports.get(&p.name)) {
+            (false, _, _) => Reach::Offline,
+            (true, true, _) | (true, false, Some(true)) => Reach::Ssh,
+            (true, false, Some(false)) => Reach::NoSsh,
+            (true, false, None) => Reach::Checking,
+        }
+    }
+
+    /// The hosts that can be connected to, for the picker.
+    pub fn connectable(&self) -> Vec<Host> {
+        self.all().into_iter().filter(Host::connectable).collect()
+    }
+
+    /// The hosts page's two lists: the SSH hosts (saved, `~/.ssh/config`, recent) and the
+    /// Tailscale devices, each without what cannot be connected to unless [`Hosts::show_all`];
+    /// a device still being checked always shows.
+    pub fn sections(&self) -> (Vec<Host>, Vec<Host>) {
+        let keep = |h: &Host| self.show_all || h.connectable() || h.reach == Reach::Checking;
+        self.all()
+            .into_iter()
+            .filter(keep)
+            .partition(|h| h.kind != Kind::Tailscale)
     }
 
     /// Every host, each name once: saved, then `~/.ssh/config`, Tailscale peers and recent ones.
@@ -205,6 +356,11 @@ impl Hosts {
             port: e.port,
             kind,
             online: None,
+            reach: if kind == Kind::Config && git_only(&e.alias, e.hostname.as_deref(), e.user.as_deref()) {
+                Reach::GitOnly
+            } else {
+                Reach::Ssh
+            },
         };
         self.saved.iter().for_each(|e| push(of(e, Kind::Saved)));
         self.config.iter().for_each(|e| push(of(e, Kind::Config)));
@@ -216,6 +372,7 @@ impl Hosts {
                 port: None,
                 kind: Kind::Tailscale,
                 online: Some(p.online),
+                reach: self.peer_reach(p),
             });
         }
         for name in &self.recent {
@@ -226,6 +383,11 @@ impl Hosts {
                 port: None,
                 kind: Kind::Recent,
                 online: None,
+                reach: if git_only(name, None, None) {
+                    Reach::GitOnly
+                } else {
+                    Reach::Ssh
+                },
             });
         }
         out
@@ -325,89 +487,14 @@ pub fn sample() -> Hosts {
         config: vec![
             entry("github.com", None, Some("git"), None),
             entry("db-prod", Some("10.0.9.4"), Some("admin"), None),
+            entry("forge", Some("git.example.com"), Some("git"), None),
         ],
         recent: vec!["web-1".into(), "build-box".into()],
         tailnet: Some(tailscale::sample()),
+        ports: HashMap::from([("nas".into(), true), ("phone".into(), false)]),
         ..Hosts::default()
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn sources_merge_with_each_name_once_and_offline_tailnets_hidden() {
-        let mut hosts = sample();
-        let all = hosts.all();
-        let names: Vec<(&str, Kind)> = all.iter().map(|h| (h.name.as_str(), h.kind)).collect();
-        assert_eq!(
-            names,
-            [
-                ("web-1", Kind::Saved),
-                ("staging", Kind::Saved),
-                ("github.com", Kind::Config),
-                ("db-prod", Kind::Config),
-                ("mini", Kind::Tailscale),
-                ("nas", Kind::Tailscale),
-                ("pi", Kind::Tailscale),
-                ("build-box", Kind::Recent),
-            ]
-        );
-        assert_eq!(all[6].online, Some(false));
-        hosts.tailnet.as_mut().unwrap().state = "Stopped".into();
-        assert!(hosts.all().iter().all(|h| h.kind != Kind::Tailscale));
-    }
-
-    #[test]
-    fn each_kind_connects_its_own_way() {
-        let all = sample().all();
-        let argv = |name: &str| all.iter().find(|h| h.name == name).unwrap().argv().join(" ");
-        assert_eq!(argv("web-1"), "ssh -p 2222 deploy@10.0.4.12");
-        assert_eq!(argv("staging"), "ssh ops@staging.example.com");
-        assert_eq!(argv("db-prod"), "ssh db-prod", "ssh applies the config itself");
-        assert_eq!(argv("mini"), "ssh mini.tail1234.ts.net");
-        assert_eq!(argv("build-box"), "ssh build-box");
-        let detail = |name: &str| all.iter().find(|h| h.name == name).unwrap().detail();
-        assert_eq!(detail("web-1"), "deploy@10.0.4.12:2222");
-        assert_eq!(detail("build-box"), "recent");
-    }
-
-    #[test]
-    fn recent_hosts_move_to_the_front_once() {
-        let mut hosts = Hosts::default();
-        assert!(hosts.remember("a"));
-        assert!(hosts.remember("b"));
-        assert!(!hosts.remember("b"), "already the most recent");
-        assert!(hosts.remember("a"));
-        assert_eq!(hosts.recent, ["a", "b"]);
-        for i in 0..20 {
-            hosts.remember(&format!("h{i}"));
-        }
-        assert_eq!(hosts.recent.len(), RECENT);
-        assert_eq!(recent("x\n\ny\nx\n"), ["x", "y"]);
-    }
-
-    #[test]
-    fn the_form_adds_edits_and_removes_saved_hosts() {
-        let mut hosts = Hosts::default();
-        hosts.draft.name = TextEdit::new("box");
-        hosts.draft.port = TextEdit::new("http");
-        assert!(!hosts.save_draft());
-        assert!(hosts.draft.error.as_deref().unwrap().contains("port"));
-        hosts.draft.port = TextEdit::new("2200");
-        hosts.draft.hostname = TextEdit::new(" 10.0.0.5 ");
-        assert!(hosts.save_draft());
-        assert_eq!(hosts.saved[0].hostname.as_deref(), Some("10.0.0.5"));
-        assert_eq!(hosts.draft.editing, None, "the form empties after a save");
-        hosts.draft.name = TextEdit::new("box");
-        assert!(!hosts.save_draft(), "the name is taken");
-        hosts.edit("box");
-        hosts.draft.user = TextEdit::new("me");
-        assert!(hosts.save_draft());
-        assert_eq!(hosts.saved.len(), 1);
-        assert_eq!(hosts.saved[0].user.as_deref(), Some("me"));
-        hosts.remove("box");
-        assert!(hosts.saved.is_empty());
-    }
-}
+mod tests;

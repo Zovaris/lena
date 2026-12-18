@@ -35,6 +35,8 @@ pub(super) struct Screen {
     /// A row that follows the scrollback as it is trimmed, and its absolute line, which keeps
     /// [`Self::first`] right.
     pub(super) anchor: Option<(TrackedGridRef, u64)>,
+    /// Whether the shell has finished drawing its first prompt.
+    pub(super) prompted: bool,
 }
 
 impl Screen {
@@ -60,6 +62,7 @@ impl Screen {
             blocks: Blocks::default(),
             first: 0,
             anchor: None,
+            prompted: false,
         };
         screen.colors()?;
         Ok(screen)

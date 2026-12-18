@@ -197,6 +197,22 @@ pub(crate) const SCENES: &[Scene] = &[
         at: 2.5,
     },
     Scene {
+        name: "hosts-settings-light",
+        at: 2.5,
+    },
+    Scene {
+        name: "hosts-settings-all",
+        at: 2.5,
+    },
+    Scene {
+        name: "es-hosts-settings",
+        at: 2.5,
+    },
+    Scene {
+        name: "es-hosts-settings-light",
+        at: 2.5,
+    },
+    Scene {
         name: "passwords",
         at: 2.5,
     },
