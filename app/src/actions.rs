@@ -241,6 +241,7 @@ pub const ACTIONS: &[Entry] = &[
         "Toggle system panel",
         Chord::cmd(Char('m')).shift(),
     ),
+    unbound(A::Tool(Tool::Btop), "Open btop"),
     entry(A::ToggleSidebar, "Toggle sidebar", Chord::cmd(Char('b'))),
     entry(A::ContextPanel, "Toggle context panel", Chord::cmd(Char('b')).shift()),
     entry(A::FocusMode, "Toggle focus mode", Chord::cmd(Char('.'))),

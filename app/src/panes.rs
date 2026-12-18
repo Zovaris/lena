@@ -76,7 +76,9 @@ pub enum Tool {
     /// `gh pr list`.
     PullRequests,
     Docker,
+    /// The native system monitor, drawn by [`crate::sysmon`] rather than run in a terminal.
     System,
+    Btop,
 }
 
 /// Says `tool` is missing, with the command that installs it, and waits for Return to close.
@@ -109,7 +111,7 @@ impl Tool {
                  command -v docker >/dev/null 2>&1 || { printf 'docker is not installed. Press Return to close.'; read _; exit; }; \
                  while :; do printf '\\033[H\\033[2J'; docker ps; sleep 2; done"
                 .into(),
-            Tool::System => format!(
+            Tool::System | Tool::Btop => format!(
                 "command -v btop >/dev/null 2>&1 && exec btop; {}",
                 missing("btop", "brew install btop")
             ),
@@ -129,7 +131,13 @@ impl Tool {
             Tool::PullRequests => "pull requests",
             Tool::Docker => "docker",
             Tool::System => "system",
+            Tool::Btop => "btop",
         }
+    }
+
+    /// Whether the app draws the tool itself, so its pane runs no terminal.
+    pub fn native(self) -> bool {
+        self == Tool::System
     }
 
     /// Whether the tool works on a repository, and so starts at its top folder.
@@ -622,6 +630,9 @@ impl Pane {
 
     /// Starts the shell at the size last requested.
     pub fn start(&mut self, wake: Waker) {
+        if matches!(self.kind, PaneKind::Tool(tool) if tool.native()) {
+            return;
+        }
         let (cols, rows) = self.requested.get();
         match vt::spawn(&self.argv, self.start_in.as_deref(), cols, rows, self.scrollback, wake) {
             Ok(term) => self.term = Some(term),
@@ -1102,7 +1113,7 @@ mod tests {
             (Tool::Git, "brew install lazygit"),
             (Tool::Diff, "brew install hunk"),
             (Tool::PullRequests, "brew install gh"),
-            (Tool::System, "brew install btop"),
+            (Tool::Btop, "brew install btop"),
         ] {
             let script = tool.script();
             assert!(script.contains(install), "{script}");

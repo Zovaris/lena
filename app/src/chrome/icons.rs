@@ -162,3 +162,21 @@ pub static CIRCLE_DASHED: Icon = lucide!(
     "circle-dashed",
     r#"<path d="M10.1 2.182a10 10 0 0 1 3.8 0"/><path d="M13.9 21.818a10 10 0 0 1-3.8 0"/><path d="M17.609 3.721a10 10 0 0 1 2.69 2.7"/><path d="M2.182 13.9a10 10 0 0 1 0-3.8"/><path d="M20.279 17.609a10 10 0 0 1-2.7 2.69"/><path d="M21.818 10.1a10 10 0 0 1 0 3.8"/><path d="M3.721 6.391a10 10 0 0 1 2.7-2.69"/><path d="M6.391 20.279a10 10 0 0 1-2.69-2.7"/>"#
 );
+pub static HARD_DRIVE: Icon = lucide!(
+    "hard-drive",
+    r#"<line x1="22" x2="2" y1="12" y2="12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" x2="6.01" y1="16" y2="16"/><line x1="10" x2="10.01" y1="16" y2="16"/>"#
+);
+pub static ARROW_DOWN: Icon = lucide!("arrow-down", r#"<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>"#);
+pub static ARROW_UP: Icon = lucide!("arrow-up", r#"<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>"#);
+pub static ZAP: Icon = lucide!(
+    "zap",
+    r#"<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>"#
+);
+pub static MONITOR: Icon = lucide!(
+    "monitor",
+    r#"<rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/>"#
+);
+pub static GAUGE: Icon = lucide!(
+    "gauge",
+    r#"<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>"#
+);

@@ -25,6 +25,7 @@ mod quick;
 mod selection;
 mod settings;
 mod shell;
+mod sysmon;
 mod tab;
 mod theme;
 mod update;
@@ -130,6 +131,7 @@ const SCENES: &[Scene] = &[
     ("flood", |s| scene(s, "seq -f '%.0f' 1 1000000; exec cat")),
     ("flood-cat", |s| scene(s, FLOOD_CAT)),
     ("split", split_scene),
+    ("system", system_scene),
     ("quick-select", |s| scene(s, QUICK)),
     ("blocks", |s| {
         scene(s, BLOCKS);
@@ -177,6 +179,19 @@ fn split_scene(s: &mut State) {
         body_area(SIZE, s.sidebar, s.settings.status_bar, false),
         vt::DEFAULT_SCALE,
     );
+}
+
+/// The system monitor zoomed over a shell, with a fixed minute of readings.
+fn system_scene(s: &mut State) {
+    scene(s, IDLE);
+    let tab = &mut s.tabs[0];
+    tab.open_tool(Tool::System, Split::Right, None);
+    tab.layout.toggle_zoom();
+    tab.fit(
+        body_area(SIZE, s.sidebar, s.settings.status_bar, false),
+        vt::DEFAULT_SCALE,
+    );
+    s.monitor = sysmon::fixture();
 }
 
 /// A short prompt with `git status`, then `cat` to stay open.
@@ -454,6 +469,8 @@ pub struct State {
     picker: Option<Picker>,
     /// The help overlay (⌘/), while it is open.
     help: Option<chrome::help::Help>,
+    /// The system monitor's readings, sampled while a system pane shows.
+    monitor: sysmon::Monitor,
     /// The last update check's answer, and the check while it runs.
     update: update::Status,
     check: Option<update::Check>,
@@ -786,6 +803,7 @@ fn init() -> State {
         config: None,
         picker: None,
         help: None,
+        monitor: sysmon::Monitor::default(),
         update: update::Status::default(),
         check: None,
     }
@@ -839,6 +857,7 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
     }
     changed |= track(s);
     changed |= chrome::help::poll(s);
+    changed |= sysmon::poll(s);
     let title = s.tabs[s.active].title();
     if title != s.title {
         tx.set_title(title.clone());
@@ -902,6 +921,9 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
     if s.picker.is_some() {
         return on_picker_key(s, ev, tx);
+    }
+    if sysmon::focused(s) && sysmon::on_key(&mut s.monitor, ev) {
+        return true;
     }
     let tab = s.tabs[s.active].focused_mut();
     if let Some(hits) = tab.quick.take() {
@@ -1145,7 +1167,11 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let mut bars = Vec::new();
     for &(id, rect) in &rects {
         let Some(pane) = tab.pane(id) else { continue };
-        body = body.child(pane_view(pane, rect, (dim && id != focus).then_some(surface)));
+        let dim = (dim && id != focus).then_some(surface);
+        body = body.child(match pane.kind {
+            panes::PaneKind::Tool(tool) if tool.native() => sysmon::view::view(&s.monitor, id, rect, dim),
+            _ => pane_view(pane, rect, dim),
+        });
         bars.extend(scrollbar(pane, grid_origin(s.sidebar_shown(), rect)));
     }
     for d in dividers {

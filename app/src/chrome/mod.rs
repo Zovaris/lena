@@ -98,11 +98,11 @@ pub fn on_open_settings(s: &mut State) {
     s.open_settings();
 }
 
-fn ui(size: f32, weight: f32) -> TextStyle {
+pub(crate) fn ui(size: f32, weight: f32) -> TextStyle {
     TextStyle::new(size, weight).family(Family::Named(UI_FAMILY))
 }
 
-fn mono(size: f32, weight: f32) -> TextStyle {
+pub(crate) fn mono(size: f32, weight: f32) -> TextStyle {
     TextStyle::new(size, weight).family(Family::Mono)
 }
 
