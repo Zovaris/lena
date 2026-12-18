@@ -128,6 +128,21 @@ impl Tool {
         vec![shell, "-lc".into(), self.script()]
     }
 
+    /// The tool [`Self::name`] names.
+    pub fn from_name(name: &str) -> Option<Tool> {
+        [
+            Tool::GitView,
+            Tool::Git,
+            Tool::Diff,
+            Tool::PullRequests,
+            Tool::Docker,
+            Tool::System,
+            Tool::Btop,
+        ]
+        .into_iter()
+        .find(|t| t.name() == name)
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Tool::GitView => "git",
@@ -176,6 +191,16 @@ impl Node {
         match self {
             Node::Leaf(id) => *id,
             Node::Pair { a, .. } => a.first(),
+        }
+    }
+
+    fn ids(&self, out: &mut Vec<PaneId>) {
+        match self {
+            Node::Leaf(id) => out.push(*id),
+            Node::Pair { a, b, .. } => {
+                a.ids(out);
+                b.ids(out);
+            }
         }
     }
 
@@ -299,6 +324,89 @@ impl Layout {
     pub fn ids(&self) -> Vec<PaneId> {
         let mut out = Vec::new();
         self.root.leaves(&mut out);
+        out
+    }
+
+    /// The layout as one line of words, for saving it: focus, next id, zoomed, hidden pane (`-`
+    /// for none), then the tree in prefix order (`L<id>`, or `R`/`D`, the ratio and both sides).
+    pub fn encode(&self) -> String {
+        fn node(n: &Node, out: &mut Vec<String>) {
+            match n {
+                Node::Leaf(id) => out.push(format!("L{id}")),
+                Node::Pair { split, ratio, a, b } => {
+                    out.push(if *split == Split::Right { "R" } else { "D" }.into());
+                    out.push(format!("{ratio}"));
+                    node(a, out);
+                    node(b, out);
+                }
+            }
+        }
+        let mut out = vec![
+            self.focus.to_string(),
+            self.next.to_string(),
+            u8::from(self.zoomed).to_string(),
+            self.hidden.map_or("-".into(), |h| h.to_string()),
+        ];
+        node(&self.root, &mut out);
+        out.join(" ")
+    }
+
+    /// A layout [`Self::encode`] wrote; `None` when the line is not one.
+    pub fn decode(line: &str) -> Option<Layout> {
+        fn node<'a>(words: &mut impl Iterator<Item = &'a str>, depth: usize) -> Option<Node> {
+            if depth > 64 {
+                return None;
+            }
+            let word = words.next()?;
+            if let Some(id) = word.strip_prefix('L') {
+                return Some(Node::Leaf(id.parse().ok()?));
+            }
+            let split = match word {
+                "R" => Split::Right,
+                "D" => Split::Down,
+                _ => return None,
+            };
+            let ratio: f32 = words.next()?.parse().ok()?;
+            Some(Node::Pair {
+                split,
+                ratio: ratio.clamp(MIN_RATIO, 1.0 - MIN_RATIO),
+                a: Box::new(node(words, depth + 1)?),
+                b: Box::new(node(words, depth + 1)?),
+            })
+        }
+        let mut words = line.split_whitespace();
+        let focus = words.next()?.parse().ok()?;
+        let next = words.next()?.parse().ok()?;
+        let zoomed = words.next()? == "1";
+        let hidden = match words.next()? {
+            "-" => None,
+            h => Some(h.parse().ok()?),
+        };
+        let root = node(&mut words, 0)?;
+        if words.next().is_some() {
+            return None;
+        }
+        let mut ids = Vec::new();
+        root.ids(&mut ids);
+        let mut unique = ids.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        if unique.len() != ids.len() || !ids.contains(&focus) || ids.iter().any(|id| *id >= next) {
+            return None;
+        }
+        Some(Layout {
+            root,
+            focus,
+            zoomed,
+            hidden: hidden.filter(|h| ids.contains(h)),
+            next,
+        })
+    }
+
+    /// Every pane in the tree, the hidden one included.
+    pub fn all(&self) -> Vec<PaneId> {
+        let mut out = Vec::new();
+        self.root.ids(&mut out);
         out
     }
 
@@ -546,6 +654,9 @@ pub struct Pane {
     /// Folder the shell starts in; the app's own when `None`.
     pub start_in: Option<PathBuf>,
     pub term: Option<Handle>,
+    /// The server session to attach to when the pane starts, for a pane restored from a saved
+    /// layout or the sessions picker.
+    pub session: Option<u64>,
     pub cols: u16,
     pub rows: Vec<Rc<GridRow>>,
     /// The rows built for what is on screen, by content, so a row that scrolls keeps its shape.
@@ -608,6 +719,7 @@ impl Pane {
             argv,
             start_in,
             term: None,
+            session: None,
             cols,
             rows: (0..rows).map(|_| Rc::new(empty_row())).collect(),
             shaped: Shaped::default(),
@@ -647,10 +759,42 @@ impl Pane {
             return;
         }
         let (cols, rows) = self.requested.get();
-        match vt::spawn(&self.argv, self.start_in.as_deref(), cols, rows, self.scrollback, wake) {
-            Ok(term) => self.term = Some(term),
+        let started = match crate::mux::active() {
+            Some(socket) => self.start_in_server(socket, wake),
+            None => vt::spawn(&self.argv, self.start_in.as_deref(), cols, rows, self.scrollback, wake),
+        };
+        match started {
+            Ok(term) => {
+                self.session = term.session;
+                self.term = Some(term);
+            }
             Err(e) => eprintln!("terminal: cannot start the shell: {e}"),
         }
+    }
+
+    /// Attaches to the pane's session in the server, or starts one there when it has none or
+    /// the session is gone.
+    fn start_in_server(&self, socket: &std::path::Path, wake: Waker) -> std::io::Result<Handle> {
+        let (cols, rows) = self.requested.get();
+        let size = crate::mux::proto::Size {
+            cols,
+            rows,
+            scale: self.scale.get(),
+        };
+        if let Some(id) = self.session {
+            match crate::mux::client::attach(socket, id, size, wake.clone()) {
+                Ok(term) => return Ok(term),
+                Err(e) => eprintln!("terminal: session {id} is gone ({e}); starting a new shell"),
+            }
+        }
+        crate::mux::client::spawn(
+            socket,
+            &self.argv,
+            self.start_in.as_deref(),
+            size,
+            self.scrollback,
+            wake,
+        )
     }
 
     /// Takes the rows the terminal thread published; true when any changed.

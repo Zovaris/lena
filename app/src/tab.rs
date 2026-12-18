@@ -37,6 +37,21 @@ impl Tab {
         }
     }
 
+    /// A tab put back together from a saved layout; its panes start with [`Self::start`].
+    pub fn restored(panes: Vec<Pane>, layout: Layout, drawer: Option<(PaneId, PaneId)>) -> Self {
+        Tab {
+            panes,
+            layout,
+            area: Cell::new([0.0; 4]),
+            drawer,
+        }
+    }
+
+    /// The drawer pane and the pane focused before it, once the drawer opened.
+    pub fn drawer(&self) -> Option<(PaneId, PaneId)> {
+        self.drawer
+    }
+
     pub fn focused(&self) -> &Pane {
         self.pane(self.layout.focus).unwrap_or(&self.panes[0])
     }

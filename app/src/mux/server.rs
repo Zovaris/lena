@@ -1,0 +1,349 @@
+//! The session server: owns each session's PTY and terminal (the same `vt::spawn` the app runs
+//! in-process) and forwards their batches to the one stream attached to each.
+
+use std::collections::HashMap;
+use std::io;
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::mpsc::{RecvTimeoutError, channel, sync_channel};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use super::proto::{self, ClientMsg, Info, ServerMsg, Size, Style};
+use crate::activity::Signal;
+use crate::vt::{self, Handle, ToVt};
+
+/// How long the server stays up with no session and no client.
+const IDLE: Duration = Duration::from_secs(5);
+
+/// One shell the server keeps.
+struct Session {
+    id: u64,
+    handle: Mutex<Handle>,
+    /// The attached stream and its connection number.
+    client: Mutex<Option<(u64, UnixStream)>>,
+    title: Mutex<String>,
+    cwd: Option<String>,
+    pid: Option<u32>,
+}
+
+impl Session {
+    /// Sends `msg` to the stream `conn` when it is still the attached one.
+    fn send_to(&self, conn: u64, msg: &ServerMsg) {
+        let mut client = self.client.lock().unwrap();
+        if let Some((c, stream)) = client.as_mut()
+            && *c == conn
+            && proto::send_server(stream, msg).is_err()
+        {
+            *client = None;
+        }
+    }
+}
+
+#[derive(Default)]
+struct Shared {
+    sessions: Mutex<HashMap<u64, Arc<Session>>>,
+    next_session: AtomicU64,
+    next_conn: AtomicU64,
+    /// Open connections.
+    clients: AtomicUsize,
+    /// Held while a session starts: the theme and shell-integration switches are process-wide.
+    spawning: Mutex<()>,
+}
+
+/// Binds the socket at `path` for this user only. Fails with `AddrInUse` when a server already
+/// answers there; a stale socket file is replaced.
+pub fn bind(path: &Path) -> io::Result<UnixListener> {
+    if let Some(dir) = path.parent() {
+        super::secure_dir(dir)?;
+    }
+    if path.exists() {
+        if UnixStream::connect(path).is_ok() {
+            return Err(io::Error::new(io::ErrorKind::AddrInUse, "a server already runs"));
+        }
+        std::fs::remove_file(path)?;
+    }
+    let listener = UnixListener::bind(path)?;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+    Ok(listener)
+}
+
+/// The `mux-server` subcommand: serves at `path` until idle, then removes the socket.
+pub fn main(path: PathBuf) {
+    let listener = match bind(&path) {
+        Ok(l) => l,
+        Err(e) if e.kind() == io::ErrorKind::AddrInUse => return,
+        Err(e) => {
+            eprintln!("terminal mux-server: {e}");
+            std::process::exit(1);
+        }
+    };
+    serve(listener, Some((IDLE, path)));
+}
+
+/// Accepts connections on `listener` forever, or, with `idle`, until no session and no client
+/// has been there for that long, when it removes the socket and exits.
+pub fn serve(listener: UnixListener, idle: Option<(Duration, PathBuf)>) {
+    let shared = Arc::new(Shared::default());
+    if let Some((idle, path)) = idle {
+        let shared = shared.clone();
+        std::thread::spawn(move || {
+            let mut quiet = Duration::ZERO;
+            let tick = Duration::from_millis(500);
+            loop {
+                std::thread::sleep(tick);
+                let empty = shared.sessions.lock().unwrap().is_empty() && shared.clients.load(Ordering::Acquire) == 0;
+                quiet = if empty { quiet + tick } else { Duration::ZERO };
+                if quiet >= idle {
+                    let _ = std::fs::remove_file(&path);
+                    std::process::exit(0);
+                }
+            }
+        });
+    }
+    for stream in listener.incoming() {
+        let Ok(stream) = stream else { continue };
+        if !super::same_user(&stream) {
+            continue;
+        }
+        let shared = shared.clone();
+        shared.clients.fetch_add(1, Ordering::AcqRel);
+        let _ = std::thread::Builder::new().name("mux-conn".into()).spawn(move || {
+            if let Err(e) = connection(&shared, stream)
+                && e.kind() != io::ErrorKind::UnexpectedEof
+            {
+                eprintln!("terminal mux-server: {e}");
+            }
+            shared.clients.fetch_sub(1, Ordering::AcqRel);
+        });
+    }
+}
+
+/// Serves one connection: the handshake, then requests until it attaches, then its stream.
+fn connection(shared: &Arc<Shared>, mut stream: UnixStream) -> io::Result<()> {
+    let ClientMsg::Hello { protocol, .. } = proto::recv_client(&mut stream)? else {
+        return proto::send_server(&mut stream, &ServerMsg::Error("expected hello".into()));
+    };
+    proto::send_server(
+        &mut stream,
+        &ServerMsg::Welcome {
+            protocol: proto::PROTOCOL,
+            build: super::build(),
+            pid: std::process::id(),
+        },
+    )?;
+    if protocol != proto::PROTOCOL {
+        return Ok(());
+    }
+    loop {
+        let session = match proto::recv_client(&mut stream)? {
+            ClientMsg::List => {
+                let list = shared.sessions.lock().unwrap().values().map(|s| info(s)).collect();
+                proto::send_server(&mut stream, &ServerMsg::Sessions(list))?;
+                continue;
+            }
+            ClientMsg::KillSession(id) => {
+                if let Some(s) = shared.sessions.lock().unwrap().get(&id) {
+                    s.handle.lock().unwrap().send(ToVt::Kill);
+                }
+                proto::send_server(&mut stream, &ServerMsg::Done)?;
+                continue;
+            }
+            ClientMsg::Spawn {
+                argv,
+                cwd,
+                size,
+                scrollback,
+                style,
+                integrate,
+            } => match start(shared, argv, cwd, size, scrollback as usize, &style, integrate) {
+                Ok(s) => s,
+                Err(e) => return proto::send_server(&mut stream, &ServerMsg::Error(e.to_string())),
+            },
+            ClientMsg::Attach { id, size, style } => {
+                let Some(s) = shared.sessions.lock().unwrap().get(&id).cloned() else {
+                    return proto::send_server(&mut stream, &ServerMsg::Error("no such session".into()));
+                };
+                restyle(&style);
+                s.handle.lock().unwrap().resize(size.cols, size.rows, size.scale);
+                s
+            }
+            ClientMsg::Ping(n) => {
+                proto::send_server(&mut stream, &ServerMsg::Pong(n))?;
+                continue;
+            }
+            _ => return proto::send_server(&mut stream, &ServerMsg::Error("not attached".into())),
+        };
+        return attached(shared, &session, stream);
+    }
+}
+
+fn info(s: &Session) -> Info {
+    Info {
+        id: s.id,
+        title: s.title.lock().unwrap().clone(),
+        cwd: s.cwd.clone(),
+        pid: s.pid,
+        attached: s.client.lock().unwrap().is_some(),
+    }
+}
+
+/// Applies the client's theme and font size, which the rows are colored and sized with.
+fn restyle(style: &Style) {
+    if let Some(theme) = crate::theme::Theme::from_key(&style.theme) {
+        crate::theme::set_theme(theme);
+    }
+    crate::theme::set_font(crate::theme::font(), style.font_size);
+}
+
+/// Starts a session and the thread that forwards its batches.
+fn start(
+    shared: &Arc<Shared>,
+    argv: Vec<String>,
+    cwd: Option<String>,
+    size: Size,
+    scrollback: usize,
+    style: &Style,
+    integrate: bool,
+) -> io::Result<Arc<Session>> {
+    let (wake_tx, wake_rx) = sync_channel::<()>(1);
+    let wake: rune::Waker = Arc::new(move || {
+        let _ = wake_tx.try_send(());
+    });
+    let handle = {
+        let _guard = shared.spawning.lock().unwrap();
+        restyle(style);
+        crate::shell::ENABLED.store(integrate, Ordering::Relaxed);
+        let dir = cwd.as_deref().map(Path::new).filter(|d| d.is_dir());
+        vt::spawn(&argv, dir, size.cols, size.rows, scrollback, wake)?
+    };
+    handle.resize(size.cols, size.rows, size.scale);
+    let id = shared.next_session.fetch_add(1, Ordering::AcqRel) + 1;
+    let title = argv
+        .last()
+        .cloned()
+        .or_else(|| std::env::var("SHELL").ok())
+        .unwrap_or_else(|| "shell".into());
+    let session = Arc::new(Session {
+        id,
+        pid: handle.pid,
+        handle: Mutex::new(handle),
+        client: Mutex::new(None),
+        title: Mutex::new(title),
+        cwd,
+    });
+    shared.sessions.lock().unwrap().insert(id, session.clone());
+    let (shared, s) = (shared.clone(), session.clone());
+    std::thread::Builder::new()
+        .name("mux-session".into())
+        .spawn(move || forward(&shared, &s, &wake_rx))?;
+    Ok(session)
+}
+
+/// Takes each batch the session's terminal publishes and sends it to the attached stream, or
+/// drops it while none is; ends the session when its shell exits.
+fn forward(shared: &Shared, s: &Session, wake: &std::sync::mpsc::Receiver<()>) {
+    while let Ok(()) | Err(RecvTimeoutError::Timeout) = wake.recv_timeout(Duration::from_millis(250)) {
+        let (batches, tracking, scrollable, exited) = {
+            let handle = s.handle.lock().unwrap();
+            let mut batches = Vec::new();
+            while let Some(b) = handle.try_recv() {
+                batches.push(b);
+            }
+            (
+                batches,
+                handle.mouse_tracking(),
+                handle.scrollable(),
+                handle.exited.load(Ordering::Acquire),
+            )
+        };
+        for batch in batches {
+            if let Some(Signal::Title(t)) = batch.signals.iter().rev().find(|s| matches!(s, Signal::Title(_))) {
+                *s.title.lock().unwrap() = t.clone();
+            }
+            let msg = ServerMsg::Batch {
+                batch: Box::new(batch),
+                mouse_tracking: tracking,
+                scrollable,
+            };
+            let mut client = s.client.lock().unwrap();
+            if let Some((_, stream)) = client.as_mut()
+                && proto::send_server(stream, &msg).is_err()
+            {
+                *client = None;
+            }
+        }
+        if exited {
+            break;
+        }
+    }
+    shared.sessions.lock().unwrap().remove(&s.id);
+    let mut client = s.client.lock().unwrap();
+    if let Some((_, stream)) = client.as_mut() {
+        let _ = proto::send_server(stream, &ServerMsg::Exited);
+        let _ = stream.shutdown(std::net::Shutdown::Both);
+    }
+    *client = None;
+}
+
+/// Attaches `stream` to `s`, taking it over from any other stream, and serves its requests until
+/// it closes (a detach) or kills the session.
+fn attached(shared: &Shared, s: &Arc<Session>, stream: UnixStream) -> io::Result<()> {
+    let conn = shared.next_conn.fetch_add(1, Ordering::AcqRel);
+    let mut reader = stream.try_clone()?;
+    {
+        let mut client = s.client.lock().unwrap();
+        if let Some((_, old)) = client.take() {
+            let _ = old.shutdown(std::net::Shutdown::Both);
+        }
+        let mut writer = stream;
+        proto::send_server(&mut writer, &ServerMsg::Attached { id: s.id, pid: s.pid })?;
+        *client = Some((conn, writer));
+    }
+    s.handle.lock().unwrap().repaint();
+    let result = serve_stream(s, conn, &mut reader);
+    let mut client = s.client.lock().unwrap();
+    if client.as_ref().is_some_and(|(c, _)| *c == conn) {
+        *client = None;
+    }
+    result
+}
+
+fn serve_stream(s: &Session, conn: u64, reader: &mut UnixStream) -> io::Result<()> {
+    loop {
+        let msg = proto::recv_client(reader)?;
+        let handle = s.handle.lock().unwrap();
+        match msg {
+            ClientMsg::Resize(size) => handle.resize(size.cols, size.rows, size.scale),
+            ClientMsg::Key(k) => handle.key(k),
+            ClientMsg::Text(t) => handle.text(t),
+            ClientMsg::Paste(t) => handle.paste(t),
+            ClientMsg::Mouse(m) => handle.mouse(m),
+            ClientMsg::Wheel(w) => handle.wheel(w),
+            ClientMsg::Scroll(sc) => handle.scroll(sc),
+            ClientMsg::Find(f) => handle.find(f),
+            ClientMsg::Repaint => handle.repaint(),
+            ClientMsg::Clear => handle.clear(),
+            ClientMsg::Rerun(id) => handle.rerun(id),
+            ClientMsg::SetStyle(style) => restyle(&style),
+            ClientMsg::Read { req, what, id } => {
+                let (tx, rx) = channel();
+                handle.send(ToVt::Read(what, id, tx));
+                drop(handle);
+                let text = rx.recv_timeout(Duration::from_millis(250)).ok().flatten();
+                s.send_to(conn, &ServerMsg::ReadReply { req, text });
+            }
+            ClientMsg::Ping(n) => {
+                drop(handle);
+                s.send_to(conn, &ServerMsg::Pong(n));
+            }
+            ClientMsg::Kill => {
+                handle.send(ToVt::Kill);
+                return Ok(());
+            }
+            _ => return Err(io::Error::new(io::ErrorKind::InvalidData, "unexpected request")),
+        }
+    }
+}
