@@ -2169,8 +2169,8 @@ mod tests {
             "the grid ends before the panel"
         );
         assert!(panel[1] + panel[3] <= status[1], "the panel ends above the status bar");
-        assert!(rt.presented("context-agent").is_some());
-        assert!(rt.presented("context-state").is_some());
+        assert!(rt.presented("context-needs-you").is_some(), "the waiting agent on top");
+        assert!(rt.presented("context-allow").is_some());
         rt.update(|s, _| assert_eq!(s.run(Action::ContextPanel), Outcome::Done));
         rt.frame(0.1);
         rt.frame(0.2);
