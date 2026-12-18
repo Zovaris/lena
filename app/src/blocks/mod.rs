@@ -1,7 +1,10 @@
 //! Command blocks: each prompt, the command typed at it, the output it printed, its exit status
 //! and how long it ran, read from the shell's OSC 133 marks. Lines are absolute: counted from
 //! the first line the terminal ever kept, so they stay put while history scrolls and is trimmed.
-//! The terminal thread keeps the blocks and hands the UI the few on screen.
+//! The terminal thread keeps the blocks and hands the UI the few on screen; [`gutter`] draws
+//! their marks.
+
+pub mod gutter;
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};

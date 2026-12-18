@@ -295,7 +295,7 @@ mod tests {
 
     #[test]
     fn the_docs_list_every_action_id() {
-        let docs = include_str!("../../docs/keybindings.md");
+        let docs = include_str!("../../../docs/keybindings.md");
         for e in ACTIONS {
             assert!(
                 docs.contains(&format!("| `{}` |", e.id)),

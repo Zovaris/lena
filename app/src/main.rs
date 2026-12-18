@@ -3,38 +3,28 @@
 //! `cargo run` opens the window. With `--features tooling`, `cargo run --features tooling --
 //! --snap out.png --scene basics --realtime --settle` renders a scene headless; see `cargo xtask
 //! snapshot`. `cargo run --release -- --bench` measures frame cost; see `bench`.
-mod actions;
 mod app;
 mod bench;
 mod blocks;
 mod chrome;
-mod copymode;
+mod config;
 mod docker;
-mod find;
-mod fuzzy;
 mod gitview;
 mod groups;
-mod gutter;
 mod hosts;
+mod input;
 mod intent;
-mod keymap;
-mod keys;
-mod links;
 mod mux;
 mod panes;
 mod passwords;
 mod paths;
 mod picker;
-mod quick;
 #[cfg(any(test, feature = "tooling"))]
 mod scenes;
-mod selection;
 mod services;
-mod settings;
 mod sysmon;
 mod tab;
 mod term;
-mod theme;
 mod vt;
 
 use std::path::PathBuf;
@@ -44,6 +34,10 @@ use rune::{App, AppSpec};
 
 // The background services under their old crate-root paths.
 use services::{activity, bundle, notify, pr, probe, shell, update};
+// Configuration, input features and the block gutter under their old crate-root paths.
+use blocks::gutter;
+use config::{actions, keymap, settings, theme};
+use input::{copymode, find, fuzzy, keys, links, quick, selection};
 
 // The rest of the crate and the window tests reach the app's state and handlers from the root.
 pub(crate) use app::*;

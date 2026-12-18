@@ -62,7 +62,7 @@ More in [docs/packaging.md](docs/packaging.md).
 
 Settings live in `~/.config/lena/config`, one `key = value` per line. The settings window
 (⌘,) writes most of them for you; the full list is at the top of
-[`app/src/settings.rs`](app/src/settings.rs).
+[`app/src/config/settings/mod.rs`](app/src/config/settings/mod.rs).
 
 ```
 theme = rose-pine
