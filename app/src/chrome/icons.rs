@@ -52,10 +52,6 @@ pub static SERVER: Icon = lucide!(
     "server",
     r#"<rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/>"#
 );
-pub static LAYOUT_PANEL_LEFT: Icon = lucide!(
-    "layout-panel-left",
-    r#"<rect width="7" height="18" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/>"#
-);
 pub static PLUS: Icon = lucide!("plus", r#"<path d="M5 12h14"/><path d="M12 5v14"/>"#);
 pub static PANEL_LEFT: Icon = lucide!(
     "panel-left",
@@ -112,6 +108,7 @@ pub static KEY_ROUND: Icon = lucide!(
     "key-round",
     r#"<path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"/>"#
 );
+pub static CHEVRON_RIGHT: Icon = lucide!("chevron-right", r#"<path d="m9 18 6-6-6-6"/>"#);
 pub static CHEVRON_DOWN: Icon = lucide!("chevron-down", r#"<path d="m6 9 6 6 6-6"/>"#);
 pub static MINUS: Icon = lucide!("minus", r#"<path d="M5 12h14"/>"#);
 pub static GLOBE: Icon = lucide!(

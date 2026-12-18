@@ -14,6 +14,7 @@ mod copymode;
 mod find;
 mod fuzzy;
 mod gitview;
+mod groups;
 mod gutter;
 mod hosts;
 mod keys;
@@ -147,6 +148,7 @@ const SCENES: &[Scene] = &[
         s.update = update::Status::NoReleases;
     }),
     ("git-view", git_view_scene),
+    ("groups", groups::scene),
     ("hosts", hosts_scene),
     ("hosts-settings", |s| {
         chrome_scene(s);
@@ -185,6 +187,7 @@ fn tabs_overflow_scene(s: &mut State) {
     }
     s.sidebar = false;
     s.active = 9;
+    s.groups.sync(&mut s.tabs);
 }
 
 /// Three panes: the basics on the left, a prompt over an idle shell on the right, the top one
@@ -343,6 +346,7 @@ fn chrome_scene(s: &mut State) {
         },
     };
     s.probing = false;
+    s.groups.sync(&mut s.tabs);
 }
 
 /// The chrome scene with the pointer resting on the waiting agent's row, its preview card open.
@@ -527,6 +531,8 @@ pub struct State {
     hosts: hosts::Hosts,
     /// The saved passwords' labels; their secrets stay in the Keychain.
     vault: passwords::Vault,
+    /// The tab groups.
+    groups: groups::Groups,
 }
 
 impl State {
@@ -597,7 +603,7 @@ impl State {
 
     /// The tabs' indices in the order the sidebar and the top tabs show them.
     fn order(&self) -> Vec<usize> {
-        chrome::sidebar::order(&self.tabs, self.settings.group_tabs)
+        self.groups.order(&self.tabs, self.settings.group_tabs)
     }
 
     /// Goes to the tab `by` places from the active one in the shown order, wrapping around.
@@ -611,13 +617,16 @@ impl State {
     /// Opens a tab after the active one, in the active tab's folder, and switches to it.
     fn open_tab(&mut self) {
         let here = self.tabs.get(self.active).and_then(|t| t.place.cwd.clone());
-        self.open_tab_in(here);
+        self.open_tab_with(Vec::new(), here);
     }
 
     /// Opens a tab after the active one in `here` (the app's folder when `None`) and switches
     /// to it.
+    /// The tab joins the group for the project `here` is in.
     fn open_tab_in(&mut self, here: Option<PathBuf>) {
+        let origin = groups::Origin::at(here.as_deref());
         self.open_tab_with(Vec::new(), here);
+        self.tabs[self.active].group.id = self.groups.for_origin(origin);
     }
 
     /// Opens a tab after the active one running `argv` (an `ssh` command, say) and switches to it.
@@ -628,6 +637,7 @@ impl State {
     fn open_tab_with(&mut self, argv: Vec<String>, here: Option<PathBuf>) {
         let mut tab = Tab::new(argv, here, self.tabs[self.active].requested.get());
         tab.scrollback = self.settings.scrollback;
+        tab.group.id = self.current_group();
         if let Some(wake) = &self.wake {
             tab.start(wake.clone());
         }
@@ -703,6 +713,13 @@ impl State {
         let tab = &mut self.tabs[self.active];
         match action {
             Action::NewTab => self.open_tab(),
+            Action::NewGroup => self.open_tab_in_new_group(),
+            Action::MoveToGroup => {
+                (self.modal, self.help) = (false, None);
+                self.picker = Some(Picker::groups(&self.groups, self.current_group()));
+            }
+            Action::RenameGroup => self.start_rename(self.current_group()),
+            Action::CloseGroup => return Outcome::CloseGroup(self.current_group()),
             Action::ClosePane => {
                 let focus = tab.layout.focus;
                 if !tab.close_pane(focus) {
@@ -801,7 +818,7 @@ impl State {
                         picker::Kind::Projects => Picker::projects(),
                         picker::Kind::Hosts => Picker::hosts(&self.hosts),
                         picker::Kind::Passwords => Picker::passwords(&self.vault, host.as_deref()),
-                        picker::Kind::Palette | picker::Kind::Sessions => Picker::palette(),
+                        picker::Kind::Palette | picker::Kind::Sessions | picker::Kind::Groups => Picker::palette(),
                     }),
                 };
             }
@@ -861,6 +878,8 @@ pub enum Outcome {
     Copy(String),
     /// Paste the clipboard into the focused pane.
     Paste,
+    /// Close this group, asking first when something runs in it.
+    CloseGroup(groups::GroupId),
 }
 
 /// The room for the panes in a window of `w` × `h` points, between the bars and beside the
@@ -890,7 +909,7 @@ fn apply(settings: &Settings) {
 }
 
 fn init() -> State {
-    State {
+    let mut s = State {
         // Scenes and tests draw an opaque window, so they don't depend on the desktop behind.
         settings: Settings {
             opacity: 1.0,
@@ -919,7 +938,10 @@ fn init() -> State {
         hosts: hosts::Hosts::default(),
         vault: passwords::Vault::default(),
         ending: false,
-    }
+        groups: groups::Groups::default(),
+    };
+    s.groups.sync(&mut s.tabs);
+    s
 }
 
 fn setup(s: &mut State, wake: Waker) {
@@ -960,7 +982,9 @@ fn restore(s: &mut State) {
     };
     let size = s.tabs[0].requested.get();
     s.active = saved.active;
+    let (saved_groups, members) = (saved.groups.clone(), saved.members());
     s.tabs = saved.into_tabs(size, s.settings.scrollback);
+    s.groups.restore(saved_groups, &mut s.tabs, &members);
 }
 
 /// When the window closes: with sessions in the server, saves the layout and detaches from its
@@ -978,7 +1002,7 @@ fn on_close(s: &mut State, _: &mut Tx) {
         term.detach();
     }
     if let Some(path) = mux::layout::path() {
-        let saved = mux::layout::Saved::of(&s.tabs, s.active);
+        let saved = mux::layout::Saved::of(&s.tabs, s.active).with_groups(&s.groups, &s.tabs);
         if let Err(e) = mux::layout::save(&path, &saved) {
             eprintln!("terminal: cannot save the layout: {e}");
         }
@@ -1010,6 +1034,7 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
         changed = true;
     }
     changed |= track(s);
+    changed |= groups::poll(s) | s.groups.sync(&mut s.tabs);
     changed |= chrome::help::poll(s);
     changed |= sysmon::poll(s);
     changed |= s.hosts.poll();
@@ -1058,6 +1083,10 @@ fn track(s: &mut State) -> bool {
 }
 
 fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if s.groups.renaming.is_some() && ev.key == Key::Escape {
+        s.finish_rename(false);
+        return true;
+    }
     if let Key::Command(c) = ev.key
         && !ev.mods.ctrl
         && !ev.mods.alt
@@ -1190,6 +1219,8 @@ fn on_picker_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
                     s.watch();
                 }
                 picker::Pick::Password(label) => passwords::paste(s, &label),
+                picker::Pick::Group(Some(id)) => s.move_tab(s.active, id, None),
+                picker::Pick::Group(None) => s.move_to_new_group(),
             }
         }
     }
@@ -1207,6 +1238,10 @@ fn perform(s: &mut State, action: Action, tx: &mut Tx) -> bool {
         }
         Outcome::Copy(text) => {
             tx.copy(text);
+            true
+        }
+        Outcome::CloseGroup(id) => {
+            s.ask_close_group(id, tx);
             true
         }
         Outcome::Paste => {
@@ -1666,7 +1701,9 @@ mod tests {
             .state
             .order()
             .into_iter()
-            .find(|&i| i != active && rt.presented(&format!("tab-{i}")).is_some())
+            .filter(|&i| i != active && rt.presented(&format!("tab-{i}")).is_some())
+            // The longest title, which runs to the end of its tab.
+            .max_by_key(|&i| chrome::label(&rt.state.tabs[i]).len())
             .unwrap();
         for i in [active, other] {
             let tab = rect(&rt, &format!("tab-{i}"));
@@ -1683,7 +1720,8 @@ mod tests {
         };
         let tab = rect(&rt, &format!("tab-{other}"));
         assert!(
-            title(other)[0] + title(other)[2] > rect(&rt, &format!("close-{other}"))[0],
+            // An elided title ends on a whole glyph, a few points short of where it may.
+            title(other)[0] + title(other)[2] > rect(&rt, &format!("close-{other}"))[0] - 4.0,
             "an inactive title runs under its hidden close button"
         );
         assert!(title(other)[0] + title(other)[2] <= tab[0] + tab[2]);
@@ -1915,6 +1953,7 @@ mod tests {
         let mut tab = Tab::new(Vec::new(), None, grid_size(SIZE, true));
         tab.place = s.tabs[1].place.clone();
         s.tabs.push(tab);
+        s.groups.sync(&mut s.tabs);
     }
 
     #[test]

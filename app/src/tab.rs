@@ -25,6 +25,8 @@ pub struct Tab {
     area: Cell<Rect>,
     /// The drawer pane along the bottom, once opened, and the pane focused before it.
     drawer: Option<(PaneId, PaneId)>,
+    /// The group the tab is in; see `groups`.
+    pub group: crate::groups::Member,
 }
 
 impl Tab {
@@ -34,6 +36,7 @@ impl Tab {
             layout: Layout::default(),
             area: Cell::new([0.0; 4]),
             drawer: None,
+            group: Default::default(),
         }
     }
 
@@ -44,6 +47,7 @@ impl Tab {
             layout,
             area: Cell::new([0.0; 4]),
             drawer,
+            group: Default::default(),
         }
     }
 

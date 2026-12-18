@@ -33,6 +33,8 @@ pub enum Kind {
     Passwords,
     /// The detached shells in the session server.
     Sessions,
+    /// The groups to move the active tab to.
+    Groups,
 }
 
 /// What picking an item does.
@@ -52,6 +54,8 @@ pub enum Pick {
     Attach(u64),
     /// End the server session.
     Kill(u64),
+    /// Move the active tab to this group, or to a new one with `None`.
+    Group(Option<crate::groups::GroupId>),
 }
 
 /// One line of a picker: what it is called, what it shows on the right, and what picking it
@@ -181,6 +185,31 @@ impl Picker {
         Picker::new(Kind::Sessions, items)
     }
 
+    /// The groups to move the active tab to, all but `current`, then a new one.
+    pub fn groups(groups: &crate::groups::Groups, current: crate::groups::GroupId) -> Self {
+        use crate::groups::Origin;
+        let item = |title: String, detail: String, pick| Item {
+            title,
+            detail,
+            pick,
+            source: None,
+            online: None,
+        };
+        let detail = |g: &crate::groups::Group| match &g.origin {
+            Some(Origin::Repo(d) | Origin::Folder(d)) => tilde(d),
+            Some(Origin::Host(h)) => h.clone(),
+            None => String::new(),
+        };
+        let items = groups
+            .list()
+            .iter()
+            .filter(|g| g.id != current)
+            .map(|g| item(g.name.clone(), detail(g), Pick::Group(Some(g.id))))
+            .chain([item("New group".into(), String::new(), Pick::Group(None))])
+            .collect();
+        Picker::new(Kind::Groups, items)
+    }
+
     /// The items that match the query, best first.
     pub fn matches(&self) -> Vec<&Item> {
         fuzzy::filter(&self.query, &self.items, |i| i.title.as_str())
@@ -299,6 +328,7 @@ pub fn view(picker: &Picker, size: (f32, f32), left: f32) -> [El; 2] {
         Kind::Palette => ("Run a command", &icons::SEARCH),
         Kind::Hosts => ("Connect to a host", &icons::SERVER),
         Kind::Passwords => ("Paste a password", &icons::KEY_ROUND),
+        Kind::Groups => ("Move the tab to a group", &icons::FOLDER),
         Kind::Sessions => ("Open a detached session  ·  ⌘⌫ ends it", &icons::SQUARE_TERMINAL),
     };
     let query = if picker.query.is_empty() {
@@ -339,6 +369,7 @@ pub fn view(picker: &Picker, size: (f32, f32), left: f32) -> [El; 2] {
                     Kind::Hosts => "No hosts yet: add one in Settings, Hosts".into(),
                     Kind::Passwords => "No passwords yet: add one in Settings, Passwords".into(),
                     Kind::Sessions => "No detached sessions".into(),
+                    Kind::Groups => "No matches".into(),
                     Kind::Palette => "No matches".into(),
                 })
                 .font(ui(13.0, 400.0))
@@ -368,7 +399,7 @@ fn footer(kind: Kind) -> Option<El> {
     let hint = match kind {
         Kind::Hosts => "↩ opens a tab   ⌘↩ opens a split",
         Kind::Passwords => "↩ pastes it into the focused pane; it is never shown",
-        Kind::Projects | Kind::Palette | Kind::Sessions => return None,
+        Kind::Projects | Kind::Palette | Kind::Sessions | Kind::Groups => return None,
     };
     Some(
         row()
@@ -399,7 +430,7 @@ fn line(i: usize, item: &Item, selected: bool, kind: Kind, glyph: &'static Icon)
         }
     });
     let detail = match kind {
-        Kind::Projects | Kind::Hosts | Kind::Passwords | Kind::Sessions => text(item.detail.as_str())
+        Kind::Projects | Kind::Hosts | Kind::Passwords | Kind::Sessions | Kind::Groups => text(item.detail.as_str())
             .font(ui(12.0, 400.0))
             .color(color(p().faint))
             .truncate_head()

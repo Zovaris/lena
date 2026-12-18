@@ -10,6 +10,13 @@ use crate::panes::{Dir, Split, Tool};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
     NewTab,
+    /// Opens a tab in a new group, after the current one.
+    NewGroup,
+    /// Lists the groups to move the active tab to.
+    MoveToGroup,
+    RenameGroup,
+    /// Closes every tab in the active tab's group.
+    CloseGroup,
     /// Closes the focused pane, and the tab with its last one.
     ClosePane,
     NextTab,
@@ -212,6 +219,10 @@ pub const ACTIONS: &[Entry] = &[
     entry(A::Palette, "Command palette", Chord::cmd(Char('p')).shift()),
     entry(A::Projects, "Open project", Chord::cmd(Char('p'))),
     entry(A::NewTab, "New tab", Chord::cmd(Char('t'))),
+    entry(A::NewGroup, "New tab in new group", Chord::cmd(Char('t')).shift()),
+    unbound(A::MoveToGroup, "Move tab to group…"),
+    unbound(A::RenameGroup, "Rename group"),
+    unbound(A::CloseGroup, "Close group"),
     entry(A::Connect, "Connect to host", Chord::cmd(Char('h')).shift()),
     entry(A::ClosePane, "Close pane", Chord::cmd(Char('w'))),
     entry(A::NextTab, "Next tab", Chord::cmd(Char(']')).shift()),
@@ -335,9 +346,18 @@ pub fn category(action: Action) -> Category {
     use Category as C;
     match action {
         A::Palette | A::Projects | A::Settings | A::Help | A::CheckUpdates => C::General,
-        A::NewTab | A::Connect | A::NextTab | A::PrevTab | A::GoToTab(_) | A::LastTab | A::Sessions | A::DetachTab => {
-            C::Tabs
-        }
+        A::NewTab
+        | A::NewGroup
+        | A::MoveToGroup
+        | A::RenameGroup
+        | A::CloseGroup
+        | A::Connect
+        | A::NextTab
+        | A::PrevTab
+        | A::GoToTab(_)
+        | A::LastTab
+        | A::Sessions
+        | A::DetachTab => C::Tabs,
         A::ClosePane | A::Split(_) | A::Focus(_) | A::Resize(_) | A::Zoom | A::Drawer | A::Tool(_) => C::Panes,
         A::ToggleSidebar | A::ContextPanel | A::FocusMode => C::Window,
         A::Find | A::FindNext | A::FindPrev => C::Search,

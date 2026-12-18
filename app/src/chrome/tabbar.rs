@@ -7,6 +7,9 @@
 //! list of every tab. Only the active tab keeps room for its close button; the others show it
 //! over the end of their title while the pointer is on them, and it closes the tab only once
 //! it shows.
+//!
+//! With more than one group, each run of a group's tabs starts with the group's name, small,
+//! after a short rule.
 
 use rune::{Cx, El, PopupItem, PopupMenu, Tx, el, icon, row, text};
 
@@ -28,6 +31,10 @@ const GAP: f32 = 2.0;
 const OVERFLOW_W: f32 = 44.0;
 /// What the bar keeps for everything after the tabs: the new-tab button, the top row's two
 /// buttons, the gaps between them and the right padding.
+/// The most a group's name takes before its run of tabs.
+const LABEL_W: f32 = 72.0;
+/// Width of a group's rule alone, when the tabs leave no room for its name.
+const RULE_W: f32 = 8.0;
 const AFTER_TABS: f32 = 24.0 + 26.0 * 2.0 + GAP * 5.0 + 8.0;
 
 /// Which tabs the bar shows when `n` tabs, the active one at `active` in the bar's order,
@@ -66,90 +73,32 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let surface = s.surface();
     let order = s.order();
     let active = order.iter().position(|&i| i == s.active).unwrap_or(0);
-    let room = cx.window_size().0 - leading - AFTER_TABS;
-    let (first, shown, width) = fit(order.len(), active, room);
+    let groups = if s.settings.group_tabs {
+        s.groups.arrange(&s.tabs).len()
+    } else {
+        0
+    };
+    let labelled = groups > 1;
+    let base = cx.window_size().0 - leading - AFTER_TABS;
+    // The groups' names while every tab fits beside them, else only their rules.
+    let named = labelled && fit(order.len(), active, base - groups as f32 * (LABEL_W + GAP)).1 == order.len();
+    let labels = match (labelled, named) {
+        (false, _) => 0.0,
+        (true, true) => groups as f32 * (LABEL_W + GAP),
+        (true, false) => groups as f32 * (RULE_W + GAP),
+    };
+    let (first, shown, width) = fit(order.len(), active, base - labels);
     let hidden = order.len() - shown;
-    let tabs = order.into_iter().skip(first).take(shown).map(|i| {
-        let tab = &s.tabs[i];
-        let active = i == s.active;
-        let title = label(tab);
-        let close = el()
-            .key(format!("close-{i}"))
-            .w(CLOSE)
-            .h(CLOSE)
-            .radius(4.0)
-            .center()
-            .hover(color(p().line))
-            .label(format!("Close {title}"))
-            .on_press(move |s: &mut State, tx: &mut rune::Tx| {
-                // An inactive tab's button is hidden until the pointer is on it; a press it
-                // never showed for picks the tab instead.
-                if active || s.over_close == Some(i) {
-                    s.close_or_quit(i, tx);
-                } else {
-                    s.active = i;
-                }
-            })
-            .child(icon(&icons::X, 11.0).color(color(p().dim)));
-        // Only the active tab keeps room for its close button; on the others it shows over the
-        // end of the title while the pointer is on the tab, so the titles get that space.
-        let close = if active {
-            close
-        } else {
-            el().absolute_frac(1.0, 0.0)
-                .offset(-(CLOSE + 4.0), (TAB_H - CLOSE) / 2.0)
-                .radius(4.0)
-                .fill(backdrop(p().bar))
-                .group_opacity(0.0, 1.0)
-                // It takes presses once it has faded in, not on the press that reveals it.
-                .hover_delays(SHOWN, std::time::Duration::ZERO)
-                .on_hover_change(move |s: &mut State, inside, _: &mut rune::Tx| {
-                    if inside {
-                        s.over_close = Some(i);
-                    } else if s.over_close == Some(i) {
-                        s.over_close = None;
-                    }
-                })
-                .child(close.fill(color(p().hover)))
-        };
-        let mut tab_el = row()
-            .key(format!("tab-{i}"))
-            .h(TAB_H)
-            .min_w(TAB_MIN)
-            .max_w(TAB_MAX)
-            .shrink()
-            .pl(10.0)
-            .pr(if active { 4.0 } else { 10.0 })
-            .gap(7.0)
-            .radius(7.0)
-            .center_y()
-            .hover_group()
-            .no_window_drag()
-            .label(title.clone())
-            .on_press(move |s: &mut State| s.active = i)
-            .child(kind_icon(tab, 12.0, active))
-            .child(
-                text(title.clone())
-                    .font(ui(12.0, if active { 500.0 } else { 400.0 }))
-                    .color(color(if active { p().fg } else { p().dim }))
-                    .max_lines(1)
-                    .shrink(),
-            )
-            .children(activity_mark(tab))
-            .child(close);
-        if let Some(w) = width {
-            tab_el = tab_el.w(w);
+    let mut last_group = None;
+    let mut items: Vec<El> = Vec::with_capacity(shown + groups);
+    for i in order.into_iter().skip(first).take(shown) {
+        let group = s.tabs[i].group.id;
+        if labelled && last_group != Some(group) {
+            items.push(group_label(s, group, named));
         }
-        // Crowded tabs cut their titles short; the preview card carries the full one, so the
-        // tab adds no tooltip that would repeat it.
-        tab_el = hover_preview(tab_el, i);
-        tab_el = if active {
-            tab_el.fill(backdrop(surface))
-        } else {
-            tab_el.hover(color(p().hover))
-        };
-        tab_el
-    });
+        last_group = Some(group);
+        items.push(top_tab(s, i, width, surface));
+    }
     let overflow = (hidden > 0).then(|| {
         row()
             .key("tab-overflow")
@@ -189,9 +138,113 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .pl(leading)
         .pr(8.0)
         .gap(GAP)
-        .children(tabs)
+        .children(items)
         .children(overflow)
         .child(new_tab)
         .child(el().grow(1.0))
         .child(titlebar::buttons(false))
+}
+
+/// A group's rule and name (only the rule unless `named`) before its run of top tabs, in the
+/// SSH color for a host's group.
+fn group_label(s: &State, id: crate::groups::GroupId, named: bool) -> El {
+    let group = s.groups.get(id);
+    let name = group.map_or_else(|| "Other".to_string(), |g| g.name.clone());
+    let ink = match group.and_then(|g| g.origin.as_ref()) {
+        Some(crate::groups::Origin::Host(_)) => p().ssh,
+        _ => p().faint,
+    };
+    row()
+        .key(format!("tab-group-{id}"))
+        .max_w(LABEL_W)
+        .h(TAB_H)
+        .pl(4.0)
+        .gap(6.0)
+        .center_y()
+        .label(name.clone())
+        .child(el().w(2.0).h(12.0).radius(1.0).fill(color(ink)))
+        .children(named.then(|| text(name).font(ui(10.5, 600.0)).color(color(ink)).max_lines(1).shrink()))
+}
+
+/// Tab `i` in the bar, `width` wide while the tabs are crowded.
+fn top_tab(s: &State, i: usize, width: Option<f32>, surface: crate::theme::Rgb) -> El {
+    let tab = &s.tabs[i];
+    let active = i == s.active;
+    let title = label(tab);
+    let close = el()
+        .key(format!("close-{i}"))
+        .w(CLOSE)
+        .h(CLOSE)
+        .radius(4.0)
+        .center()
+        .hover(color(p().line))
+        .label(format!("Close {title}"))
+        .on_press(move |s: &mut State, tx: &mut rune::Tx| {
+            // An inactive tab's button is hidden until the pointer is on it; a press it
+            // never showed for picks the tab instead.
+            if active || s.over_close == Some(i) {
+                s.close_or_quit(i, tx);
+            } else {
+                s.active = i;
+            }
+        })
+        .child(icon(&icons::X, 11.0).color(color(p().dim)));
+    // Only the active tab keeps room for its close button; on the others it shows over the
+    // end of the title while the pointer is on the tab, so the titles get that space.
+    let close = if active {
+        close
+    } else {
+        el().absolute_frac(1.0, 0.0)
+            .offset(-(CLOSE + 4.0), (TAB_H - CLOSE) / 2.0)
+            .radius(4.0)
+            .fill(backdrop(p().bar))
+            .group_opacity(0.0, 1.0)
+            // It takes presses once it has faded in, not on the press that reveals it.
+            .hover_delays(SHOWN, std::time::Duration::ZERO)
+            .on_hover_change(move |s: &mut State, inside, _: &mut rune::Tx| {
+                if inside {
+                    s.over_close = Some(i);
+                } else if s.over_close == Some(i) {
+                    s.over_close = None;
+                }
+            })
+            .child(close.fill(color(p().hover)))
+    };
+    let mut tab_el = row()
+        .key(format!("tab-{i}"))
+        .h(TAB_H)
+        .min_w(TAB_MIN)
+        .max_w(TAB_MAX)
+        .shrink()
+        .pl(10.0)
+        .pr(if active { 4.0 } else { 10.0 })
+        .gap(7.0)
+        .radius(7.0)
+        .center_y()
+        .hover_group()
+        .no_window_drag()
+        .label(title.clone())
+        .on_press(move |s: &mut State| s.active = i)
+        .child(kind_icon(tab, 12.0, active))
+        .child(
+            text(title.clone())
+                .font(ui(12.0, if active { 500.0 } else { 400.0 }))
+                .color(color(if active { p().fg } else { p().dim }))
+                .max_lines(1)
+                .shrink(),
+        )
+        .children(activity_mark(tab))
+        .child(close);
+    if let Some(w) = width {
+        tab_el = tab_el.w(w);
+    }
+    // Crowded tabs cut their titles short; the preview card carries the full one, so the
+    // tab adds no tooltip that would repeat it.
+    tab_el = hover_preview(tab_el, i);
+    tab_el = if active {
+        tab_el.fill(backdrop(surface))
+    } else {
+        tab_el.hover(color(p().hover))
+    };
+    tab_el
 }

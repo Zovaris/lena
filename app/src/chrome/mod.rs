@@ -132,6 +132,10 @@ pub enum Kind {
     Agent,
     Docker,
     Ssh,
+    /// A git panel: the git view, lazygit, a diff or the pull requests.
+    Git,
+    /// The system monitor or btop.
+    System,
 }
 
 const EDITORS: &[&str] = &["vim", "nvim", "vi", "hx", "helix", "nano", "emacs", "micro", "kak"];
@@ -147,7 +151,15 @@ const AGENTS: &[&str] = &[
 ];
 const DOCKER: &[&str] = &["docker", "docker-compose", "lazydocker", "podman", "ctop"];
 
-pub fn kind(tab: &Tab) -> Kind {
+/// What a pane runs; a tab reads as its focused pane.
+pub fn kind(tab: &crate::panes::Pane) -> Kind {
+    if let crate::panes::PaneKind::Tool(tool) = tab.kind {
+        return match tool {
+            Tool::GitView | Tool::Git | Tool::Diff | Tool::PullRequests => Kind::Git,
+            Tool::Docker => Kind::Docker,
+            Tool::System | Tool::Btop => Kind::System,
+        };
+    }
     if tab.place.ssh.is_some() {
         return Kind::Ssh;
     }
@@ -162,8 +174,8 @@ pub fn kind(tab: &Tab) -> Kind {
     }
 }
 
-/// The tab's icon, in the SSH color on a remote host.
-fn kind_icon(tab: &Tab, size: f32, active: bool) -> El {
+/// The tab's (or a pane's) icon, in the SSH color on a remote host.
+fn kind_icon(tab: &crate::panes::Pane, size: f32, active: bool) -> El {
     let k = kind(tab);
     let glyph = match k {
         Kind::Shell => &icons::SQUARE_TERMINAL,
@@ -171,6 +183,8 @@ fn kind_icon(tab: &Tab, size: f32, active: bool) -> El {
         Kind::Agent => &icons::SPARKLES,
         Kind::Docker => &icons::CONTAINER,
         Kind::Ssh => &icons::SERVER,
+        Kind::Git => &icons::GIT_BRANCH,
+        Kind::System => &icons::GAUGE,
     };
     let ink = match k {
         Kind::Ssh => p().ssh,
@@ -182,7 +196,7 @@ fn kind_icon(tab: &Tab, size: f32, active: bool) -> El {
 
 /// The mark for what the tab is doing: an agent waiting (amber), output not yet seen (cyan), or
 /// a spinner while a command runs in a shell. Editors and agents run for long, so they spin not.
-fn activity_mark(tab: &Tab) -> Option<El> {
+fn activity_mark(tab: &crate::panes::Pane) -> Option<El> {
     let dot = |c| el().w(6.0).h(6.0).radius(3.0).fill(color(c));
     let a = tab.activity();
     if a.waiting {

@@ -1,104 +1,39 @@
-//! The sidebar: the tabs one per line, grouped by project. A tab on SSH joins its host's group, a
-//! tab in a git work tree joins that work tree's, and any other joins its folder's. Groups and
-//! the tabs in them keep the tabs' order; [`order`] is that order flattened. The top strip holds the window buttons and moves the
-//! window.
+//! The sidebar: the tabs one per line under their groups (see `groups`). A group's header
+//! names it (a double-click renames it), says its branch or host, collapses it with its
+//! chevron (then shows what its tabs are doing as dots), and closes it with every tab in it. A
+//! tab with splits lists its panes under it, open while it is active. Tabs drag onto another
+//! tab or header to move there. The top strip holds the window buttons and moves the window.
 
-use std::path::PathBuf;
-
-use rune::{El, el, icon, row, text};
+use rune::{El, el, icon, row, text, text_input};
 
 use super::{SIDEBAR_W, TOP, activity_mark, hover_preview, icons, keycap, kind_icon, label, mono, ui};
 use crate::State;
-use crate::tab::{Tab, home};
+use crate::groups::{GroupId, Origin};
+use crate::tab::Tab;
 use crate::theme::{backdrop, color, p};
 
 const ROW_H: f32 = 28.0;
+const PANE_H: f32 = 24.0;
 
-/// What groups tabs together.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Project {
-    Host(String),
-    Repo(PathBuf),
-    Folder(Option<PathBuf>),
-}
-
-/// A group of tabs and what its header shows.
-#[derive(Debug, PartialEq, Eq)]
-pub struct Group {
-    pub project: Project,
-    pub name: String,
-    pub branch: Option<String>,
-    pub worktree: Option<String>,
-    /// Indices into the window's tabs, in order.
-    pub tabs: Vec<usize>,
-}
-
-fn project(tab: &Tab) -> (Project, String, Option<String>, Option<String>) {
-    let place = &tab.place;
-    if let Some(host) = &place.ssh {
-        return (Project::Host(host.clone()), host.clone(), None, None);
-    }
-    if let Some(git) = &place.git {
-        return (
-            Project::Repo(git.root.clone()),
-            git.repo.clone(),
-            Some(git.branch.clone()),
-            git.worktree.clone(),
-        );
-    }
-    let cwd = place.cwd.clone().or_else(|| tab.start_in.clone());
-    let name = match &cwd {
-        Some(dir) if Some(dir.as_path()) == home().as_deref() => "~".into(),
-        Some(dir) => dir.file_name().map_or("/".into(), |n| n.to_string_lossy().into_owned()),
-        None => "~".into(),
-    };
-    (Project::Folder(cwd), name, None, None)
-}
-
-/// The window's tabs grouped by project, in order of each group's first tab.
-pub fn groups(tabs: &[Tab]) -> Vec<Group> {
-    let mut out: Vec<Group> = Vec::new();
-    for (i, tab) in tabs.iter().enumerate() {
-        let (project, name, branch, worktree) = project(tab);
-        match out.iter_mut().find(|g| g.project == project) {
-            Some(g) => g.tabs.push(i),
-            None => out.push(Group {
-                project,
-                name,
-                branch,
-                worktree,
-                tabs: vec![i],
-            }),
-        }
-    }
-    out
-}
-
-/// The tabs' indices in the order the window shows them: group by group while tabs are grouped,
-/// else as they were opened. The sidebar and the top tabs both draw this order, and ⌘1–⌘9 and
-/// ⌘⇧[ ⌘⇧] step through it.
-pub fn order(tabs: &[Tab], grouped: bool) -> Vec<usize> {
-    if grouped {
-        groups(tabs).into_iter().flat_map(|g| g.tabs).collect()
-    } else {
-        (0..tabs.len()).collect()
-    }
-}
+/// What a tab row carries while it is dragged: the tab's index.
+#[derive(Clone, Copy, Debug)]
+pub struct TabDrag(pub usize);
 
 pub fn view(s: &State) -> El {
     let strip = el().key("sidebar-top").w_full().h(TOP).window_drag();
     let groups: Vec<El> = if s.settings.group_tabs {
-        groups(&s.tabs)
+        s.groups
+            .arrange(&s.tabs)
             .into_iter()
             .enumerate()
-            .map(|(g, group)| group_view(s, g, group))
+            .map(|(at, (id, tabs))| group_view(s, at, id, &tabs))
             .collect()
     } else {
         vec![
             rune::col()
                 .w_full()
                 .px(8.0)
-                .children((0..s.tabs.len()).map(|i| tab_row(s, i))),
+                .children((0..s.tabs.len()).flat_map(|i| tab_rows(s, i))),
         ]
     };
     let new_tab = row()
@@ -128,9 +63,101 @@ pub fn view(s: &State) -> El {
         .child(el().grow(1.0).w_full().window_drag())
 }
 
-fn group_view(s: &State, g: usize, group: Group) -> El {
-    let ssh = matches!(group.project, Project::Host(_));
-    let end = if ssh {
+/// The branch (and worktree) of the group's repository, as one of its tabs last saw it.
+fn branch(s: &State, origin: Option<&Origin>, tabs: &[usize]) -> Option<String> {
+    let git = tabs.iter().find_map(|&i| {
+        let git = s.tabs[i].place.git.as_ref()?;
+        match origin {
+            Some(Origin::Repo(root)) if *root != git.root => None,
+            Some(Origin::Host(_) | Origin::Folder(_)) => None,
+            _ => Some(git),
+        }
+    })?;
+    Some(match &git.worktree {
+        Some(wt) => format!("{} · {wt}", git.branch),
+        None => git.branch.clone(),
+    })
+}
+
+/// The dots a collapsed group shows for its tabs: an agent waiting, output not seen, or a
+/// spinner while a command runs.
+fn group_marks(s: &State, id: GroupId, tabs: &[usize]) -> Vec<El> {
+    let panes = || tabs.iter().flat_map(|&i| s.tabs[i].panes.iter());
+    let dot = |c, key: String| el().key(key).w(6.0).h(6.0).radius(3.0).fill(color(c));
+    let mut marks = Vec::new();
+    if panes().any(|p| p.activity().waiting) {
+        marks.push(dot(p().warn, format!("group-waiting-{id}")));
+    }
+    if panes().any(|p| p.activity().unseen_output) {
+        marks.push(dot(p().cyan, format!("group-unseen-{id}")));
+    }
+    if marks.is_empty() && panes().any(|p| p.activity().running) {
+        marks.push(
+            icon(&icons::LOADER_CIRCLE, 11.0)
+                .key(format!("group-spinner-{id}"))
+                .color(color(p().faint))
+                .looping(rune::LoopSpec::rotation(1.0)),
+        );
+    }
+    marks
+}
+
+fn group_view(s: &State, at: usize, id: GroupId, tabs: &[usize]) -> El {
+    let group = s.groups.get(id);
+    let name = group.map_or_else(|| "Other".to_string(), |g| g.name.clone());
+    let origin = group.and_then(|g| g.origin.as_ref());
+    let collapsed = group.is_some_and(|g| g.collapsed);
+    let renaming = s.groups.renaming.as_ref().filter(|r| r.id == id);
+    let chevron = el()
+        .key(format!("group-toggle-{id}"))
+        .w(16.0)
+        .h(16.0)
+        .radius(4.0)
+        .center()
+        .hover(color(p().hover))
+        .label(if collapsed {
+            format!("Expand {name}")
+        } else {
+            format!("Collapse {name}")
+        })
+        .on_press(move |s: &mut State| s.groups.toggle(id))
+        .child(
+            icon(
+                if collapsed {
+                    &icons::CHEVRON_RIGHT
+                } else {
+                    &icons::CHEVRON_DOWN
+                },
+                11.0,
+            )
+            .color(color(p().faint)),
+        );
+    let title = match renaming {
+        Some(r) => text_input(&r.edit, ui(11.5, 600.0))
+            .key("group-rename")
+            .single_line()
+            .grow(1.0)
+            .shrink()
+            .px(4.0)
+            .radius(4.0)
+            .border(1.0, color(p().line))
+            .color(color(p().fg))
+            .label("Group name")
+            .on_edit(|s: &mut State| &mut s.groups.renaming.as_mut().expect("renaming").edit)
+            .on_submit(|s: &mut State, _: &mut rune::Tx| s.finish_rename(true)),
+        None => text(name.clone())
+            .key(format!("group-name-{id}"))
+            .font(ui(11.5, 600.0))
+            .color(color(p().dim))
+            .max_lines(1)
+            .shrink()
+            .on_double_press(move |s: &mut State| s.start_rename(id)),
+    };
+    let end = if renaming.is_some() {
+        None
+    } else if collapsed {
+        Some(row().gap(4.0).center_y().children(group_marks(s, id, tabs)))
+    } else if let Some(Origin::Host(_)) = origin {
         Some(
             row()
                 .gap(4.0)
@@ -139,11 +166,7 @@ fn group_view(s: &State, g: usize, group: Group) -> El {
                 .child(text("ssh").font(mono(10.5, 400.0)).color(color(p().ssh))),
         )
     } else {
-        group.branch.map(|branch| {
-            let label = match &group.worktree {
-                Some(wt) => format!("{branch} · {wt}"),
-                None => branch,
-            };
+        branch(s, origin, tabs).map(|label| {
             row()
                 .gap(4.0)
                 .center_y()
@@ -158,26 +181,95 @@ fn group_view(s: &State, g: usize, group: Group) -> El {
                 )
         })
     };
+    let close = (id != 0).then(|| {
+        el().key(format!("group-close-{id}"))
+            .w(16.0)
+            .h(16.0)
+            .radius(4.0)
+            .center()
+            .hover(color(p().line))
+            .group_opacity(0.0, 1.0)
+            .label(format!("Close {name}"))
+            .on_press(move |s: &mut State, tx: &mut rune::Tx| s.ask_close_group(id, tx))
+            .child(icon(&icons::X, 11.0).color(color(p().dim)))
+    });
     let header = row()
-        .key(format!("group-{g}"))
+        .key(format!("group-{at}"))
         .h(24.0)
-        .px(8.0)
-        .gap(8.0)
+        .pl(2.0)
+        .pr(4.0)
+        .gap(4.0)
         .center_y()
-        .child(
-            text(group.name)
-                .font(ui(11.5, 600.0))
-                .color(color(p().dim))
-                .max_lines(1),
-        )
+        .hover_group()
+        .label(name)
+        .on_payload_drop_as(move |s: &mut State, d: &TabDrag, _, _: &mut rune::Tx| s.move_tab(d.0, id, None))
+        .child(chevron)
+        .child(title)
         .child(el().grow(1.0))
-        .children(end);
+        .children(end)
+        .children(close);
+    // A collapsed group still shows its active tab, so the active tab is always in sight.
+    let shown = tabs
+        .iter()
+        .copied()
+        .filter(|&i| !collapsed || i == s.active)
+        .flat_map(|i| tab_rows(s, i));
     rune::col()
         .w_full()
         .px(8.0)
-        .pt(if g == 0 { 0.0 } else { 8.0 })
+        .pt(if at == 0 { 0.0 } else { 8.0 })
         .child(header)
-        .children(group.tabs.into_iter().map(|i| tab_row(s, i)))
+        .children(shown)
+}
+
+/// Whether the sidebar lists tab `i`'s panes under it.
+fn panes_open(s: &State, i: usize) -> bool {
+    let tab = &s.tabs[i];
+    tab.splits() > 1 && tab.group.expanded.unwrap_or(i == s.active)
+}
+
+/// Tab `i`'s row, then its panes' rows while they are open.
+fn tab_rows(s: &State, i: usize) -> Vec<El> {
+    let mut rows = vec![tab_row(s, i)];
+    if panes_open(s, i) {
+        let tab = &s.tabs[i];
+        rows.extend(
+            tab.layout
+                .all()
+                .into_iter()
+                .filter(|&id| tab.layout.hidden != Some(id))
+                .map(|id| pane_row(s, i, tab, id)),
+        );
+    }
+    rows
+}
+
+fn pane_row(s: &State, i: usize, tab: &Tab, id: crate::panes::PaneId) -> El {
+    let Some(pane) = tab.pane(id) else { return el() };
+    let focused = i == s.active && tab.layout.focus == id;
+    let title = pane.title();
+    row()
+        .key(format!("pane-{i}-{id}"))
+        .h(PANE_H)
+        .ml(22.0)
+        .pl(8.0)
+        .pr(8.0)
+        .gap(8.0)
+        .radius(6.0)
+        .center_y()
+        .hover(color(p().hover))
+        .label(format!("Focus {title}"))
+        .on_press(move |s: &mut State| s.focus_pane(i, id))
+        .child(kind_icon(pane, 12.0, focused))
+        .child(
+            text(title)
+                .font(ui(12.0, if focused { 500.0 } else { 400.0 }))
+                .color(color(if focused { p().fg } else { p().faint }))
+                .max_lines(1)
+                .grow(1.0)
+                .shrink(),
+        )
+        .children(activity_mark(pane))
 }
 
 fn tab_row(s: &State, i: usize) -> El {
@@ -186,11 +278,33 @@ fn tab_row(s: &State, i: usize) -> El {
     let title = label(tab);
     let panes = tab.splits();
     let split = (panes > 1).then(|| {
+        let open = panes_open(s, i);
         row()
-            .gap(4.0)
+            .key(format!("panes-{i}"))
+            .h(18.0)
+            .px(3.0)
+            .gap(2.0)
+            .radius(4.0)
             .center_y()
+            .hover(color(p().line))
+            .label(if open { "Hide panes" } else { "Show panes" })
+            .on_press(move |s: &mut State| {
+                if let Some(tab) = s.tabs.get_mut(i) {
+                    tab.group.expanded = Some(!open);
+                }
+            })
             .child(text(panes.to_string()).font(mono(10.5, 400.0)).color(color(p().faint)))
-            .child(icon(&icons::LAYOUT_PANEL_LEFT, 11.0).color(color(p().faint)))
+            .child(
+                icon(
+                    if open {
+                        &icons::CHEVRON_DOWN
+                    } else {
+                        &icons::CHEVRON_RIGHT
+                    },
+                    11.0,
+                )
+                .color(color(p().faint)),
+            )
     });
     let close = el()
         .key(format!("close-{i}"))
@@ -214,6 +328,17 @@ fn tab_row(s: &State, i: usize) -> El {
         .hover_group()
         .label(title.clone())
         .on_press(move |s: &mut State| s.active = i)
+        .drag_payload(TabDrag(i))
+        .drag_preview_label(title.clone())
+        .on_payload_drop_as(move |s: &mut State, d: &TabDrag, _, _: &mut rune::Tx| {
+            // Dropped on a tab, it takes that tab's place: before it from below, after it
+            // from above.
+            let Some(group) = s.tabs.get(i).map(|t| t.group.id) else {
+                return;
+            };
+            let before = if d.0 < i { i + 1 } else { i };
+            s.move_tab(d.0, group, Some(before));
+        })
         .child(kind_icon(tab, 14.0, active))
         .child(
             text(title)
@@ -233,59 +358,4 @@ fn tab_row(s: &State, i: usize) -> El {
         tab_row.hover(color(p().hover))
     };
     tab_row
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::probe::{Git, Place};
-
-    fn tab(cwd: &str, git: Option<(&str, &str, Option<&str>)>, ssh: Option<&str>) -> Tab {
-        let mut tab = Tab::new(Vec::new(), None, (10, 2));
-        tab.place = Place {
-            cwd: Some(PathBuf::from(cwd)),
-            program: None,
-            command: None,
-            ssh: ssh.map(Into::into),
-            git: git.map(|(root, branch, worktree)| Git {
-                branch: branch.into(),
-                dirty: false,
-                changed: 0,
-                untracked: 0,
-                root: PathBuf::from(root),
-                repo: "app".into(),
-                worktree: worktree.map(Into::into),
-                pr: None,
-            }),
-        };
-        tab
-    }
-
-    #[test]
-    fn tabs_group_by_host_then_work_tree_then_folder() {
-        let tabs = [
-            tab("/src/app", Some(("/src/app", "main", None)), None),
-            tab("/tmp", None, None),
-            tab("/src/app/ui", Some(("/src/app", "main", None)), None),
-            tab("/src/app", Some(("/src/app", "main", None)), Some("web-1")),
-            tab("/src/fix", Some(("/src/fix", "fix", Some("fix"))), None),
-            tab("/tmp", None, None),
-        ];
-        let groups = groups(&tabs);
-        let summary: Vec<(&str, Vec<usize>)> = groups.iter().map(|g| (g.name.as_str(), g.tabs.clone())).collect();
-        assert_eq!(
-            summary,
-            [
-                ("app", vec![0, 2]),
-                ("tmp", vec![1, 5]),
-                ("web-1", vec![3]),
-                ("app", vec![4])
-            ]
-        );
-        assert_eq!(groups[0].branch.as_deref(), Some("main"));
-        assert_eq!(groups[3].worktree.as_deref(), Some("fix"));
-        assert_eq!(groups[2].branch, None);
-        assert_eq!(order(&tabs, true), [0, 2, 1, 5, 3, 4]);
-        assert_eq!(order(&tabs, false), [0, 1, 2, 3, 4, 5]);
-    }
 }

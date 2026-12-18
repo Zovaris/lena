@@ -12,10 +12,14 @@
 //! pane 1 8 tool:lazygit /Users/me/Codes /bin/zsh -lc ...
 //! ```
 //!
+//! Tab groups, when there are any, follow `active` in order as `group <collapsed> <name>
+//! <origin>`, and a tab's `layout` line is followed by `member <position>` of its group.
+//!
 //! Words are percent-escaped, so folders and commands with spaces survive.
 
 use std::path::{Path, PathBuf};
 
+use crate::groups::{Groups, Origin, SavedGroup};
 use crate::panes::{Layout, Pane, PaneId, PaneKind, Tool};
 use crate::tab::Tab;
 
@@ -35,6 +39,8 @@ pub struct SavedTab {
     pub layout: Layout,
     pub drawer: Option<(PaneId, PaneId)>,
     pub panes: Vec<SavedPane>,
+    /// The tab's group, as a position in [`Saved::groups`].
+    pub group: Option<usize>,
 }
 
 /// A window's tabs, the active one, and each pane's session.
@@ -42,6 +48,8 @@ pub struct SavedTab {
 pub struct Saved {
     pub active: usize,
     pub tabs: Vec<SavedTab>,
+    /// The tab groups, in order.
+    pub groups: Vec<SavedGroup>,
 }
 
 /// `s` with every byte outside a safe set as `%xx`, and `-` for the empty string, so it is one
@@ -106,19 +114,43 @@ impl Saved {
                             argv: p.argv.clone(),
                         })
                         .collect(),
+                    group: None,
                 })
                 .collect(),
+            groups: Vec::new(),
         }
+    }
+
+    /// The layout with `groups` and which of them each of `tabs` is in.
+    pub fn with_groups(mut self, groups: &Groups, tabs: &[Tab]) -> Self {
+        let (saved, members) = groups.saved(tabs);
+        self.groups = saved;
+        for (tab, member) in self.tabs.iter_mut().zip(members) {
+            tab.group = member;
+        }
+        self
+    }
+
+    /// Each tab's group, as a position in [`Self::groups`].
+    pub fn members(&self) -> Vec<Option<usize>> {
+        self.tabs.iter().map(|t| t.group).collect()
     }
 
     pub fn encode(&self) -> String {
         let mut out = format!("{HEADER}\nactive {}\n", self.active);
+        for g in &self.groups {
+            let origin = g.origin.as_ref().map_or("-".into(), |o| esc(&o.encode()));
+            out.push_str(&format!("group {} {} {origin}\n", u8::from(g.collapsed), esc(&g.name)));
+        }
         for tab in &self.tabs {
             match tab.drawer {
                 Some((a, b)) => out.push_str(&format!("tab {a},{b}\n")),
                 None => out.push_str("tab -\n"),
             }
             out.push_str(&format!("layout {}\n", tab.layout.encode()));
+            if let Some(g) = tab.group {
+                out.push_str(&format!("member {g}\n"));
+            }
             for p in &tab.panes {
                 let kind = match p.kind {
                     PaneKind::Shell => "shell".to_string(),
@@ -150,6 +182,7 @@ impl Saved {
         }
         let active = lines.next()?.strip_prefix("active ")?.parse().ok()?;
         let mut tabs: Vec<SavedTab> = Vec::new();
+        let mut groups: Vec<SavedGroup> = Vec::new();
         let mut pending: Option<Option<(PaneId, PaneId)>> = None;
         for line in lines {
             let (word, rest) = line.split_once(' ')?;
@@ -167,7 +200,23 @@ impl Saved {
                     layout: Layout::decode(rest)?,
                     drawer: pending.take()?,
                     panes: Vec::new(),
+                    group: None,
                 }),
+                "group" => {
+                    let mut w = rest.split(' ');
+                    let collapsed = w.next()? == "1";
+                    let name = unesc(w.next()?)?;
+                    let origin = match opt(w.next()?) {
+                        Some(o) => Some(Origin::decode(&unesc(o)?)?),
+                        None => None,
+                    };
+                    groups.push(SavedGroup {
+                        name,
+                        origin,
+                        collapsed,
+                    });
+                }
+                "member" => tabs.last_mut()?.group = Some(rest.parse().ok()?),
                 "pane" => {
                     let mut w = rest.split(' ');
                     let id = w.next()?.parse().ok()?;
@@ -204,7 +253,7 @@ impl Saved {
                 return None;
             }
         }
-        (!tabs.is_empty() && active < tabs.len()).then_some(Saved { active, tabs })
+        (!tabs.is_empty() && active < tabs.len()).then_some(Saved { active, tabs, groups })
     }
 
     /// The tabs, their panes not started yet: each attaches to its session when it starts.
@@ -297,6 +346,7 @@ mod tests {
                             argv: Vec::new(),
                         },
                     ],
+                    group: Some(1),
                 },
                 SavedTab {
                     layout: drawer,
@@ -317,6 +367,19 @@ mod tests {
                             argv: Vec::new(),
                         },
                     ],
+                    group: Some(0),
+                },
+            ],
+            groups: vec![
+                SavedGroup {
+                    name: "My notes".into(),
+                    origin: None,
+                    collapsed: true,
+                },
+                SavedGroup {
+                    name: "app".into(),
+                    origin: Some(Origin::Repo("/Users/me/My Projects/app".into())),
+                    collapsed: false,
                 },
             ],
         }
@@ -354,6 +417,21 @@ mod tests {
                 b.panes.iter().map(|p| p.session).collect::<Vec<_>>()
             );
         }
+    }
+
+    #[test]
+    fn restored_tabs_go_back_to_their_groups() {
+        let saved = sample();
+        let (groups, members) = (saved.groups.clone(), saved.members());
+        let mut tabs = saved.into_tabs((80, 24), 1000);
+        let mut g = Groups::default();
+        g.restore(groups.clone(), &mut tabs, &members);
+        let names: Vec<&str> = g.list().iter().map(|g| g.name.as_str()).collect();
+        assert_eq!(names, ["My notes", "app"], "in their saved order");
+        assert_eq!(g.get(tabs[0].group.id).map(|g| g.name.as_str()), Some("app"));
+        assert!(g.get(tabs[1].group.id).is_some_and(|g| g.collapsed));
+        let again = Saved::of(&tabs, 1).with_groups(&g, &tabs);
+        assert_eq!((again.members(), again.groups), (members, groups));
     }
 
     #[test]
