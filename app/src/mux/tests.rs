@@ -185,7 +185,17 @@ fn the_socket_is_private_and_one_server_holds_it() {
     let stale = client::test_socket("stale");
     drop(server::bind(&stale).unwrap());
     assert!(stale.exists());
-    server::bind(&stale).unwrap();
+    // A shell another test forks at this moment can briefly hold a copy of the closed
+    // listener (until its exec closes it), so the socket may answer for a few milliseconds.
+    let mut bound = server::bind(&stale);
+    for _ in 0..50 {
+        if bound.is_ok() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        bound = server::bind(&stale);
+    }
+    bound.unwrap();
 }
 
 #[test]
