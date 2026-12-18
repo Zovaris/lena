@@ -77,6 +77,10 @@ const SCENES: &[Scene] = &[
         at: 3.5,
     },
     Scene { name: "split", at: 2.5 },
+    Scene {
+        name: "system",
+        at: 2.5,
+    },
     Scene { name: "help", at: 2.5 },
     Scene {
         name: "palette",
