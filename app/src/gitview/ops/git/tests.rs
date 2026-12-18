@@ -1,3 +1,7 @@
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use super::diff::changed;
 use super::*;
 
 #[test]

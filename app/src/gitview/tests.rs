@@ -1,5 +1,5 @@
 use super::*;
-use rune::Mods;
+use rune::{Key, KeyEvent, Mods};
 
 fn key(k: Key) -> KeyEvent {
     KeyEvent {
