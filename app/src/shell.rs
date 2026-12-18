@@ -109,6 +109,38 @@ mod tests {
     }
 
     #[test]
+    fn the_user_zshrc_sees_its_own_path_and_zdotdir() {
+        if !Path::new("/bin/zsh").exists() {
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("terminal-shell-rc-{}", std::process::id()));
+        let home = root.join("home");
+        let dots = root.join("dots");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&dots).unwrap();
+        // Plugins such as fzf-tab find their files from the path of the script that sources them.
+        std::fs::write(dots.join(".zshrc"), "RC=${${(%):-%x}:A}\n").unwrap();
+        std::os::unix::fs::symlink(dots.join(".zshrc"), home.join(".zshrc")).unwrap();
+        let (zdotdir, script) = install(&root.join("shell")).unwrap();
+        let out = std::process::Command::new("/bin/zsh")
+            .args(["-i", "-c", r#"print -r -- "$RC ${ZDOTDIR-unset}""#])
+            .env("HOME", &home)
+            .env("ZDOTDIR", &zdotdir)
+            .env_remove("TERMINAL_ZDOTDIR")
+            .env("TERMINAL_SHELL_INTEGRATION", &script)
+            .output()
+            .unwrap();
+        let rc = dots.join(".zshrc").canonicalize().unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        let out = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(
+            out.lines().last(),
+            Some(format!("{} unset", rc.display()).as_str()),
+            "{out}"
+        );
+    }
+
+    #[test]
     fn bundled_scripts_are_used_only_when_both_are_there() {
         let root = std::env::temp_dir().join(format!("terminal-bundled-shell-{}", std::process::id()));
         let missing = bundled(&root);
