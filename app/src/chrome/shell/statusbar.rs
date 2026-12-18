@@ -2,7 +2,7 @@
 //! changes with focus: the SSH host, the folder, the branch, how many files changed, the pull
 //! request and the command that runs long or failed. Right of the gap is about this Mac: an agent
 //! waiting in any tab, running containers, the network rate, the local and Tailscale addresses,
-//! CPU, memory, free disk, battery and the clock, then the context panel's button.
+//! CPU, memory, free disk, battery and the clock.
 //!
 //! Each part has its own switch in Settings → Status bar; the Minimal layout keeps only its own
 //! few. A part with nothing to say takes no room. When the window is too narrow the parts leave in
@@ -38,36 +38,22 @@ const CHAR_W: f32 = 7.2;
 /// Space between the bar's items: 18 points between their contents, less their 4-point pads.
 const GAP: f32 = 10.0;
 
-/// What the bar takes besides its parts: its padding, the context panel's button and a little
-/// room in the middle.
-const FRAME_W: f32 = 8.0 + 12.0 + 22.0 + GAP + 16.0;
+/// What the bar takes besides its parts: its padding and a little room in the middle.
+const FRAME_W: f32 = 8.0 + 8.0 + 16.0;
 
 /// The status bar for a window `width` points wide.
 pub fn view(s: &State, width: f32) -> El {
     let panel = crate::chrome::context::shown(s);
-    let toggle = el()
-        .key("context-toggle")
-        .w(22.0)
-        .h(22.0)
-        .radius(4.0)
-        .center()
-        .hover(color(p().hover))
-        .label(crate::t!("statusbar.context-panel"))
-        .help(crate::t!("statusbar.context-panel"))
-        .on_press(crate::chrome::intent(crate::actions::Action::ContextPanel))
-        .child(icon(&icons::SIDEBAR_RIGHT, 16.0).color(color(if panel { p().fg } else { p().faint })));
-    let toggle = if panel { toggle.fill(color(p().raised)) } else { toggle };
     bar(s, s.settings.bar_items(), width - FRAME_W, !panel)
         .key("statusbar")
         .w_full()
         .h(BOTTOM)
         .surface()
         .border_sides([1.0, 0.0, 0.0, 0.0], color(p().line))
-        // The first item's text starts 12 points in, the last control ends 12 points short of
-        // the edge, clear of the window's rounded corners.
+        // The first item's text starts 12 points in, the last ends 12 points short of the edge,
+        // clear of the window's rounded corners.
         .pl(8.0)
-        .pr(12.0)
-        .child(toggle)
+        .pr(8.0)
 }
 
 /// The bar's parts in `items` that fit in `room` points, as a row with the gap between the two

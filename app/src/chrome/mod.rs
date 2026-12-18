@@ -118,28 +118,43 @@ pub fn view(s: &State, cx: &mut Cx<State>, body: El) -> El {
             .child(body)
             .child(terminal_only_grips(s));
     }
-    let main = if s.sidebar {
-        // Without captions nothing sits level with the sidebar's top strip, so the terminal's
-        // top padding moves the window.
-        let grip = (!s.captions_shown()).then(|| {
-            el().key("window-drag-strip")
-                .absolute(0.0, 0.0)
-                .w_full()
-                .h(PAD_Y)
-                .window_drag()
-        });
-        rune::col().grow(1.0).h_full().child(body).children(grip)
+    let content = if s.sidebar {
+        // The title band level with the sidebar's top strip, with the context panel's toggle at
+        // its right end, as the tab row has it; the band moves the window.
+        let line = if s.captions_shown() { p().line } else { p().bar };
+        let band = rune::row()
+            .key("title-band")
+            .w_full()
+            .h(TOP)
+            .surface()
+            .pr(6.0)
+            .center_y()
+            .border_sides([0.0, 0.0, 1.0, 0.0], color(line))
+            .window_drag()
+            .child(el().grow(1.0))
+            .child(toggle_context(s));
+        let below = rune::row()
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .child(rune::col().grow(1.0).h_full().child(body))
+            .children(context::shown(s).then(|| context::view(s)));
+        rune::row()
+            .key("content")
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .child(sidebar::view(s))
+            .child(rune::col().grow(1.0).h_full().child(band).child(below))
     } else {
-        rune::col().grow(1.0).h_full().child(tabbar::view(s, cx)).child(body)
+        rune::row()
+            .key("content")
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .child(rune::col().grow(1.0).h_full().child(tabbar::view(s, cx)).child(body))
+            .children(context::shown(s).then(|| context::view(s)))
     };
-    let content = rune::row()
-        .key("content")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .children(s.sidebar.then(|| sidebar::view(s)))
-        .child(main)
-        .children(context::shown(s).then(|| context::view(s)));
     rune::col()
         .key("chrome")
         .w_full()
@@ -181,7 +196,7 @@ impl Insets {
     pub fn new(sidebar: bool, status_bar: bool, context: bool) -> Insets {
         Insets {
             left: left(sidebar),
-            top: if sidebar { 0.0 } else { TOP },
+            top: TOP,
             right: context::right(context),
             bottom: bottom(status_bar),
         }
@@ -225,6 +240,26 @@ fn toggle_sidebar(open: bool) -> El {
         .help(label)
         .child(rune::icon(&icons::SIDEBAR_LEFT, 16.0).color(color(if open { p().fg } else { p().faint })))
         .on_press(intent(crate::actions::Action::ToggleSidebar));
+    if open { button.fill(color(p().raised)) } else { button }
+}
+
+/// The button that opens or closes the context panel, at the right end of the title row; lit
+/// while the panel shows.
+pub fn toggle_context(s: &State) -> El {
+    let open = context::shown(s);
+    let label = crate::t!("statusbar.context-panel");
+    let button = rune::el()
+        .key("context-toggle")
+        .w(28.0)
+        .h(28.0)
+        .radius(6.0)
+        .center()
+        .hover(color(p().hover))
+        .no_window_drag()
+        .label(label)
+        .help(label)
+        .child(rune::icon(&icons::SIDEBAR_RIGHT, 16.0).color(color(if open { p().fg } else { p().faint })))
+        .on_press(intent(crate::actions::Action::ContextPanel));
     if open { button.fill(color(p().raised)) } else { button }
 }
 

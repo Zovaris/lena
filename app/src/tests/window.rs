@@ -11,7 +11,17 @@ fn the_grid_fits_between_the_bars() {
     assert_eq!(grid[3], f32::from(rows) * cell_h());
     assert!(rt.presented("titlebar").is_none(), "no title bar");
     assert!(rt.presented("caption-0").is_none(), "captions are off by default");
-    assert_eq!(grid[1], chrome::PAD_Y, "the terminal starts at its padding");
+    assert_eq!(
+        grid[1],
+        chrome::TOP + chrome::PAD_Y,
+        "the terminal starts under the title band"
+    );
+    let toggle = rect(&rt, "context-toggle");
+    assert!(
+        toggle[1] + toggle[3] <= chrome::TOP,
+        "the context toggle sits in the title band"
+    );
+    assert!(rt.presented("statusbar").is_some());
     assert!(grid[0] >= rect(&rt, "sidebar")[2]);
     assert!(grid[1] + grid[3] <= rect(&rt, "statusbar")[1]);
 }
@@ -23,8 +33,11 @@ fn a_lone_pane_has_no_caption_under_the_tab_row() {
         s.settings.pane_captions = true;
     });
     let caption = rect(&rt, "caption-0");
-    assert_eq!(caption[1], 0.0, "beside the sidebar the caption is the title band");
-    assert_eq!(caption[3], chrome::TOP);
+    assert_eq!(
+        caption[1],
+        chrome::TOP,
+        "beside the sidebar the caption sits under the title band"
+    );
     let rt = frame(|s| {
         chrome_scene(s);
         s.settings.pane_captions = true;
