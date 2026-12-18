@@ -33,7 +33,17 @@
   addresses to it. Beside the branch, its pull request's number and a mark
   for its checks (passing, running, or failing in the warning color), from `gh` in the
   background, kept for a minute and left as it was while offline; a press opens the pull requests.
-- **Git panels**: lazygit (⌘⇧L), "Review diff" (hunk) and "Pull requests" (`gh dash`, else
+- **Git view** (⌘⇧L, or a press on the status bar's folder or branch): a native pane, not a
+  TUI, at the focused pane's repository. A header with the branch, ahead/behind, worktree and
+  pull request with its checks; the staged, changed and untracked files with their status
+  letters and counts; the selected file's diff with line numbers and changed words marked (side
+  by side with `s` when wide; binary files say "binary"); the last commit under them. Keyboard
+  first: j/k, Tab between files and diff, Space stages or unstages a file or a line (`v` for a
+  range, Return for a hunk), `d` discards after asking, `c` commits (Tab toggles amend), `P`/`p`
+  push and pull in the background with a toast, `?` lists the keys. Clicks work too. It reads
+  git on its own thread and refreshes when the index, HEAD or the work tree change; only the
+  rows in sight are drawn.
+- **Git panels**: "Open lazygit", "Review diff" (hunk) and "Pull requests" (`gh dash`, else
   `gh pr status` and `gh pr list`) open in a split at the top of the focused pane's repository.
   A tab keeps one panel per tool: it reopens at the new repository when the shell moved, and
   otherwise the same command closes it. A missing tool says so, with its `brew install` line.

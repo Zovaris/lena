@@ -28,7 +28,7 @@ pub fn view(s: &State) -> El {
         .as_ref()
         .map(|host| segment("ssh", &icons::SERVER, Tool::System, p().ssh).child(value(host, p().ssh)));
     let cwd = place.cwd.as_deref().filter(|_| local).map(|cwd| {
-        segment("cwd", &icons::FOLDER, Tool::Git, p().faint).shrink().child(
+        segment("cwd", &icons::FOLDER, Tool::GitView, p().faint).shrink().child(
             text(tilde(cwd))
                 .font(mono(11.0, 400.0))
                 .color(color(p().faint))
@@ -47,7 +47,7 @@ pub fn view(s: &State) -> El {
         }
         let changes = (!changes.is_empty()).then(|| value(&changes.join(" "), p().warn));
         let worktree = git.worktree.as_ref().map(|wt| value(wt, p().faint));
-        segment("git", &icons::GIT_BRANCH, Tool::Git, p().dim)
+        segment("git", &icons::GIT_BRANCH, Tool::GitView, p().dim)
             .child(value(&git.branch, p().dim))
             .children(changes)
             .children(worktree)
