@@ -1,8 +1,7 @@
 <h1 align="center">Lena</h1>
 
 <p align="center">
-  <!-- Icon placeholder: the new app icon replaces packaging/icon.svg. -->
-  <img src="./packaging/icon.svg" alt="Lena" width="112" height="112" />
+  <img src="./docs/icon.png" alt="Lena" width="128" height="128" />
 </p>
 
 <p align="center">
