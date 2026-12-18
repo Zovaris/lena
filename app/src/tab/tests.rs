@@ -1,4 +1,5 @@
 use super::*;
+use std::path::Path;
 use std::rc::Rc;
 
 use crate::probe::Place;
@@ -48,6 +49,7 @@ fn repo(root: &str, cwd: &str) -> Place {
             root: PathBuf::from(root),
             repo: "app".into(),
             worktree: None,
+            ahead_behind: None,
             pr: None,
         }),
         ..Place::default()

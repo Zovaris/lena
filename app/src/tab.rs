@@ -3,7 +3,7 @@
 
 use std::cell::Cell;
 use std::ops::{Deref, DerefMut};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use rune::Waker;
 
@@ -80,18 +80,6 @@ impl Tab {
     pub fn splits(&self) -> usize {
         let drawer = self.drawer.map(|(id, _)| id).filter(|id| self.pane(*id).is_some());
         self.panes.len() - usize::from(drawer.is_some())
-    }
-
-    /// The focused pane's folder, for the chrome.
-    #[allow(dead_code, reason = "for the chrome")]
-    pub fn cwd(&self) -> Option<&Path> {
-        self.focused().cwd()
-    }
-
-    /// The focused pane's foreground program, for the chrome.
-    #[allow(dead_code, reason = "for the chrome")]
-    pub fn program(&self) -> Option<&str> {
-        self.focused().place.program.as_deref()
     }
 
     /// Starts every pane's shell that has not started, at the size last requested.

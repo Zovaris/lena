@@ -123,8 +123,7 @@ impl State {
     }
 
     /// Changes the window opacity by `by`, from 0.5 to 1.
-    // Only the window tests call this today.
-    #[cfg_attr(not(test), expect(dead_code))]
+    #[cfg(test)]
     pub(crate) fn step_opacity(&mut self, by: f32) {
         let opacity = ((self.settings.opacity + by) * 100.0).round() / 100.0;
         self.settings.opacity = opacity.clamp(0.5, 1.0);
