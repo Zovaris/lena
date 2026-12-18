@@ -1,7 +1,9 @@
 //! Links on the screen: OSC 8 hyperlinks the app wrote, URLs found in the text, and references
-//! that stand for a URL: issue ids such as `ABC-123` (opened in Linear, the team's tracker) and
-//! GitHub references such as `owner/repo#123`. Cmd+hover underlines one and Cmd+click opens it
-//! with `open`.
+//! that stand for a URL: GitHub references such as `owner/repo#123`, and issue ids such as
+//! `ABC-123` when the `issue-url` setting says where they open. Cmd+hover underlines one and
+//! Cmd+click opens it with `open`.
+
+use std::sync::RwLock;
 
 use crate::vt::PlainRow;
 
@@ -23,16 +25,35 @@ pub fn allowed(uri: &str) -> bool {
         .any(|s| uri.get(..s.len()).is_some_and(|p| p.eq_ignore_ascii_case(s)) && uri.len() > s.len())
 }
 
-/// Where an issue id such as `ABC-123` opens.
-const ISSUES: &str = "https://linear.app/<workspace>/issue/";
+/// The placeholder for the issue id in an `issue-url`.
+pub const ID: &str = "{id}";
+
+/// Where an issue id such as `ABC-123` opens: the `issue-url` setting, with [`ID`] standing for
+/// the id. Unset, issue ids are not links.
+static ISSUE_URL: RwLock<Option<String>> = RwLock::new(None);
+
+/// Sets where issue ids open; `None` stops linking them.
+pub fn set_issue_url(url: Option<String>) {
+    if let Ok(mut slot) = ISSUE_URL.write() {
+        *slot = url;
+    }
+}
 
 /// URLs and references in `line` (one character per column), as half-open column ranges in
-/// order. A reference inside a URL is part of the URL.
+/// order, with issue ids linked as the `issue-url` setting says. A reference inside a URL is
+/// part of the URL.
 pub fn detect(line: &[char]) -> Vec<Link> {
+    let issues = ISSUE_URL.read().ok().and_then(|u| u.clone());
+    detect_with(line, issues.as_deref())
+}
+
+/// [`detect`] with issue ids opening at `issues` (a URL with [`ID`] in it), or not found when
+/// `None`.
+pub fn detect_with(line: &[char], issues: Option<&str>) -> Vec<Link> {
     let mut out = urls(line);
     let free =
         |a: usize, b: usize, out: &[Link]| out.iter().all(|l| b <= usize::from(l.start) || a >= usize::from(l.end));
-    for link in references(line) {
+    for link in references(line, issues) {
         if free(usize::from(link.start), usize::from(link.end), &out) {
             out.push(link);
         }
@@ -51,9 +72,9 @@ fn run(line: &[char], x: usize, f: impl Fn(char) -> bool) -> usize {
     line[x..].iter().position(|&c| !f(c)).map_or(line.len(), |n| x + n)
 }
 
-/// Issue ids (`\b[A-Z][A-Z0-9]{1,9}-\d+\b`) and GitHub references
-/// (`\b[\w.-]+/[\w.-]+#\d+\b`) in `line`.
-fn references(line: &[char]) -> Vec<Link> {
+/// Issue ids (`\b[A-Z][A-Z0-9]{1,9}-\d+\b`), when `issues` says where they open, and GitHub
+/// references (`\b[\w.-]+/[\w.-]+#\d+\b`) in `line`.
+fn references(line: &[char], issues: Option<&str>) -> Vec<Link> {
     let mut out = Vec::new();
     let link = |start: usize, end: usize, uri: String| Link {
         start: start as u16,
@@ -62,7 +83,10 @@ fn references(line: &[char]) -> Vec<Link> {
     };
     for x in 0..line.len() {
         let boundary = x == 0 || !word_char(line[x - 1]);
-        if boundary && line[x].is_ascii_uppercase() {
+        if let Some(issues) = issues
+            && boundary
+            && line[x].is_ascii_uppercase()
+        {
             let key = run(line, x, |c| c.is_ascii_uppercase() || c.is_ascii_digit());
             let digits = if line.get(key) == Some(&'-') {
                 run(line, key + 1, |c| c.is_ascii_digit())
@@ -71,7 +95,7 @@ fn references(line: &[char]) -> Vec<Link> {
             };
             if (2..=10).contains(&(key - x)) && digits > key + 1 && line.get(digits).is_none_or(|&c| !word_char(c)) {
                 let id: String = line[x..digits].iter().collect();
-                out.push(link(x, digits, format!("{ISSUES}{id}")));
+                out.push(link(x, digits, issues.replace(ID, &id)));
             }
         }
         if line[x] == '#' {
@@ -198,8 +222,10 @@ pub fn open(uri: &str) {
 mod tests {
     use super::*;
 
+    const ISSUES: &str = "https://tracker.example/acme/issue/{id}";
+
     fn found(text: &str) -> Vec<String> {
-        detect(&text.chars().collect::<Vec<_>>())
+        detect_with(&text.chars().collect::<Vec<_>>(), Some(ISSUES))
             .into_iter()
             .map(|l| l.uri)
             .collect()
@@ -227,11 +253,18 @@ mod tests {
 
     #[test]
     fn issue_ids_open_in_the_tracker() {
-        let issue = |id: &str| format!("{ISSUES}{id}");
+        let issue = |id: &str| ISSUES.replace(ID, id);
         assert_eq!(found("fixes ABC-123."), [issue("ABC-123")]);
         assert_eq!(found("(FPE2-7) and AB-1"), [issue("FPE2-7"), issue("AB-1")]);
         assert_eq!(found("feat/ABC-12-login"), [issue("ABC-12")]);
         assert!(found("A-1 abc-12 ABC-12x xABC-12 ABCDEFGHIJK-1 ABC-").is_empty());
+    }
+
+    #[test]
+    fn issue_ids_are_not_links_without_an_issue_url() {
+        let line: Vec<char> = "fixes ABC-123 in o/r#2".chars().collect();
+        let uris: Vec<String> = detect_with(&line, None).into_iter().map(|l| l.uri).collect();
+        assert_eq!(uris, ["https://github.com/o/r/issues/2"]);
     }
 
     #[test]

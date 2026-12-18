@@ -977,6 +977,7 @@ fn apply(settings: &Settings) {
     theme::set_translucent(settings.translucent_chrome);
     tab::LIGATURES.store(settings.ligatures, std::sync::atomic::Ordering::Relaxed);
     shell::ENABLED.store(settings.shell_integration, std::sync::atomic::Ordering::Relaxed);
+    links::set_issue_url(settings.issue_url.clone());
 }
 
 fn init() -> State {

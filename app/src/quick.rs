@@ -24,7 +24,8 @@ pub struct Hit {
 
 /// What the matches on one row are: columns `start..end`.
 fn spans(line: &[char]) -> Vec<(usize, usize)> {
-    let mut out: Vec<(usize, usize)> = links::detect(line)
+    // Issue ids are worth copying whether or not they link anywhere.
+    let mut out: Vec<(usize, usize)> = links::detect_with(line, Some(links::ID))
         .into_iter()
         .map(|l| (usize::from(l.start), usize::from(l.end)))
         .collect();

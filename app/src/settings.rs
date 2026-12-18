@@ -33,6 +33,9 @@
 //! - `persist-sessions = on` keeps shells in a session server so they outlive the window:
 //!   quitting detaches and the next launch restores the tabs and splits attached to them (see
 //!   `docs/multiplexer.md`). Off by default for now; read at launch.
+//! - `issue-url = https://linear.app/<workspace>/issue/{id}` makes issue ids such as `ABC-123`
+//!   links that open there, `{id}` standing for the id; empty (default), they are plain text.
+//!   GitHub references such as `owner/repo#123` are links either way.
 //! - `keybind = <chord> = <action>` binds a shortcut, `keybind = <chord> = none` frees one; one
 //!   line per binding, read at launch (see `docs/keybindings.md` and `keymap.rs`).
 
@@ -219,6 +222,8 @@ pub struct Settings {
     pub shell_integration: bool,
     /// Whether shells run in the session server and outlive the window.
     pub persist_sessions: bool,
+    /// Where issue ids open, with `{id}` for the id; `None` leaves them unlinked.
+    pub issue_url: Option<String>,
     /// The `keybind` lines, in order.
     pub keybinds: Vec<Keybind>,
 }
@@ -244,6 +249,7 @@ impl Default for Settings {
             scrollback: DEFAULT_SCROLLBACK,
             shell_integration: true,
             persist_sessions: false,
+            issue_url: None,
             keybinds: Vec::new(),
         }
     }
@@ -297,6 +303,14 @@ impl Settings {
                 ("show-ip", v) => on_off(v, &mut s.show_ip, &mut bad),
                 ("shell-integration", v) => on_off(v, &mut s.shell_integration, &mut bad),
                 ("persist-sessions", v) => on_off(v, &mut s.persist_sessions, &mut bad),
+                ("issue-url", "") => s.issue_url = None,
+                ("issue-url", v) => {
+                    if v.contains(crate::links::ID) && (v.starts_with("https://") || v.starts_with("http://")) {
+                        s.issue_url = Some(v.to_string());
+                    } else {
+                        bad("an http(s) URL with `{id}` in it, or nothing");
+                    }
+                }
                 ("keybind", v) => match keymap::parse_line(v) {
                     Ok(bind) => s.keybinds.push(bind),
                     Err(e) => warn(n + 1, &e),
@@ -641,6 +655,16 @@ mod tests {
         assert!(s.status_items.shows(Item::TailscaleIp) && s.status_items.shows(Item::Cpu));
         assert_eq!(s.value("status-git").as_deref(), Some("off"));
         assert_eq!(s.value("status-clock").as_deref(), Some("on"));
+    }
+
+    #[test]
+    fn the_issue_url_needs_a_placeholder() {
+        assert_eq!(parse("").0.issue_url, None);
+        assert_eq!(parse("issue-url =").0, (Settings::default()));
+        let url = "https://linear.app/acme/issue/{id}";
+        assert_eq!(parse(&format!("issue-url = {url}")).0.issue_url.as_deref(), Some(url));
+        let (s, warned) = parse("issue-url = https://linear.app/acme/issue/\nissue-url = javascript:{id}");
+        assert_eq!((s.issue_url, warned), (None, vec![1, 2]));
     }
 
     #[test]
