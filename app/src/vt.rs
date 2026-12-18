@@ -380,7 +380,15 @@ impl Handle {
     }
 }
 
-/// Starts `argv` (the login shell when empty) in `cwd` (the app's own when `None`) on a PTY of
+/// The folder a new shell starts in: `cwd` when given, else the home folder, else the app's own.
+/// An app opened from the Finder or the Dock runs in `/`, so its own folder comes last.
+pub fn start_dir(cwd: Option<&std::path::Path>, home: Option<std::path::PathBuf>) -> Option<std::path::PathBuf> {
+    cwd.map(std::path::Path::to_path_buf)
+        .or(home)
+        .or_else(|| std::env::current_dir().ok())
+}
+
+/// Starts `argv` (the login shell when empty) in `cwd` (see [`start_dir`] when `None`) on a PTY of
 /// `cols` × `rows` and the terminal thread that feeds it. `wake` is called whenever a batch is
 /// ready. Dropping the handle ends the terminal thread and kills the child.
 pub fn spawn(
@@ -408,10 +416,7 @@ pub fn spawn(
     };
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
-    if let Some(dir) = cwd
-        .map(std::path::Path::to_path_buf)
-        .or_else(|| std::env::current_dir().ok())
-    {
+    if let Some(dir) = start_dir(cwd, crate::tab::home()) {
         cmd.cwd(dir);
     }
     let mut child = pty.slave.spawn_command(cmd).map_err(std::io::Error::other)?;
@@ -1310,6 +1315,15 @@ fn runs(cells: &[Cell], same: impl Fn(&Cell, &Cell) -> bool) -> Vec<(usize, usiz
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shell_without_a_folder_starts_at_home_not_the_app_folder() {
+        let home = std::path::PathBuf::from("/Users/me");
+        let here = std::path::Path::new("/src/terminal");
+        assert_eq!(start_dir(None, Some(home.clone())), Some(home.clone()));
+        assert_eq!(start_dir(Some(here), Some(home)), Some(here.to_path_buf()));
+        assert_eq!(start_dir(None, None), std::env::current_dir().ok());
+    }
 
     fn cell(text: &str, fg: Rgb, bg: Rgb) -> Cell {
         Cell {

@@ -105,10 +105,7 @@ pub fn spawn(
     scrollback: usize,
     wake: Waker,
 ) -> io::Result<Handle> {
-    let cwd = cwd
-        .map(Path::to_path_buf)
-        .or_else(|| std::env::current_dir().ok())
-        .map(|p| p.to_string_lossy().into_owned());
+    let cwd = crate::vt::start_dir(cwd, crate::tab::home()).map(|p| p.to_string_lossy().into_owned());
     let msg = ClientMsg::Spawn {
         argv: argv.to_vec(),
         cwd,
