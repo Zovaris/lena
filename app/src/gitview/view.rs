@@ -64,6 +64,8 @@ pub fn view(v: &View, id: PaneId, rect: Rect, dim: Option<Rgb>) -> El {
         .absolute(x, y)
         .size(w, h)
         .clip_rounded(0.0)
+        // A press anywhere on the view focuses it, so ⌘W and the other pane shortcuts reach it.
+        .on_press(move |s: &mut State| s.tabs[s.active].layout.focus = id)
         .child(header(v, w))
         .child(body)
         .child(footer(v, id, w));

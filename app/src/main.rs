@@ -2374,6 +2374,42 @@ mod tests {
     }
 
     #[test]
+    fn cmd_w_closes_the_focused_pane_whatever_it_runs() {
+        let cmd_w = KeyEvent {
+            key: Key::Command('w'),
+            mods: rune::Mods {
+                cmd: true,
+                ..rune::Mods::default()
+            },
+        };
+        for tool in [Tool::GitView, Tool::System, Tool::Git, Tool::Docker, Tool::Btop] {
+            let mut rt = frame(|_| {});
+            rt.update(|s, tx| {
+                s.run(Action::Tool(tool));
+                let id = s.tabs[0].layout.focus;
+                assert!(on_key(s, &cmd_w, tx), "{tool:?}");
+                assert!(s.tabs[0].pane(id).is_none(), "{tool:?}");
+                assert_eq!(s.tabs[0].panes(), 1, "{tool:?}");
+            });
+        }
+    }
+
+    #[test]
+    fn a_press_on_the_git_view_header_focuses_it() {
+        let mut state = init();
+        state.run(Action::Tool(Tool::GitView));
+        let id = state.tabs[0].layout.focus;
+        state.tabs[0].focused_mut().git = Some(Box::new(gitview::sample()));
+        state.tabs[0].layout.focus = 0;
+        let mut rt = frame_with(state);
+        let [x, y, w, h] = rect(&rt, "git-header");
+        rt.pointer_down(x + w - 8.0, y + h / 2.0);
+        rt.pointer_up(x + w - 8.0, y + h / 2.0);
+        rt.frame(0.1);
+        assert_eq!(rt.state.tabs[0].layout.focus, id);
+    }
+
+    #[test]
     fn a_tool_panel_toggles() {
         let mut s = init();
         s.open_tool(Tool::Git, Split::Right);
