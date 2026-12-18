@@ -11,6 +11,7 @@
 - Reference comparison: `scripts/reference/capture.sh` captures WezTerm screenshots into `references/`; `cargo xtask compare` reports how far the app is from them.
 - Benchmark: `cargo xtask bench` prints p50/p99 frame cost for a 200×60 screen of dense emoji and CJK against the 120 Hz budget (8.33 ms).
 - App bundle: `cargo xtask bundle` builds and ad-hoc signs `target/release/Lena.app`; `cargo xtask install` also copies it to `~/Applications`. See [docs/packaging.md](docs/packaging.md).
+- Release: `cargo xtask release [--publish]` builds the universal zip, `checksums.txt` and the Homebrew cask (`packaging/homebrew/lena.rb`) into `target/dist/`; the tag workflow is `.github/workflows/release.yml`.
 
 ## Code map
 
@@ -34,4 +35,4 @@
 - `bench.rs`: the headless frame-time benchmark.
 - `scenes/` and `tests/`: snapshot scenes (tooling only) and window-level tests.
 
-`xtask/src/`: `snapshot`, `compare`, `bench`, `bundle` and the `scenes` list the snapshots render.
+`xtask/src/`: `snapshot`, `compare`, `bench`, `bundle`, `release` (zip, checksums, cask) and the `scenes` list the snapshots render.

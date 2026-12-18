@@ -79,3 +79,38 @@ osascript -e 'tell application id "com.justcallmebryan.lena" to quit'
 ```
 
 Use the bundle identifier rather than `open -a Lena`, which can pick another app with that name.
+
+## Releasing
+
+A release is a pushed tag `v<version>` matching `version` in `app/Cargo.toml`. It publishes, on
+the GitHub release of `Zovaris/lena`:
+
+- `Lena-<version>-macos-universal.zip`: `Lena.app` for Apple silicon and Intel (`lipo`), zipped
+  with `ditto -c -k --keepParent` so the signature survives;
+- `install.sh`, the installer at the repository root;
+- `checksums.txt`, `shasum -a 256` of both.
+
+`.github/workflows/release.yml` does it on the tag push. When Actions cannot run, do the same
+locally:
+
+```sh
+cargo xtask release            # dry run: builds everything into target/dist/ and prints the cask
+git tag v0.1.0 && git push origin v0.1.0
+cargo xtask release --publish  # gh release create v0.1.0 ... --generate-notes --verify-tag
+```
+
+`--arm64` builds for Apple silicon only. `cargo xtask bundle --universal` builds just the
+universal app.
+
+### Homebrew
+
+`packaging/homebrew/lena.rb` is the cask, with a placeholder sha256. `cargo xtask release`
+writes it with the real one to `target/dist/lena.rb`; `cargo xtask cask <sha256> [version]
+[--write]` renders it for a zip already published (`--write` updates the file in the repository).
+Copy it to `Casks/lena.rb` in `sthbryan/homebrew-tap` and push the tap.
+
+### Update check
+
+`app/src/services/update.rs` asks for the latest release of `Zovaris/lena` (`gh` first, then
+the public API through `curl`). Without `gh` signed in, that only works once the repository is
+public; so do `install.sh` and the cask's download.

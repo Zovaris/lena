@@ -1,0 +1,53 @@
+# Changelog
+
+All notable changes to Lena are listed here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
+[Semantic Versioning](https://semver.org).
+
+## [0.1.0] - Unreleased
+
+The first release: a universal macOS app (Apple silicon and Intel, macOS 13 or later), signed ad
+hoc and not notarized.
+
+### Terminal
+
+- libghostty-vt on its own thread with a PTY per pane, drawn on the GPU with Rune at the
+  display's full refresh rate.
+- JetBrains Mono with italics, ligatures (can be turned off), a Nerd Font fallback for icons,
+  and italic, underlined and dim text.
+- Mouse selection, copy and paste, mouse reports in every tracking mode, and the wheel sent to
+  full-screen apps.
+- Dead keys and input methods at the cursor; left Option as Meta.
+- 10k rows of scrollback with search (⌘F); links, OSC 8 hyperlinks, issue ids and GitHub
+  references open with ⌘-click.
+- Command blocks from OSC 133 marks with zsh integration: jump between prompts and failures,
+  copy a command's output, run it again.
+- Copy mode and quick select from the keyboard.
+
+### Window
+
+- Tabs grouped by repository in a sidebar or along the top, in stable, user-managed groups, with
+  the program, folder, branch and an activity dot for each.
+- Splits, a bottom drawer (⌘J), pane zoom and pane captions.
+- Layouts from Terminal only to Full, with a context panel for the focused tab.
+- Status bar with switchable parts: SSH host, folder, branch, changes, pull request and checks,
+  running command, waiting agent, Docker, network, IP addresses, CPU, memory, disk, battery and
+  clock.
+- Themes (Graphite, Graphite Light, Rosé Pine, Ayu), a translucent window and chrome, and a
+  settings window with presets.
+- Project picker (⌘P), command palette (⌘⇧P) and a searchable shortcuts overlay (⌘/).
+- Configurable keybindings in `~/.config/lena/config`.
+- Notifications when an agent waits or a long command finishes.
+
+### Panels
+
+- Git view with list and stream layouts, commit editing and pull requests through `gh`.
+- Docker panel with logs, details and actions, for Docker, OrbStack and Kiri.
+- System monitor with strip and rail layouts and a Ports page.
+- SSH hosts from ssh config, history and Tailscale; passwords kept in the macOS Keychain.
+- Optional session server (`persist-sessions = on`) that keeps shells running between launches.
+
+### Distribution
+
+- Homebrew cask in `sthbryan/tap`, an `install.sh` that checks the release's checksums, and a
+  once-a-day update check that shows the upgrade command (`update-check = off` to disable).

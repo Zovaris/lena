@@ -1,6 +1,7 @@
 <h1 align="center">Lena</h1>
 
 <p align="center">
+  <!-- Icon placeholder: the new app icon replaces packaging/icon.svg. -->
   <img src="./packaging/icon.svg" alt="Lena" width="112" height="112" />
 </p>
 
@@ -33,30 +34,49 @@ a command failed. Everything else stays out of the way, down to a window with on
 - **Sessions that outlive the window** (optional): quit, reopen, and the shells are still there.
 - **Keybindings you can change** in a plain config file. See [docs/keybindings.md](docs/keybindings.md).
 
-## Status
+## Install
 
-Experimental. The config, the keys and the file formats can still change between versions.
-macOS only for now (13 or later); the code keeps Linux in mind, but nothing is built or tested
-there yet.
-
-## Build and run
-
-Needs a Mac and Rust (the toolchain is pinned in `rust-toolchain.toml`; `rustup` picks it up).
+macOS 13 or later, on Apple silicon or Intel (one universal app).
 
 ```bash
-git clone https://github.com/Zovaris/lena.git
-cd lena
-cargo run --release
+brew tap sthbryan/tap
+brew install --cask lena
 ```
 
-To get an app for the Dock and the Finder:
+Without Homebrew, the installer downloads the latest release, checks it against the release's
+`checksums.txt` and puts `Lena.app` in `/Applications` (or `~/Applications`):
 
 ```bash
-cargo xtask bundle    # builds and ad-hoc signs target/release/Lena.app
-cargo xtask install   # the same, copied to ~/Applications
+curl -fsSL https://raw.githubusercontent.com/Zovaris/lena/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Zovaris/lena/main/install.sh | sh -s 0.1.0   # a given version
 ```
 
-More in [docs/packaging.md](docs/packaging.md).
+Lena is signed ad hoc and not notarized yet. Both ways clear the quarantine attribute for you; if
+macOS still refuses to open a copy you downloaded by hand, run:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Lena.app
+codesign --force --deep --sign - /Applications/Lena.app
+```
+
+Lena looks for a newer release once a day and, when there is one, shows the command that
+upgrades it (`brew upgrade --cask lena`, or the installer line). Turn that off with
+`update-check = off`; **Check for updates** in the palette (⌘⇧P) still works.
+
+## First run
+
+Open Lena from `/Applications`. It starts your login shell with its environment, in your home
+folder, and adds a little zsh integration for prompt marks and command blocks
+(`shell-integration = off` to skip it). A few keys to start with:
+
+| Keys | Does |
+| --- | --- |
+| ⌘T / ⌘W | New tab / close the pane |
+| ⌘D / ⌘⇧D | Split right / split down |
+| ⌘P | Open a project |
+| ⌘⇧P | Every action, searchable |
+| ⌘, | Settings |
+| ⌘/ | Shortcuts and help |
 
 ## Configure
 
@@ -65,11 +85,61 @@ Settings live in `~/.config/lena/config`, one `key = value` per line. The settin
 [`app/src/config/settings/mod.rs`](app/src/config/settings/mod.rs).
 
 ```
-theme = rose-pine
+theme = rose-pine            # graphite, graphite-light, rose-pine or ayu
+font = jetbrains-mono        # jetbrains-mono, menlo or sf-mono
 font-size = 14
-layout = minimal
+layout = minimal             # terminal-only, minimal, balanced or full
 keybind = cmd+e = split_right
+keybind = cmd+k = none
 ```
+
+`keybind = <chord> = <action>` binds a key and `= none` frees one; the action names and chord
+syntax are in [docs/keybindings.md](docs/keybindings.md).
+
+## Optional tools
+
+Lena works on its own; these make parts of it light up, and each part hides or says what is
+missing when its tool is not there.
+
+| Tool | Gives you |
+| --- | --- |
+| `git` | Branch, changes and the git view |
+| [`gh`](https://cli.github.com) | The branch's pull request and checks, pull request lists |
+| Docker, OrbStack or Kiri | The Docker panel and the running-containers count |
+| Tailscale | Tailnet hosts and your Tailscale IP |
+
+## Status
+
+Early. The config, the keys and the file formats can still change between versions. macOS only
+for now; the code keeps Linux in mind, but nothing is built or tested there yet.
+
+## Build from source
+
+Needs a Mac and Rust (the toolchain is pinned in `rust-toolchain.toml`; `rustup` picks it up).
+
+```bash
+git clone https://github.com/Zovaris/lena.git
+cd lena
+cargo run --release
+cargo xtask bundle    # target/release/Lena.app, signed ad hoc
+cargo xtask install   # the same, copied to ~/Applications
+```
+
+More in [docs/packaging.md](docs/packaging.md).
+
+## Contributing
+
+Issues and pull requests are welcome. Before opening one, run what CI runs:
+
+```bash
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace
+cargo xtask snapshot   # renders every scene and compares it with snapshots/
+```
+
+[AGENTS.md](AGENTS.md) has the code map. Commits follow
+[Conventional Commits](https://www.conventionalcommits.org).
 
 ## License
 
