@@ -10,6 +10,7 @@ use rune::{El, Icon, el, icon, row, text};
 
 use super::{BOTTOM, Tool, icons, mono, on_open_tool};
 use crate::State;
+use crate::hosts::tailscale::Tailnet;
 use crate::pr::{self, Checks, Pr};
 use crate::probe::{Battery, Network};
 use crate::settings::Layout;
@@ -85,7 +86,7 @@ pub fn view(s: &State) -> El {
         .then(|| segment("clock", &icons::CLOCK, Tool::System, p().faint).child(value(&time, p().dim)));
     // The context panel lists both addresses; the bar does not say them twice.
     let ip = (!super::context::shown(s))
-        .then(|| network(&system.network, full, s.settings.show_ip))
+        .then(|| network(&system.network, s.hosts.tailnet.as_ref(), full, s.settings.show_ip))
         .flatten();
     row()
         .key("statusbar")
@@ -126,19 +127,21 @@ pub(super) const MASK: &str = "•••.•••";
 
 /// The address segment: a network icon while on Tailscale, a globe otherwise. A press copies
 /// the address shown first, even while masked.
-fn network(net: &Network, both: bool, show: bool) -> Option<El> {
-    let shown = addresses(net, both, show);
+fn network(net: &Network, tailnet: Option<&Tailnet>, both: bool, show: bool) -> Option<El> {
+    let mut shown = addresses(net, both, show);
+    let tailnet = tailnet.map(tailnet_label);
     let copy = net.tailscale.clone().or_else(|| net.local.clone())?;
     let glyph = if net.tailscale.is_some() {
         &icons::NETWORK
     } else {
         &icons::GLOBE
     };
-    let label = if net.tailscale.is_some() {
-        "Tailscale address, click to copy"
-    } else {
-        "IP address, click to copy"
+    let label = match &tailnet {
+        Some(t) if net.tailscale.is_some() => format!("Tailscale address on {t}, click to copy"),
+        _ if net.tailscale.is_some() => "Tailscale address, click to copy".into(),
+        _ => "IP address, click to copy".into(),
     };
+    shown.extend(tailnet);
     Some(
         row()
             .key("network")
@@ -148,12 +151,24 @@ fn network(net: &Network, both: bool, show: bool) -> Option<El> {
             .radius(4.0)
             .center_y()
             .hover(color(p().hover))
-            .label(label)
+            .label(label.clone())
             .help(label)
             .on_press(move |_: &mut State, tx: &mut rune::Tx| tx.copy(copy.clone()))
             .child(icon(glyph, 12.0).color(color(p().faint)).icon_stroke_scale(0.875))
             .child(value(&shown.join(" · "), p().faint)),
     )
+}
+
+/// The tailnet as the address segment names it: its name without the `.ts.net` suffix, and its
+/// state when it is not connected.
+pub fn tailnet_label(t: &Tailnet) -> String {
+    let name = t.name.strip_suffix(".ts.net").unwrap_or(&t.name);
+    let name = if name.is_empty() { "Tailscale" } else { name };
+    if t.connected() {
+        name.to_string()
+    } else {
+        format!("{name} {}", t.state_label())
+    }
 }
 
 /// The branch's pull request: its number, then a mark for its checks. Only failing checks take
@@ -215,5 +230,20 @@ mod tests {
         };
         assert_eq!(addresses(&local, true, true), ["10.0.0.5"]);
         assert!(addresses(&Network::default(), true, true).is_empty());
+    }
+
+    #[test]
+    fn the_tailnet_names_itself_and_says_when_it_is_not_connected() {
+        let mut t = Tailnet {
+            name: "corp.ts.net".into(),
+            state: "Running".into(),
+            ..Tailnet::default()
+        };
+        assert_eq!(tailnet_label(&t), "corp");
+        t.state = "NeedsLogin".into();
+        assert_eq!(tailnet_label(&t), "corp needs login");
+        t.name.clear();
+        t.state = "Stopped".into();
+        assert_eq!(tailnet_label(&t), "Tailscale stopped");
     }
 }

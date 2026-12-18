@@ -27,7 +27,7 @@
   shows). Crowded tabs cut their title short; the preview card under the tab carries the full
   one, with no tooltip repeating it.
 - **Status bar** across the full width: folder, git branch with change counts and worktree,
-  running containers on the left; IP address (Tailscale while connected), CPU, memory (used over
+  running containers on the left; IP address (Tailscale while connected, beside the tailnet's name and, when not connected, its state), CPU, memory (used over
   installed, as "11.2/24G"), battery and clock on the right. Each part opens a panel for its tool (git, Docker, system); the address
   copies itself, and a setting masks it. While the context panel is open the bar leaves the
   addresses to it. Beside the branch, its pull request's number and a mark
