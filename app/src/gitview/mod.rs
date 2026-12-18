@@ -109,6 +109,9 @@ pub struct View {
     pub diff_fit: Cell<usize>,
     /// Whether the diff follows the cursor; the wheel scrolls it freely until the next key.
     pub follow: Cell<bool>,
+    /// Whether the file list keeps the selected file in sight; the wheel scrolls it freely
+    /// until the next key or selection.
+    pub files_follow: Cell<bool>,
     /// Wheel travel in points not yet turned into whole rows.
     pub wheel: f32,
 }
@@ -142,6 +145,7 @@ impl View {
             files_fit: Cell::new(20),
             diff_fit: Cell::new(30),
             follow: Cell::new(true),
+            files_follow: Cell::new(true),
             wheel: 0.0,
         }
     }
@@ -269,6 +273,7 @@ impl View {
             self.anchor = None;
         }
         self.follow.set(true);
+        self.files_follow.set(true);
         self.ask(Ask::Diff(file));
     }
 
@@ -292,6 +297,15 @@ impl View {
         let top = (self.diff_top.get() as isize + rows).clamp(0, max as isize);
         self.diff_top.set(top as usize);
         self.follow.set(false);
+    }
+
+    /// Scrolls the file list by `rows` (`lines` long, as drawn) from the wheel, leaving the
+    /// selection where it is.
+    pub fn scroll_files(&mut self, rows: isize, lines: usize) {
+        let max = lines.saturating_sub(self.files_fit.get().max(1));
+        let top = (self.files_top.get() as isize + rows).clamp(0, max as isize);
+        self.files_top.set(top as usize);
+        self.files_follow.set(false);
     }
 
     fn first_change(&self) -> usize {
@@ -526,6 +540,7 @@ impl View {
             return false;
         }
         self.follow.set(true);
+        self.files_follow.set(true);
         if self.commit.is_some() {
             return self.on_commit_key(ev);
         }
@@ -785,6 +800,20 @@ mod tests {
 
     fn text(t: &str) -> KeyEvent {
         key(Key::Text(t.into()))
+    }
+
+    #[test]
+    fn the_wheel_scrolls_the_file_list_until_a_key() {
+        let mut v = sample();
+        v.files_fit.set(3);
+        v.scroll_files(2, 8);
+        assert_eq!((v.files_top.get(), v.files_follow.get()), (2, false));
+        v.scroll_files(10, 8);
+        assert_eq!(v.files_top.get(), 5, "stops at the last rows");
+        v.scroll_files(-10, 8);
+        assert_eq!(v.files_top.get(), 0);
+        v.on_key(&key(Key::Down));
+        assert!(v.files_follow.get(), "a key brings the selection back in sight");
     }
 
     #[test]

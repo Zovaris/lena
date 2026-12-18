@@ -225,13 +225,34 @@ fn files(v: &View, id: PaneId, w: f32, h: f32) -> El {
         .unwrap_or(0);
     // Keep the list's title in sight above its first file.
     let want_top = at.saturating_sub(usize::from(at > 0 && matches!(list[at - 1], Entry::Title(..))));
-    let mut top = keep_in_sight(v.files_top.get(), at, fit).min(list.len().saturating_sub(fit));
-    if want_top < top {
-        top = want_top;
-    }
+    let last_top = list.len().saturating_sub(fit);
+    let top = if v.files_follow.get() {
+        keep_in_sight(v.files_top.get(), at, fit).min(last_top).min(want_top)
+    } else {
+        v.files_top.get().min(last_top)
+    };
     v.files_top.set(top);
     let focused = v.focus == Focus::Files;
-    let mut col = rune::col().key("git-files").w(w).h(h).py(4.0).clip_rounded(0.0);
+    let lines = list.len();
+    let mut col = rune::col()
+        .key("git-files")
+        .w(w)
+        .h(h)
+        .py(4.0)
+        .clip_rounded(0.0)
+        .on_wheel(move |s: &mut State, ev: WheelEvent, _: &mut Tx| {
+            let tab = &mut s.tabs[s.active];
+            let Some(v) = tab.pane_mut(id).and_then(|p| p.git.as_deref_mut()) else {
+                return false;
+            };
+            v.wheel += ev.dy;
+            let rows = (v.wheel / FILE_ROW).trunc();
+            if rows != 0.0 {
+                v.wheel -= rows * FILE_ROW;
+                v.scroll_files(-(rows as isize), lines);
+            }
+            true
+        });
     if v.loaded && list.is_empty() {
         col = col.child(
             rune::col()
