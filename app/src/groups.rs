@@ -1,8 +1,10 @@
-//! Tab groups. Every tab belongs to one group, chosen when the tab opens: the group of the tab
-//! it was opened from (⌘T), or the group for the project it starts in (the git work tree, the
-//! SSH host, else the folder). A shell that moves to another folder leaves its tab where it is;
-//! only the user moves a tab to another group, renames a group or makes a new one. Groups keep
-//! the order they were made in, collapse to their header, and close as a whole.
+//! Tab groups. Every tab belongs to one group: the repository its folder is in (the git work
+//! tree's root), its SSH host, or Home for anything outside a repository. A tab opened with ⌘T
+//! joins the tab it was opened from. When a shell reports a new folder at a prompt (not while a
+//! command runs) in another project, its tab moves to that project's group; a group the user made
+//! keeps its tabs. Repositories come first in the order they were made, then Home, then hosts.
+//! The user can still move a tab, rename a group or make a new one. Groups collapse to their
+//! header and close as a whole.
 //!
 //! [`Groups`] holds the groups; each tab holds its [`Member`]ship. [`SavedGroup`] is the plain
 //! record the session layout writes.
@@ -21,8 +23,11 @@ pub type GroupId = u32;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Origin {
     Repo(PathBuf),
+    /// A folder of its own: kept for layouts saved before Home.
     Folder(PathBuf),
     Host(String),
+    /// Everything outside a repository.
+    Home,
 }
 
 impl Origin {
@@ -35,15 +40,18 @@ impl Origin {
         if let Some(git) = &place.git {
             return Origin::Repo(git.root.clone());
         }
-        Origin::at(place.cwd.as_deref().or(tab.start_in.as_deref()))
+        if place.cwd.is_some() {
+            return Origin::Home;
+        }
+        Origin::at(tab.start_in.as_deref())
     }
 
     /// The project around `dir` (home when `None`): the nearest folder above it holding `.git`,
-    /// short of the home folder, else `dir` itself.
+    /// short of the home folder, else Home.
     pub fn at(dir: Option<&Path>) -> Origin {
         let home = home();
         let Some(dir) = dir.map(Path::to_path_buf).or_else(|| home.clone()) else {
-            return Origin::Folder(PathBuf::from("/"));
+            return Origin::Home;
         };
         for up in dir.ancestors() {
             if Some(up) == home.as_deref() {
@@ -53,12 +61,23 @@ impl Origin {
                 return Origin::Repo(up.to_path_buf());
             }
         }
-        Origin::Folder(dir)
+        Origin::Home
+    }
+
+    /// Where its group is listed: repositories (and groups of their own) first, then Home,
+    /// then hosts.
+    fn rank(origin: Option<&Origin>) -> u8 {
+        match origin {
+            Some(Origin::Home) => 1,
+            Some(Origin::Host(_)) => 2,
+            _ => 0,
+        }
     }
 
     /// What its group is called at first.
     pub fn name(&self) -> String {
         match self {
+            Origin::Home => "Home".into(),
             Origin::Host(host) => host.clone(),
             Origin::Repo(dir) | Origin::Folder(dir) if Some(dir.as_path()) == home().as_deref() => "~".into(),
             Origin::Repo(dir) | Origin::Folder(dir) => {
@@ -73,6 +92,7 @@ impl Origin {
             Origin::Repo(d) => format!("repo:{}", d.display()),
             Origin::Folder(d) => format!("dir:{}", d.display()),
             Origin::Host(h) => format!("host:{h}"),
+            Origin::Home => "home:".into(),
         }
     }
 
@@ -82,17 +102,20 @@ impl Origin {
             "repo" => Origin::Repo(rest.into()),
             "dir" => Origin::Folder(rest.into()),
             "host" => Origin::Host(rest.into()),
+            "home" => Origin::Home,
             _ => return None,
         })
     }
 }
 
 /// A tab's place in the groups.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Member {
     pub id: GroupId,
     /// Whether the sidebar lists the tab's panes under it; `None` lists them while it is active.
     pub expanded: Option<bool>,
+    /// The project the tab's shell was last seen in at a prompt; a change moves the tab.
+    pub seen: Option<Origin>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -142,15 +165,25 @@ impl Groups {
     /// Makes a group, after `after` when given, else last.
     pub fn add(&mut self, name: String, origin: Option<Origin>, after: Option<GroupId>) -> GroupId {
         self.last += 1;
+        let rank = Origin::rank(origin.as_ref());
         let group = Group {
             id: self.last,
             name,
             origin,
             collapsed: false,
         };
+        // Repositories first, then Home, then hosts; a new group goes last of its kind.
         let at = after
             .and_then(|a| self.list.iter().position(|g| g.id == a))
-            .map_or(self.list.len(), |i| i + 1);
+            .map_or_else(
+                || {
+                    self.list
+                        .iter()
+                        .position(|g| Origin::rank(g.origin.as_ref()) > rank)
+                        .unwrap_or(self.list.len())
+                },
+                |i| i + 1,
+            );
         self.list.insert(at, group);
         self.last
     }
@@ -191,14 +224,33 @@ impl Groups {
         }
     }
 
-    /// Puts every tab without a group into the group for its project, and drops the groups no
-    /// tab is in. True when anything changed.
+    /// Puts every tab without a group into the group for its project, moves a tab whose shell
+    /// reported another project at a prompt (unless the user put it in a group of their own), and
+    /// drops the groups no tab is in. True when anything changed.
     pub fn sync(&mut self, tabs: &mut [Tab]) -> bool {
         let mut changed = false;
         for tab in tabs.iter_mut() {
+            let origin = Origin::of(tab);
             if self.get(tab.group.id).is_none() {
-                tab.group.id = self.for_origin(Origin::of(tab));
+                tab.group.id = self.for_origin(origin.clone());
+                tab.group.seen = Some(origin);
                 changed = true;
+                continue;
+            }
+            // Only at a prompt: a command that runs elsewhere does not move its tab.
+            let settled = tab.place.cwd.is_some() && !tab.activity().running;
+            if !settled || tab.group.seen.as_ref() == Some(&origin) {
+                continue;
+            }
+            let moved = tab.group.seen.is_some();
+            tab.group.seen = Some(origin.clone());
+            let own = self.get(tab.group.id).is_some_and(|g| g.origin.is_none());
+            if moved && !own {
+                let to = self.for_origin(origin);
+                if to != tab.group.id {
+                    tab.group.id = to;
+                    changed = true;
+                }
             }
         }
         let before = self.list.len();
@@ -530,7 +582,7 @@ mod tests {
             names(&g, &tabs),
             [
                 ("app".into(), vec![0, 2]),
-                ("tmp".into(), vec![1]),
+                ("Home".into(), vec![1]),
                 ("web-1".into(), vec![3])
             ]
         );
@@ -539,19 +591,42 @@ mod tests {
     }
 
     #[test]
-    fn a_shell_that_moves_keeps_its_tab_in_its_group() {
+    fn a_shell_moves_its_tab_at_a_prompt_unless_the_user_grouped_it() {
         let mut tabs = vec![tab("/src/app", Some("/src/app"), None), tab("/tmp", None, None)];
         let mut g = Groups::default();
         g.sync(&mut tabs);
-        let before = names(&g, &tabs);
-        tabs[1].place = tab("/src/app", Some("/src/app"), None).place.clone();
-        assert!(!g.sync(&mut tabs), "nothing moves");
-        assert_eq!(names(&g, &tabs), before);
+        tabs[1].place = tab("/src/app/ui", Some("/src/app"), None).place.clone();
+        tabs[1].set_activity(crate::activity::Activity {
+            running: true,
+            ..Default::default()
+        });
+        assert!(!g.sync(&mut tabs), "not while a command runs");
+        tabs[1].set_activity(crate::activity::Activity::default());
+        assert!(g.sync(&mut tabs), "at the prompt");
+        assert_eq!(names(&g, &tabs), [("app".into(), vec![0, 1])], "Home went empty");
+        let own = g.add("Mine".into(), None, None);
+        tabs[1].group.id = own;
+        tabs[1].place = tab("/tmp", None, None).place.clone();
+        g.sync(&mut tabs);
+        assert_eq!(tabs[1].group.id, own, "a group of the user's keeps its tabs");
+    }
+
+    #[test]
+    fn home_and_hosts_come_after_the_repositories() {
+        let mut tabs = vec![
+            tab("/tmp", None, None),
+            tab("/src/app", Some("/src/app"), Some("web-1")),
+            tab("/src/app", Some("/src/app"), None),
+        ];
+        let mut g = Groups::default();
+        g.sync(&mut tabs);
+        let order: Vec<String> = names(&g, &tabs).into_iter().map(|(n, _)| n).collect();
+        assert_eq!(order, ["app", "Home", "web-1"]);
     }
 
     #[test]
     fn empty_groups_go_and_renames_need_a_name() {
-        let mut tabs = vec![tab("/a", None, None), tab("/b", None, None)];
+        let mut tabs = vec![tab("/a", Some("/a"), None), tab("/b", Some("/b"), None)];
         let mut g = Groups::default();
         g.sync(&mut tabs);
         let b = tabs[1].group.id;
@@ -568,7 +643,11 @@ mod tests {
 
     #[test]
     fn groups_save_and_come_back_in_order() {
-        let mut tabs = vec![tab("/a", None, None), tab("/b", None, None), tab("/a", None, None)];
+        let mut tabs = vec![
+            tab("/a", Some("/a"), None),
+            tab("/b", Some("/b"), None),
+            tab("/a", Some("/a"), None),
+        ];
         let mut g = Groups::default();
         g.sync(&mut tabs);
         let b = tabs[1].group.id;
@@ -585,6 +664,7 @@ mod tests {
             Origin::Repo("/x y".into()),
             Origin::Folder("/".into()),
             Origin::Host("h".into()),
+            Origin::Home,
         ] {
             assert_eq!(Origin::decode(&o.encode()), Some(o));
         }
@@ -769,6 +849,6 @@ mod tests {
             root.file_name().unwrap().to_string_lossy()
         );
         std::fs::remove_dir_all(&root).unwrap();
-        assert_eq!(Origin::at(Some(Path::new("/"))), Origin::Folder("/".into()));
+        assert_eq!(Origin::at(Some(Path::new("/"))), Origin::Home);
     }
 }

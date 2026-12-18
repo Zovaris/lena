@@ -198,6 +198,7 @@ impl Picker {
         let detail = |g: &crate::groups::Group| match &g.origin {
             Some(Origin::Repo(d) | Origin::Folder(d)) => tilde(d),
             Some(Origin::Host(h)) => h.clone(),
+            Some(Origin::Home) => "~".into(),
             None => String::new(),
         };
         let items = groups
