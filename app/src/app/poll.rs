@@ -8,7 +8,7 @@ use crate::app::*;
 use crate::panes::Pane;
 use crate::probe::Probe;
 use crate::settings::{self, Settings};
-use crate::{chrome, docker, groups, hosts, keymap, mux, notify, passwords, sysmon};
+use crate::{chrome, docker, hosts, keymap, mux, notify, passwords, sysmon};
 
 pub(crate) fn setup(s: &mut State, wake: Waker) {
     if s.probing {
@@ -123,7 +123,7 @@ pub(crate) fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
         s.notice = None;
         changed = true;
     }
-    changed |= groups::poll(s) | s.groups.sync(&mut s.tabs);
+    changed |= super::groups::end_rename(s) | s.groups.sync(&mut s.tabs);
     changed |= chrome::help::poll(s);
     changed |= sysmon::poll(s);
     changed |= docker::poll(s);

@@ -11,9 +11,8 @@
 
 use std::path::{Path, PathBuf};
 
-use rune::{PopupItem, PopupMenu, TextEdit, Tx};
+use rune::TextEdit;
 
-use crate::State;
 use crate::tab::{Tab, home};
 
 /// A group's id, stable while the window is open. 0 is no group yet.
@@ -139,7 +138,7 @@ pub struct Rename {
     pub id: GroupId,
     pub edit: TextEdit,
     /// Whether the field has had focus; losing it afterwards ends the rename.
-    seen: bool,
+    pub(crate) seen: bool,
 }
 
 #[derive(Default)]
@@ -158,7 +157,7 @@ impl Groups {
         self.list.iter().find(|g| g.id == id)
     }
 
-    fn get_mut(&mut self, id: GroupId) -> Option<&mut Group> {
+    pub(crate) fn get_mut(&mut self, id: GroupId) -> Option<&mut Group> {
         self.list.iter_mut().find(|g| g.id == id)
     }
 
@@ -335,7 +334,7 @@ impl Groups {
 
 /// Moves `v[from]` so it sits before what was `v[before]` (to the end with `None`), and returns
 /// where the item at each old index went.
-fn shift<T>(v: &mut Vec<T>, from: usize, before: Option<usize>) -> impl Fn(usize) -> usize + use<T> {
+pub(crate) fn shift<T>(v: &mut Vec<T>, from: usize, before: Option<usize>) -> impl Fn(usize) -> usize + use<T> {
     let n = v.len();
     let mut to = before.unwrap_or(n).min(n);
     if to > from {
@@ -354,162 +353,6 @@ fn shift<T>(v: &mut Vec<T>, from: usize, before: Option<usize>) -> impl Fn(usize
             i
         }
     }
-}
-
-/// Whether anything in tab `tab` runs besides an idle shell.
-fn busy(tab: &Tab) -> bool {
-    tab.panes
-        .iter()
-        .any(|p| p.place.program.is_some() || p.place.ssh.is_some() || p.activity().running)
-}
-
-impl State {
-    /// The active tab's group.
-    pub(crate) fn current_group(&self) -> GroupId {
-        self.tabs[self.active].group.id
-    }
-
-    /// Moves tab `i` into group `to`: before tab `before` when given, else after the group's
-    /// last tab. The active tab stays active.
-    pub(crate) fn move_tab(&mut self, i: usize, to: GroupId, before: Option<usize>) {
-        if i >= self.tabs.len() || self.groups.get(to).is_none() || before == Some(i) {
-            return;
-        }
-        self.tabs[i].group.id = to;
-        let before = before.or_else(|| {
-            let last = (0..self.tabs.len())
-                .rev()
-                .find(|&t| t != i && self.tabs[t].group.id == to);
-            last.map(|t| t + 1)
-        });
-        let map = shift(&mut self.tabs, i, before);
-        self.active = map(self.active);
-        self.hovered = None;
-        self.groups.sync(&mut self.tabs);
-    }
-
-    /// Moves the active tab `by` places along the shown order, without wrapping. Next to a tab
-    /// of another group it joins that group, on the far side of that tab.
-    pub(crate) fn move_tab_by(&mut self, by: isize) {
-        let order = self.order();
-        let Some(at) = order.iter().position(|&i| i == self.active) else {
-            return;
-        };
-        let Some(&target) = at.checked_add_signed(by).and_then(|t| order.get(t)) else {
-            return;
-        };
-        let group = self.tabs[target].group.id;
-        let before = if by < 0 { target } else { target + 1 };
-        self.move_tab(self.active, group, Some(before));
-    }
-
-    /// Moves the active tab into a new group named after its folder, right after its old one,
-    /// and starts renaming it.
-    pub(crate) fn move_to_new_group(&mut self) {
-        let old = self.current_group();
-        let name = self.groups.fresh_name(&Origin::at(self.tabs[self.active].cwd()).name());
-        let id = self.groups.add(name, None, Some(old));
-        self.move_tab(self.active, id, None);
-        self.start_rename(id);
-    }
-
-    /// Opens a tab in a new group, after the current group, and starts renaming the group.
-    pub(crate) fn open_tab_in_new_group(&mut self) {
-        let old = self.current_group();
-        self.open_tab();
-        let name = self.groups.fresh_name("New group");
-        let id = self.groups.add(name, None, Some(old));
-        self.tabs[self.active].group.id = id;
-        self.start_rename(id);
-    }
-
-    /// Shows the sidebar with group `id`'s name in a field, focused.
-    pub(crate) fn start_rename(&mut self, id: GroupId) {
-        let Some(group) = self.groups.get(id) else { return };
-        let mut edit = TextEdit::new(group.name.clone());
-        edit.anchor = 0;
-        edit.focus = edit.text.len();
-        edit.focused = true;
-        self.groups.renaming = Some(Rename { id, edit, seen: false });
-        self.sidebar = true;
-        self.focus = false;
-        if let Some(g) = self.groups.get_mut(id) {
-            g.collapsed = false;
-        }
-    }
-
-    /// Ends the rename, keeping the name typed when `keep`.
-    pub(crate) fn finish_rename(&mut self, keep: bool) {
-        if let Some(r) = self.groups.renaming.take()
-            && keep
-        {
-            self.groups.rename(r.id, &r.edit.text);
-        }
-    }
-
-    /// Makes pane `id` of tab `i` the focused one and the tab active.
-    pub(crate) fn focus_pane(&mut self, i: usize, id: crate::panes::PaneId) {
-        let Some(tab) = self.tabs.get_mut(i) else { return };
-        if tab.pane(id).is_none() {
-            return;
-        }
-        if tab.layout.hidden == Some(id) {
-            tab.layout.hidden = None;
-        }
-        if tab.layout.zoomed && tab.layout.focus != id {
-            tab.layout.zoomed = false;
-        }
-        tab.layout.focus = id;
-        self.active = i;
-    }
-
-    /// Closes every tab in group `id`; the window quits when that was all of them.
-    pub(crate) fn close_group(&mut self, id: GroupId, tx: &mut Tx) {
-        let mine: Vec<usize> = (0..self.tabs.len()).filter(|&i| self.tabs[i].group.id == id).collect();
-        for i in mine.into_iter().rev() {
-            if !self.close(i) {
-                self.ending = true;
-                tx.quit();
-                return;
-            }
-        }
-        self.groups.sync(&mut self.tabs);
-    }
-
-    /// [`Self::close_group`], after asking when something runs in it.
-    pub(crate) fn ask_close_group(&mut self, id: GroupId, tx: &mut Tx) {
-        let mine: Vec<&Tab> = self.tabs.iter().filter(|t| t.group.id == id).collect();
-        if !mine.iter().any(|t| busy(t)) {
-            self.close_group(id, tx);
-            return;
-        }
-        let n = mine.len();
-        let title = if n == 1 {
-            "Close 1 tab with a running process".to_string()
-        } else {
-            format!("Close {n} tabs, with running processes")
-        };
-        let menu = PopupMenu::new().items([PopupItem::new("close", title), PopupItem::new("cancel", "Cancel")]);
-        tx.popup_menu(menu, format!("group-close-{id}"), move |s: &mut State, picked, tx| {
-            if picked == Some("close") {
-                s.close_group(id, tx);
-            }
-        });
-    }
-}
-
-/// Ends a rename whose field lost focus; true when it did.
-pub fn poll(s: &mut State) -> bool {
-    let Some(r) = &mut s.groups.renaming else { return false };
-    if r.edit.focused {
-        r.seen = true;
-        return false;
-    }
-    if r.seen {
-        s.finish_rename(true);
-        return true;
-    }
-    false
 }
 
 #[cfg(test)]

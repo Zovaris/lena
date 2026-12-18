@@ -1,5 +1,7 @@
 use super::*;
+use crate::State;
 use crate::probe::{Git, Place};
+use rune::Tx;
 
 fn tab(cwd: &str, repo: Option<&str>, ssh: Option<&str>) -> Tab {
     let mut tab = Tab::new(Vec::new(), None, (10, 2));

@@ -1,5 +1,6 @@
 //! The app: its state, the action dispatch, input routing, polling and the root view.
 
+mod groups;
 mod input;
 mod perform;
 mod poll;
