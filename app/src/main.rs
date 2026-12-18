@@ -1364,9 +1364,16 @@ fn on_drag(tab: &mut Pane, d: &Drag) {
     }
     let Some(sel) = &mut tab.selection else { return };
     sel.head = at;
-    if d.phase != Phase::Down && d.phase != Phase::Move && sel.is_empty() {
+    // A click that slid over a cell or two of empty screen would otherwise leave a lone
+    // highlighted square with nothing to copy.
+    if d.phase != Phase::Down && d.phase != Phase::Move && (sel.is_empty() || blank(sel, &tab.lines)) {
         tab.selection = None;
     }
+}
+
+/// Whether `sel` covers only blank cells.
+fn blank(sel: &Selection, lines: &[Vec<char>]) -> bool {
+    sel.text_with(lines, |_, _| None).trim().is_empty()
 }
 
 fn view(s: &State, cx: &mut Cx<State>) -> El {
@@ -2215,7 +2222,10 @@ mod tests {
 
     #[test]
     fn dragging_over_the_grid_selects_and_a_click_clears() {
-        let mut rt = frame(|_| {});
+        let mut rt = frame(|s| {
+            let pane = s.tabs[0].focused_mut();
+            pane.lines = vec![vec!['x'; usize::from(pane.cols)]; pane.rows.len()];
+        });
         let (x, y) = at(2.0, 1.0);
         rt.pointer_down(x, y);
         rt.frame(0.016);
@@ -2239,6 +2249,17 @@ mod tests {
             rt.state.tabs[0].selection, None,
             "a click without a drag clears the selection"
         );
+    }
+
+    #[test]
+    fn a_selection_of_blank_cells_is_dropped_on_release() {
+        let lines = vec!["ab  ".chars().collect::<Vec<_>>(), vec![' '; 4]];
+        let mut sel = Selection::new((2, 1), Unit::Cell);
+        sel.head = (3, 1);
+        assert!(blank(&sel, &lines), "a stray square over empty screen");
+        let mut sel = Selection::new((0, 0), Unit::Cell);
+        sel.head = (1, 0);
+        assert!(!blank(&sel, &lines));
     }
 
     #[test]
