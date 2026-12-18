@@ -1,3 +1,4 @@
+use super::file::{migrate, rewrite};
 use super::*;
 
 fn parse(text: &str) -> (Settings, Vec<usize>) {
@@ -233,7 +234,7 @@ fn the_system_layout_is_remembered() {
 #[test]
 fn numbers_drop_trailing_zeros() {
     assert_eq!(
-        (trim(13.0), trim(0.95), trim(0.5)),
+        (plain_number(13.0), plain_number(0.95), plain_number(0.5)),
         ("13".into(), "0.95".into(), "0.5".into())
     );
 }

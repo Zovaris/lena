@@ -3,9 +3,15 @@
 //! shortcut and its palette entry never disagree. `keybind` lines in the config change the
 //! shortcuts on top of it (see `keymap.rs`).
 
-use rune::{Key, KeyEvent};
+use rune::KeyEvent;
 
 use crate::panes::{Dir, Split, Tool};
+
+mod category;
+mod chord;
+
+pub use category::{Category, category};
+pub use chord::{Chord, K, Platform};
 
 /// Something the app does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,177 +90,6 @@ pub enum Action {
     Clear,
     /// Sends these bytes to the program, as the line-editing shortcuts do.
     Send(&'static str),
-}
-
-/// A key a shortcut is on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum K {
-    /// A character, lowercase; ' ' for Space.
-    Char(char),
-    Left,
-    Right,
-    Up,
-    Down,
-    Enter,
-    Backspace,
-    Home,
-    End,
-    PageUp,
-    PageDown,
-}
-
-/// A key and the modifiers held with it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Chord {
-    pub key: K,
-    pub cmd: bool,
-    pub shift: bool,
-    pub alt: bool,
-    pub ctrl: bool,
-}
-
-/// The platform a chord is for. Shortcuts are written with the primary modifier, which is
-/// Cmd on macOS and Ctrl+Shift elsewhere (where Ctrl alone belongs to the shell).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Platform {
-    Mac,
-    Other,
-}
-
-impl Platform {
-    /// The platform this build runs on.
-    pub const CURRENT: Platform = if cfg!(target_os = "macos") {
-        Platform::Mac
-    } else {
-        Platform::Other
-    };
-}
-
-impl Chord {
-    /// `key` with the primary modifier of `platform`.
-    pub const fn primary_on(platform: Platform, key: K) -> Self {
-        match platform {
-            Platform::Mac => Chord::cmd(key),
-            Platform::Other => Chord {
-                key,
-                cmd: false,
-                shift: true,
-                alt: false,
-                ctrl: true,
-            },
-        }
-    }
-
-    /// `key` with the primary modifier of this build's platform.
-    const fn primary(key: K) -> Self {
-        Chord::primary_on(Platform::CURRENT, key)
-    }
-
-    const fn cmd(key: K) -> Self {
-        Chord {
-            key,
-            cmd: true,
-            shift: false,
-            alt: false,
-            ctrl: false,
-        }
-    }
-
-    const fn opt(key: K) -> Self {
-        Chord {
-            key,
-            cmd: false,
-            shift: false,
-            alt: true,
-            ctrl: false,
-        }
-    }
-
-    const fn shift_key(key: K) -> Self {
-        Chord {
-            key,
-            cmd: false,
-            shift: true,
-            alt: false,
-            ctrl: false,
-        }
-    }
-
-    const fn shift(self) -> Self {
-        Chord { shift: true, ..self }
-    }
-
-    const fn alt(self) -> Self {
-        Chord { alt: true, ..self }
-    }
-
-    const fn ctrl(self) -> Self {
-        Chord { ctrl: true, ..self }
-    }
-
-    /// The chord a key event is, if it is one a shortcut can be on. Cmd with a shifted
-    /// character arrives as the character (`{`, `D`) or as the key with Shift; both read as the
-    /// key with Shift.
-    pub fn of(ev: &KeyEvent) -> Option<Self> {
-        let m = ev.mods;
-        let mut shift = m.shift;
-        let key = match &ev.key {
-            Key::Command(c) => {
-                let (base, shifted) = match c {
-                    '{' => ('[', true),
-                    '}' => (']', true),
-                    c if c.is_ascii_uppercase() => (c.to_ascii_lowercase(), true),
-                    c => (*c, false),
-                };
-                shift |= shifted;
-                K::Char(base)
-            }
-            Key::Text(t) if m.cmd && t == " " => K::Char(' '),
-            Key::Left => K::Left,
-            Key::Right => K::Right,
-            Key::Up => K::Up,
-            Key::Down => K::Down,
-            Key::Enter => K::Enter,
-            Key::Backspace => K::Backspace,
-            Key::Home => K::Home,
-            Key::End => K::End,
-            Key::PageUp => K::PageUp,
-            Key::PageDown => K::PageDown,
-            _ => return None,
-        };
-        Some(Chord {
-            key,
-            cmd: m.cmd,
-            shift,
-            alt: m.alt,
-            ctrl: m.ctrl,
-        })
-    }
-
-    /// The chord as macOS menus write it, such as `⌘⇧P` or `⌥←`.
-    pub fn label(&self) -> String {
-        let mut out = String::new();
-        for (on, glyph) in [(self.ctrl, '⌃'), (self.alt, '⌥'), (self.shift, '⇧'), (self.cmd, '⌘')] {
-            if on {
-                out.push(glyph);
-            }
-        }
-        match self.key {
-            K::Char(' ') => out.push_str("Space"),
-            K::Char(c) => out.push(c.to_ascii_uppercase()),
-            K::Left => out.push('←'),
-            K::Right => out.push('→'),
-            K::Up => out.push('↑'),
-            K::Down => out.push('↓'),
-            K::Enter => out.push('↩'),
-            K::Backspace => out.push('⌫'),
-            K::Home => out.push('↖'),
-            K::End => out.push('↘'),
-            K::PageUp => out.push('⇞'),
-            K::PageDown => out.push('⇟'),
-        }
-        out
-    }
 }
 
 /// An action, what the palette calls it and its shortcut, if it has one.
@@ -594,90 +429,6 @@ pub const ACTIONS: &[Entry] = &[
     entry(A::Send("\x15"), "delete_line", "Delete line", Chord::primary(Backspace)),
     entry(A::Send("\x1f"), "undo", "Undo", Chord::primary(Char('z'))),
 ];
-
-/// A group of actions, as the help overlay lists them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Category {
-    General,
-    Tabs,
-    Panes,
-    Window,
-    Search,
-    Clipboard,
-    Commands,
-    LineEditing,
-}
-
-impl Category {
-    /// The groups in the order the help overlay shows them.
-    pub const ALL: [Category; 8] = [
-        Category::General,
-        Category::Tabs,
-        Category::Panes,
-        Category::Window,
-        Category::Search,
-        Category::Clipboard,
-        Category::Commands,
-        Category::LineEditing,
-    ];
-
-    pub fn title(self) -> &'static str {
-        match self {
-            Category::General => "General",
-            Category::Tabs => "Tabs",
-            Category::Panes => "Panes",
-            Category::Window => "Window",
-            Category::Search => "Search",
-            Category::Clipboard => "Clipboard",
-            Category::Commands => "Commands",
-            Category::LineEditing => "Line editing",
-        }
-    }
-}
-
-/// The group `action` belongs to.
-pub fn category(action: Action) -> Category {
-    use Category as C;
-    match action {
-        A::Palette | A::Projects | A::Settings | A::Help | A::CheckUpdates => C::General,
-        A::NewTab
-        | A::MoveTab(_)
-        | A::NewGroup
-        | A::MoveToGroup
-        | A::RenameGroup
-        | A::CloseGroup
-        | A::Connect
-        | A::NextTab
-        | A::PrevTab
-        | A::GoToTab(_)
-        | A::LastTab
-        | A::Sessions
-        | A::DetachTab => C::Tabs,
-        A::ClosePane
-        | A::Split(_)
-        | A::Focus(_)
-        | A::Resize(_)
-        | A::Zoom
-        | A::RotatePanes
-        | A::Drawer
-        | A::Tool(_)
-        | A::Ports => C::Panes,
-        A::ToggleSidebar | A::ContextPanel | A::StatusBar | A::FocusMode => C::Window,
-        A::Find | A::FindNext | A::FindPrev => C::Search,
-        A::Copy | A::Paste | A::PastePassword | A::CopyMode | A::QuickSelect => C::Clipboard,
-        A::ScrollPage(_)
-        | A::ScrollToEdge(_)
-        | A::PrevPrompt
-        | A::NextPrompt
-        | A::CopyOutput
-        | A::CopyCommand
-        | A::Rerun
-        | A::PrevFailed
-        | A::NextFailed
-        | A::Clear => C::Commands,
-        A::Send(_) => C::LineEditing,
-    }
-}
 
 /// The action a key press is the shortcut for, if any, with the config's bindings in effect.
 pub fn of(ev: &KeyEvent) -> Option<Action> {

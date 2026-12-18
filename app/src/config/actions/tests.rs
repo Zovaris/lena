@@ -1,5 +1,5 @@
 use super::*;
-use rune::Mods;
+use rune::{Key, Mods};
 
 fn press(key: Key, cmd: bool, shift: bool, alt: bool, ctrl: bool) -> Option<Action> {
     of(&KeyEvent {
