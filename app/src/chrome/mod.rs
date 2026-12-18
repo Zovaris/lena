@@ -251,7 +251,7 @@ pub fn kind(tab: &crate::panes::Pane) -> Kind {
     if let crate::panes::PaneKind::Tool(tool) = tab.kind {
         return match tool {
             Tool::GitView | Tool::Git | Tool::Diff | Tool::PullRequests => Kind::Git,
-            Tool::Docker => Kind::Docker,
+            Tool::Docker | Tool::Lazydocker => Kind::Docker,
             Tool::System | Tool::Btop => Kind::System,
         };
     }

@@ -427,6 +427,7 @@ pub const ACTIONS: &[Entry] = &[
         "Toggle docker panel",
         Chord::primary(Char('o')).shift(),
     ),
+    unbound(A::Tool(Tool::Lazydocker), "open_lazydocker", "Open lazydocker"),
     entry(
         A::Tool(Tool::System),
         "toggle_system_panel",

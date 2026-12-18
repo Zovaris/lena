@@ -11,6 +11,7 @@ mod blocks;
 mod bundle;
 mod chrome;
 mod copymode;
+mod docker;
 mod find;
 mod fuzzy;
 mod gitview;
@@ -161,6 +162,23 @@ const SCENES: &[Scene] = &[
         s.update = update::Status::NoReleases;
     }),
     ("git-view", git_view_scene),
+    ("docker", |s| docker_scene(s, docker::sample())),
+    ("docker-missing", |s| {
+        docker_scene(s, docker::state(docker::Engine::Missing))
+    }),
+    ("docker-stopped", |s| {
+        let engine = docker::Engine::Stopped {
+            runtime: Some(docker::Runtime::OrbStack),
+            host: "unix:///Users/me/.orbstack/run/docker.sock".into(),
+        };
+        docker_scene(s, docker::state(engine));
+    }),
+    ("docker-empty", |s| {
+        let engine = docker::Engine::Ready {
+            context: "orbstack".into(),
+        };
+        docker_scene(s, docker::state(engine));
+    }),
     ("groups", groups::scene),
     ("hosts", hosts_scene),
     ("hosts-settings", |s| {
@@ -235,6 +253,19 @@ fn split_scene(s: &mut State) {
         area_with(SIZE, s.sidebar, s.settings.status_bar, false),
         vt::DEFAULT_SCALE,
     );
+}
+
+/// The Docker panel zoomed over a shell, showing `d`.
+fn docker_scene(s: &mut State, d: docker::Docker) {
+    scene(s, IDLE);
+    let tab = &mut s.tabs[0];
+    tab.open_tool(Tool::Docker, Split::Right, None);
+    tab.layout.toggle_zoom();
+    tab.fit(
+        area_with(SIZE, s.sidebar, s.settings.status_bar, false),
+        vt::DEFAULT_SCALE,
+    );
+    s.docker = d;
 }
 
 /// A short prompt with `git status`, then `cat` to stay open.
@@ -546,6 +577,8 @@ pub struct State {
     help: Option<chrome::help::Help>,
     /// The system monitor's readings, sampled while a system pane shows.
     monitor: sysmon::Monitor,
+    /// The Docker panel's containers and logs, asked for while a docker pane shows.
+    docker: docker::Docker,
     /// The last update check's answer, and the check while it runs.
     update: update::Status,
     check: Option<update::Check>,
@@ -998,6 +1031,7 @@ fn init() -> State {
         picker: None,
         help: None,
         monitor: sysmon::Monitor::default(),
+        docker: docker::Docker::default(),
         update: update::Status::default(),
         check: None,
         hosts: hosts::Hosts::default(),
@@ -1126,6 +1160,7 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
     changed |= groups::poll(s) | s.groups.sync(&mut s.tabs);
     changed |= chrome::help::poll(s);
     changed |= sysmon::poll(s);
+    changed |= docker::poll(s);
     changed |= s.hosts.poll();
     let title = s.tabs[s.active].title();
     if title != s.title {
@@ -1196,6 +1231,9 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return on_picker_key(s, ev, tx);
     }
     if sysmon::focused(s) && sysmon::on_key(s, ev) {
+        return true;
+    }
+    if docker::focused(s) && docker::on_key(s, ev, tx) {
         return true;
     }
     let tab = s.tabs[s.active].focused_mut();
@@ -1507,6 +1545,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
                 Some(git) => gitview::view(git, id, inner, dim),
                 None => pane_view(pane, inner, dim),
             },
+            panes::PaneKind::Tool(Tool::Docker) => docker::view::view(&s.docker, id, inner, dim),
             panes::PaneKind::Tool(tool) if tool.native() => sysmon::view::view(s, id, inner, dim),
             _ => pane_view(pane, inner, dim),
         });

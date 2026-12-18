@@ -80,7 +80,9 @@ pub enum Tool {
     /// The repository's pull requests: `gh dash` when installed, else `gh pr status` and
     /// `gh pr list`.
     PullRequests,
+    /// The native Docker panel, drawn by [`crate::docker`] rather than run in a terminal.
     Docker,
+    Lazydocker,
     /// The native system monitor, drawn by [`crate::sysmon`] rather than run in a terminal.
     System,
     Btop,
@@ -113,7 +115,8 @@ impl Tool {
                  printf '\\nReturn refreshes, q and Return closes. '; read k; [ \"$k\" = q ] && exit; done",
                 missing("gh", "brew install gh")
             ),
-            Tool::Docker => format!(
+            Tool::Docker => String::new(),
+            Tool::Lazydocker => format!(
                 "command -v lazydocker >/dev/null 2>&1 && exec lazydocker; {}",
                 missing("lazydocker", "brew install lazydocker")
             ),
@@ -138,6 +141,7 @@ impl Tool {
             Tool::Diff,
             Tool::PullRequests,
             Tool::Docker,
+            Tool::Lazydocker,
             Tool::System,
             Tool::Btop,
         ]
@@ -152,6 +156,7 @@ impl Tool {
             Tool::Diff => "diff",
             Tool::PullRequests => "pull requests",
             Tool::Docker => "docker",
+            Tool::Lazydocker => "lazydocker",
             Tool::System => "system",
             Tool::Btop => "btop",
         }
@@ -159,7 +164,7 @@ impl Tool {
 
     /// Whether the app draws the tool itself, so its pane runs no terminal.
     pub fn native(self) -> bool {
-        matches!(self, Tool::System | Tool::GitView)
+        matches!(self, Tool::System | Tool::GitView | Tool::Docker)
     }
 
     /// Whether the tool works on a repository, and so starts at its top folder.
@@ -1313,7 +1318,7 @@ mod tests {
             (Tool::Diff, "brew install hunk"),
             (Tool::PullRequests, "brew install gh"),
             (Tool::Btop, "brew install btop"),
-            (Tool::Docker, "brew install lazydocker"),
+            (Tool::Lazydocker, "brew install lazydocker"),
         ] {
             let script = tool.script();
             assert!(script.contains(install), "{script}");
@@ -1326,7 +1331,7 @@ mod tests {
     #[test]
     fn the_docker_panel_says_how_to_install_lazydocker_instead_of_printing_docker_ps() {
         let out = std::process::Command::new("/bin/sh")
-            .args(["-c", &Tool::Docker.script()])
+            .args(["-c", &Tool::Lazydocker.script()])
             .env("PATH", "/usr/bin:/bin")
             .stdin(std::process::Stdio::null())
             .output()
@@ -1334,7 +1339,7 @@ mod tests {
         let out = String::from_utf8_lossy(&out.stdout);
         assert!(out.contains("lazydocker is not installed"), "{out}");
         assert!(out.contains("brew install lazydocker"), "{out}");
-        assert!(!Tool::Docker.script().contains("docker ps"));
+        assert!(!Tool::Lazydocker.script().contains("docker ps"));
     }
 
     #[test]

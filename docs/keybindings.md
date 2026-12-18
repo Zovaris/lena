@@ -182,6 +182,7 @@ The ids are stable: a title may change, the id does not.
 | `review_diff` | Review diff |
 | `pull_requests` | Pull requests |
 | `toggle_docker_panel` | Toggle docker panel |
+| `open_lazydocker` | Open lazydocker |
 | `toggle_system_panel` | Toggle system panel |
 | `open_btop` | Open btop |
 | `ports` | Ports |
