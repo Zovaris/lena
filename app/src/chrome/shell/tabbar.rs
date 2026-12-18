@@ -127,7 +127,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .pl(LIGHTS_W)
         .pr(6.0)
         .gap(GAP)
-        .child(crate::chrome::toggle_sidebar())
+        .child(crate::chrome::toggle_sidebar(false))
         .child(el().w(4.0))
         .children(items)
         .children(overflow)

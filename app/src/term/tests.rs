@@ -620,6 +620,7 @@ fn the_first_prompt_sits_on_the_top_row_with_its_tick() {
         ("plain", "'ready> '"),
         ("newline", "$'\\nready> '"),
         ("two-lines", "$'%~\\nready> '"),
+        ("dir-above", "$'\\n%~\\nready> '"),
     ] {
         let (rows, blocks) = first_prompt(name, prompt, None);
         let first = rows.iter().position(|r| !r.is_empty());
