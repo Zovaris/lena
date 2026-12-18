@@ -36,11 +36,11 @@ fn a_group_chevron_collapses_and_expands_it() {
 fn settings_switches_flip_their_setting() {
     let mut state = init();
     state.modal = true;
-    state.section = chrome::settings_view::Section::Appearance;
+    state.section = chrome::settings_view::Section::General;
     let mut rt = frame_sized(state, (1200.0, 1200.0));
-    let before = rt.state.settings.ligatures;
-    click(&mut rt, "ligatures");
-    assert_eq!(rt.state.settings.ligatures, !before);
+    let before = rt.state.settings.update_check;
+    click(&mut rt, "update-check");
+    assert_eq!(rt.state.settings.update_check, !before);
     click(&mut rt, "settings-nav-terminal");
     assert_eq!(rt.state.section, chrome::settings_view::Section::Terminal);
     let before = rt.state.settings.show_ip;

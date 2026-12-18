@@ -144,9 +144,16 @@ impl State {
     /// Changes the window opacity by `by`, from 0.5 to 1.
     #[cfg(test)]
     pub(crate) fn step_opacity(&mut self, by: f32) {
-        let opacity = ((self.settings.opacity + by) * 100.0).round() / 100.0;
-        self.settings.opacity = opacity.clamp(0.5, 1.0);
-        self.changed(&["opacity"]);
+        self.set_opacity(self.settings.opacity + by);
+    }
+
+    /// Sets the window opacity, in whole percent from 0.5 to 1.
+    pub(crate) fn set_opacity(&mut self, opacity: f32) {
+        let opacity = ((opacity * 100.0).round() / 100.0).clamp(0.5, 1.0);
+        if opacity != self.settings.opacity {
+            self.settings.opacity = opacity;
+            self.changed(&["opacity"]);
+        }
     }
 
     /// Whether each pane shows its caption: on in the settings, not in Terminal only, and only

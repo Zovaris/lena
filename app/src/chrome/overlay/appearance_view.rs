@@ -1,23 +1,23 @@
-//! The Appearance page of the settings: the mode as three window previews (System, Light,
-//! Dark), the themes as cards that preview their palette in the current mode, then the font
-//! as a list with each name in its own face, its size and ligatures with a live sample.
+//! The Appearance page of the settings, four sections one under the other: the mode as three
+//! window previews (System, Light, Dark), the themes as cards that preview their palette in the
+//! current mode, the text (the font as a list with each name in its own face, its size, and
+//! ligatures with a live sample), and the window (its opacity, the blur behind it and the
+//! translucent bars).
 
 use rune::{El, el, icon, row, text};
 
 use crate::State;
-use crate::chrome::controls::CONTROL_H;
-use crate::chrome::form::group;
+use crate::chrome::controls::{CONTROL_H, slider, switch};
+use crate::chrome::form::{SECTION_GAP, inset, section, setting, switch_setting};
 use crate::chrome::{ask, icons, ui};
 use crate::intent::{Intent, Switch};
 use crate::theme::{Appearance, Font, Palette, Theme, color, p};
 
-use super::settings_view::{stepper, track};
+use super::settings_view::stepper;
 
 /// A mode tile's window preview.
 const TILE_W: f32 = 112.0;
 const TILE_H: f32 = 70.0;
-/// The three mode tiles with their rings and gaps.
-const MODES_W: f32 = 3.0 * (TILE_W + 2.0 * (RING + RING_GAP)) + 2.0 * 20.0;
 /// The height of a theme card's preview.
 const CARD_PREVIEW_H: f32 = 108.0;
 /// The ring around a chosen tile or card, and the gap inside it.
@@ -27,33 +27,32 @@ const RING_GAP: f32 = 2.0;
 const FONT_SAMPLE: &str = "Aa 0O 1lI {}";
 const LIGATURE_SAMPLE: &str = "-> != >= =>";
 /// A row in the font list and the rows under it.
-const ROW_H: f32 = 40.0;
+const ROW_H: f32 = 44.0;
 
 pub fn view(s: &State) -> El {
     rune::col()
         .w_full()
-        .child(
-            row()
-                .w_full()
-                .gap(20.0)
-                .child(group(crate::t!("settings.group.mode"), modes(s)).w(MODES_W))
-                .child(
-                    group(crate::t!("settings.group.language"), row().child(languages(s)))
-                        .w(0.0)
-                        .grow(1.0),
-                ),
-        )
-        .child(group(crate::t!("settings.group.theme"), themes(s)))
-        .child(group(crate::t!("settings.group.font"), fonts(s)))
+        .pt(8.0)
+        .pb(8.0)
+        .gap(SECTION_GAP)
+        .child(section("mode", crate::t!("settings.group.mode"), modes(s)))
+        .child(section("theme", crate::t!("settings.group.theme"), themes(s)))
+        .child(section("text", crate::t!("settings.group.text"), fonts(s)))
+        .child(section("window", crate::t!("settings.group.window"), window(s)))
 }
 
-/// `body` in an accent ring while `on`; the ring's room is kept either way, so nothing moves.
+/// `body` in a ring of the chrome's blue while `on`; the ring's room is kept either way, so
+/// nothing moves.
 fn ringed(body: El, on: bool, radius: f32) -> El {
     let r = el()
         .padding(RING + RING_GAP)
         .radius(radius + RING + RING_GAP)
         .child(body);
-    if on { r.border(RING, color(p().accent)) } else { r }
+    if on {
+        r.border(RING, color(crate::theme::chrome().brand))
+    } else {
+        r
+    }
 }
 
 /// A window of `pal` drawn small: title strip with its buttons, a sidebar, a few lines.
@@ -142,7 +141,7 @@ fn modes(s: &State) -> El {
     };
     row()
         .key("appearance-modes")
-        .gap(20.0)
+        .gap(24.0)
         .children(Appearance::ALL.into_iter().map(tile))
 }
 
@@ -194,7 +193,7 @@ fn themes(s: &State) -> El {
                     .grow(1.0)
                     .shrink(),
             )
-            .children(on.then(|| icon(&icons::CIRCLE_CHECK, 15.0).color(color(p().accent))));
+            .children(on.then(|| icon(&icons::CIRCLE_CHECK, 15.0).color(color(crate::theme::chrome().brand))));
         let body = rune::col()
             .w_full()
             .radius(8.0)
@@ -229,66 +228,6 @@ fn face(font: Font, size: f32, ligatures: bool) -> rune::TextStyle {
         })
 }
 
-/// A row of the font group: a hairline over it, `name` and an optional line under it on the
-/// left, `end` on the right.
-fn setting_row(key: &str, name: &'static str, about: Option<&'static str>, end: El) -> El {
-    row()
-        .key(key.to_string())
-        .w_full()
-        .min_h(ROW_H + 4.0)
-        .py(4.0)
-        .gap(12.0)
-        .center_y()
-        .border_sides([1.0, 0.0, 0.0, 0.0], color(p().line))
-        .child(
-            rune::col()
-                .grow(1.0)
-                .shrink()
-                .child(text(name).font(ui(13.0, 400.0)).color(color(p().fg)))
-                .children(about.map(|a| text(a).font(ui(12.0, 400.0)).color(color(p().faint)).max_lines(2))),
-        )
-        .child(end)
-}
-
-/// The interface language as a segmented control, as the kit draws one.
-fn languages(s: &State) -> El {
-    use crate::chrome::controls::{LABEL, RADIUS, SEGMENT_INSET};
-    let segment = |l: crate::i18n::Language| {
-        let on = s.settings.language == l;
-        let seg = row()
-            .key(format!("language-{}", l.key()))
-            .h(CONTROL_H - SEGMENT_INSET * 2.0)
-            .px(8.0)
-            .center()
-            .radius(RADIUS - SEGMENT_INSET)
-            .role("radio")
-            .a11y_selected(on)
-            .label(l.label())
-            .on_press(ask(Intent::SetLanguage(l)))
-            .child(
-                text(l.label())
-                    .font(ui(LABEL, if on { 500.0 } else { 400.0 }))
-                    .color(color(if on { p().fg } else { p().dim }))
-                    .max_lines(1),
-            );
-        if on {
-            seg.fill(color(p().raised))
-        } else {
-            seg.hover(color(p().hover))
-        }
-    };
-    row()
-        .key("language")
-        .h(CONTROL_H)
-        .padding(SEGMENT_INSET)
-        .gap(2.0)
-        .center_y()
-        .radius(RADIUS)
-        .fill(color(p().bg))
-        .border(1.0, color(p().line))
-        .children(crate::i18n::Language::ALL.into_iter().map(segment))
-}
-
 /// The fonts as a list, each name in its own face; then the size and ligatures.
 fn fonts(s: &State) -> El {
     let set = &s.settings;
@@ -298,7 +237,7 @@ fn fonts(s: &State) -> El {
             .key(format!("font-{}", f.key()))
             .w_full()
             .h(ROW_H)
-            .px(12.0)
+            .px(crate::chrome::form::ROW_INSET)
             .gap(10.0)
             .center_y()
             .role("radio")
@@ -323,29 +262,12 @@ fn fonts(s: &State) -> El {
                 el().w(16.0)
                     .h(16.0)
                     .center()
-                    .children(on.then(|| icon(&icons::CHECK, 14.0).color(color(p().accent)))),
+                    .children(on.then(|| icon(&icons::CHECK, 14.0).color(color(crate::theme::chrome().brand)))),
             );
-        if on {
-            r.fill(color(p().hover))
-        } else {
-            r.hover(color(p().hover))
-        }
+        if on { r } else { r.hover(color(p().hover)) }
     };
-    let list = rune::col()
-        .key("font-list")
-        .w_full()
-        .radius(8.0)
-        .clip_rounded(8.0)
-        .border(1.0, color(p().line2))
-        .children(Font::ALL.into_iter().enumerate().map(|(i, f)| {
-            let r = font_row(f);
-            if i == 0 {
-                r
-            } else {
-                r.border_sides([1.0, 0.0, 0.0, 0.0], color(p().line))
-            }
-        }));
-    let size = setting_row(
+    let list = inset("font-list", Font::ALL.into_iter().map(font_row));
+    let size = setting(
         "font-size-row",
         crate::t!("settings.font-size.name"),
         Some(crate::t!("settings.font-size.hint")),
@@ -361,7 +283,7 @@ fn fonts(s: &State) -> El {
         .px(10.0)
         .center()
         .radius(6.0)
-        .fill(color(p().bar))
+        .fill(color(p().bg))
         .border(1.0, color(p().line))
         .child(
             text(LIGATURE_SAMPLE)
@@ -370,11 +292,11 @@ fn fonts(s: &State) -> El {
                 .color(color(p().fg))
                 .max_lines(1),
         );
-    let ligatures = setting_row(
+    let ligatures = setting(
         "ligatures",
         crate::t!("settings.ligatures"),
         Some(crate::t!("settings.ligatures.about")),
-        row().gap(12.0).center_y().child(sample).child(track(set.ligatures)),
+        row().gap(12.0).center_y().child(sample).child(switch(set.ligatures)),
     )
     .role("switch")
     .checked(set.ligatures)
@@ -382,8 +304,59 @@ fn fonts(s: &State) -> El {
     .on_press(ask(Intent::Flip(Switch::Ligatures)));
     rune::col()
         .w_full()
+        .gap(10.0)
         .child(list)
-        .child(el().h(10.0))
-        .child(size)
-        .child(ligatures)
+        .child(inset("font-options", [size, ligatures]))
+}
+
+/// The window's opacity as a slider from 50 to 100%, the blur behind it (which does nothing
+/// while the window is opaque), and the translucent sidebar and bars.
+fn window(s: &State) -> El {
+    let set = &s.settings;
+    let percent = (set.opacity * 100.0).round() as u8;
+    let slider = slider(
+        "opacity",
+        crate::t!("settings.opacity"),
+        (set.opacity - 0.5) / 0.5,
+        |s: &mut State, v: f32, tx: &mut rune::Tx| {
+            let percent = (50.0 + v * 50.0).round() as u8;
+            crate::intent::Intents::ask(s, Intent::SetOpacity(percent), tx);
+        },
+        |s: &mut State, by: i32, tx: &mut rune::Tx| {
+            crate::intent::Intents::ask(s, Intent::StepOpacity(by.clamp(-50, 50) as i8), tx);
+        },
+    );
+    let value = text(crate::t!("settings.opacity.value", percent = percent))
+        .key("opacity-value")
+        .font(crate::chrome::mono(12.0, 400.0))
+        .color(color(p().dim))
+        .max_lines(1);
+    let opacity = setting(
+        "opacity-row",
+        crate::t!("settings.opacity"),
+        Some(crate::t!("settings.opacity.about")),
+        row()
+            .gap(12.0)
+            .center_y()
+            .child(slider)
+            .child(el().w(40.0).child(value)),
+    );
+    let opaque = set.opacity >= 1.0;
+    let blur = switch_setting(
+        "blur",
+        crate::t!("settings.blur"),
+        Some(crate::t!("settings.blur.about")),
+        set.blur,
+        Intent::Flip(Switch::Blur),
+    )
+    .disabled(opaque)
+    .opacity(if opaque { 0.5 } else { 1.0 });
+    let translucent = switch_setting(
+        "translucent-chrome",
+        crate::t!("settings.translucent-chrome"),
+        Some(crate::t!("settings.translucent-chrome.about")),
+        set.translucent_chrome,
+        Intent::Flip(Switch::TranslucentChrome),
+    );
+    inset("window-group", [opacity, blur, translucent])
 }

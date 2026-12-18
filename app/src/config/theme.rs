@@ -175,7 +175,8 @@ const fn hex(v: u32) -> Rgb {
 }
 
 /// The D2 palette: a darker chrome (`bg0`) around the terminal (`bg1`), three text greys that
-/// all pass 4.5:1, and color only for attention, hosts and diffs.
+/// all pass 4.5:1, and color only for attention, hosts and diffs. Its red, yellow and blue are
+/// the app icon's rose (`#c68782`), sand (`#b8aa8e`) and blue (`#91aab9`) bands.
 pub const GRAPHITE: Palette = Palette {
     bg: hex(0x17191b),
     fg: hex(0xd2d6d8),
@@ -219,7 +220,8 @@ pub const GRAPHITE: Palette = Palette {
     light: false,
 };
 
-/// The light palettes keep every text color at 4.5:1 or more on the terminal and the chrome
+/// Graphite Light takes its red, yellow and blue from the app icon's rose, sand and blue bands,
+/// darkened to read on its paper. The light palettes keep every text color at 4.5:1 or more on the terminal and the chrome
 /// (see the tests): ANSI colors are darker than their dark-theme cousins rather than paler.
 pub const GRAPHITE_LIGHT: Palette = Palette {
     bg: hex(0xf5f6f7),
@@ -227,18 +229,18 @@ pub const GRAPHITE_LIGHT: Palette = Palette {
     cursor: hex(0x2b3035),
     ansi: [
         hex(0x383a42),
-        hex(0xa23c45),
+        hex(0x9e4640),
         hex(0x456e33),
-        hex(0x7c5f00),
-        hex(0x315a95),
+        hex(0x7a6230),
+        hex(0x3b6680),
         hex(0x803a93),
         hex(0x1b6c76),
         hex(0x9aa0a6),
         hex(0x646c74),
-        hex(0xb8434d),
+        hex(0xa8504a),
         hex(0x4f7a3a),
-        hex(0x8a6a00),
-        hex(0x35609e),
+        hex(0x846a36),
+        hex(0x406f8c),
         hex(0x8a3f9e),
         hex(0x1f7480),
         hex(0x2b3035),
@@ -636,6 +638,41 @@ pub fn set_captions(shown: bool) {
 
 pub fn set_opacity(opacity: f32) {
     set(OPACITY, opacity.clamp(0.5, 1.0).to_bits());
+}
+
+/// The chrome's own colors for its controls, whatever the terminal's theme: the slate blue of the
+/// app icon's first band, so a switch, a ring or a primary button looks the same under Ayu's
+/// orange as under Graphite. The theme's [`Palette::accent`] stays with the terminal and its
+/// previews.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Chrome {
+    /// Rings round a chosen card, checks and focus rings: 3:1 or more on every surface, 4.5:1
+    /// where it is text.
+    pub brand: Rgb,
+    /// A switch that is on, a primary button, a slider's fill and the chosen segment: white
+    /// text and the white knob read on it at 4.5:1.
+    pub track: Rgb,
+    /// A switch's knob and the text on `track`.
+    pub knob: Rgb,
+}
+
+/// The icon's blue (`#91aab9`) in dark mode.
+pub const CHROME_DARK: Chrome = Chrome {
+    brand: hex(0x91aab9),
+    track: hex(0x5a778b),
+    knob: hex(0xffffff),
+};
+
+/// The same blue darkened for light mode.
+pub const CHROME_LIGHT: Chrome = Chrome {
+    brand: hex(0x4a6578),
+    track: hex(0x4a6578),
+    knob: hex(0xffffff),
+};
+
+/// The chrome's control colors in the current mode.
+pub fn chrome() -> &'static Chrome {
+    if p().light { &CHROME_LIGHT } else { &CHROME_DARK }
 }
 
 pub fn color(c: Rgb) -> rune::Color {

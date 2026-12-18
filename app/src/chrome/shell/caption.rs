@@ -39,7 +39,7 @@ fn row_view(pane: &Pane, rect: Rect, at: usize, of: usize, focused: bool) -> El 
     let ssh = k == Kind::Ssh;
     let glyph_ink = match () {
         _ if ssh => pal.ssh,
-        _ if focused => pal.accent,
+        _ if focused => crate::theme::chrome().brand,
         _ => pal.faint,
     };
     let (program, context) = heading(pane);

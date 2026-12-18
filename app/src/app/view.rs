@@ -12,7 +12,7 @@ use crate::theme::{self, Rgb, backdrop, cell_h, cell_w, color, p};
 use crate::{chrome, copymode, docker, find, gitview, gutter, picker, quick, sysmon};
 
 /// Blur radius behind a translucent window, in points.
-const BLUR: f32 = 30.0;
+const BLUR: f32 = 20.0;
 
 /// The input method's caret on the cursor cell, with the composition so far. Left Option is Meta
 /// there; right Option keeps the layout's characters and dead keys.
@@ -62,6 +62,9 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
         .w_full()
         .grow(1.0)
         .clip_rounded(0.0)
+        // The grid takes its new size in the frame it changes: a width that springs would reflow
+        // the terminal's text on every frame of it.
+        .instant_changes()
         .fill(backdrop(surface));
     let mut bars = Vec::new();
     let mut focus_rect = area;
@@ -102,7 +105,9 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
         .key("root")
         .w_full()
         .h_full()
-        .children(vibrancy())
+        // Hover fills arrive in 100 ms and leave in 150 ms, everywhere in the window.
+        .hover_motion_within(chrome::layer::motion::HOVER_IN, chrome::layer::motion::HOVER_OUT)
+        .children(vibrancy(s))
         .child(chrome::view(s, cx, body))
         .child(caret(pane, origin, surface))
         .children(find::view(pane, origin, w))
@@ -140,6 +145,8 @@ fn notice(s: &State, (w, h): (f32, f32)) -> Option<El> {
             .fill(color(p().bar))
             .border(1.0, color(p().line))
             .role("status")
+            .transition(rune::Transition::offset(0.0, 4.0))
+            .transition_motion(rune::tok::motion::CSS_ENTER, rune::tok::motion::CSS_EXIT)
             .on_press(|s: &mut State, _: &mut Tx| s.notice = None)
             .child(
                 rune::text(message.clone())
@@ -151,10 +158,11 @@ fn notice(s: &State, (w, h): (f32, f32)) -> Option<El> {
     )
 }
 
-/// A blur of the desktop behind the window while it is translucent, as WezTerm's
-/// `macos_window_background_blur`.
-fn vibrancy() -> Option<El> {
-    (theme::opacity() < 1.0).then(|| {
+/// A blur of the desktop behind the window while it is translucent and the blur is on, as
+/// WezTerm's `macos_window_background_blur`. An opaque window mounts none: the material's own
+/// tint would grey the background.
+fn vibrancy(s: &State) -> Option<El> {
+    (theme::opacity() < 1.0 && s.settings.blur).then(|| {
         rune::el()
             .key("vibrancy")
             .absolute(0.0, 0.0)

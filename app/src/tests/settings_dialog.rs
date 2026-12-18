@@ -30,6 +30,8 @@ fn the_settings_open_from_the_gear_apply_live_and_close_on_escape() {
     rt.frame(0.1);
     assert!(rt.state.modal);
     rect(&rt, "settings");
+    rt.click("settings-nav-layout");
+    rt.frame(0.15);
     rt.click("preset-minimal");
     rt.frame(0.2);
     assert!(
