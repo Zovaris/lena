@@ -6,43 +6,52 @@
   needs you, and gets out of the way.
 - Opinionated, with few settings. Good defaults beat options; a setting has to earn its place.
 
-## Layout (A2)
+## Layout (D2)
 
-- **Sidebar** on the left, open by default, toggled with ⌘B or the panel button in the title bar.
-  It lists the tabs vertically under their groups. A tab joins a group when it opens: ⌘T
-  puts it in the active tab's group right after it, ⇧⌘T in a new group (named at once), and a
-  project, from the projects picker, in that project's group (its git work tree, the SSH host,
-  otherwise the folder). A shell that changes folder never moves its tab; the user does, by
-  dragging the tab onto another tab or group header, or with "Move tab to group…" in the
-  palette. A group's header has a chevron that collapses it (a collapsed group shows its tabs'
-  attention dots and still its active tab), its name (a double-click or "Rename group"
-  renames it), its branch and worktree or its host, and on hover a button that closes every tab
-  in it, asking first when something runs. Groups are saved with the session layout. Each tab
-  is one line: an icon for what runs (shell, editor, agent, Docker, or a server for SSH), its
-  title, and only when needed the split count with a chevron, a spinner while a
-  command runs, and the attention dots. A split tab lists its panes under it (open while it is
-  active), each with an icon for its kind (shell, git, Docker, system, SSH, agent); a press
-  focuses that pane. A "New tab ⌘T" row closes the list. Resting the pointer
-  on a tab for a moment opens a preview card beside it: its title, folder and branch (or host),
-  what a waiting agent asked for, and the last four lines of its screen.
-- The macOS window buttons sit in the sidebar's top strip. Nothing overlaps them in any state.
-- **Title bar** over the terminal: the program in front and its folder (or host), then buttons
-  for the sidebar, search and settings.
-- **Sidebar closed**: the tabs move up into the top row beside the window buttons, as horizontal
-  tabs. A tab never gets narrower than its icon and a few characters of its title; when they no
-  longer all fit, the run that fits around the active tab stays in view and a compact "+N" button
-  lists every tab. Tabs never disappear. With more than one group, each run of a group's tabs
-  starts with a short rule and the group's name (only the rule while the tabs are crowded). Only the active tab keeps room for its close button;
-  the others show it over the end of their title on hover (and it only closes the tab once it
-  shows). Crowded tabs cut their title short; the preview card under the tab carries the full
-  one, with no tooltip repeating it.
-- **Status bar** across the full width: folder, git branch with change counts and worktree,
-  running containers on the left; IP address (Tailscale while connected, beside the tailnet's name and, when not connected, its state), CPU, memory (used over
-  installed, as "11.2/24G"), battery and clock on the right. Each part opens a panel for its tool (git, Docker, system); the address
-  copies itself, and a setting masks it. While the context panel is open the bar leaves the
-  addresses to it. Beside the branch, its pull request's number and a mark
-  for its checks (passing, running, or failing in the warning color), from `gh` in the
-  background, kept for a minute and left as it was while offline; a press opens the pull requests.
+D2 is the current direction: the terminal starts at the very top of the window, with no title
+bar; the chrome is the sidebar (or a tab row), a caption over each pane, the status bar and the
+optional context panel, all in greys from the D2 tokens below.
+
+- **No title bar.** The macOS window buttons sit over the sidebar's top strip (38 points), or at
+  the start of the tab row when the sidebar is hidden; nothing is drawn in their clear zone in
+  any state (`no_scene_draws_near_the_window_buttons`). The window keeps macOS's rounded corners.
+- **Sidebar** on the left, open by default, toggled with ⌘B or its panel button. Tabs are grouped:
+  one group per git repository (named after it, with its branch), then **Home** for every tab
+  outside a repository, then one group per SSH host, last, in SSH red. A shell's tab follows its
+  folder into another group when it is back at a prompt, unless the user put it in a group
+  themselves (by dragging, "Move tab to group…", or ⇧⌘T, which names a new group at once).
+  A group's header has its name, its branch or `~` or `ssh`, a chevron (shown on hover or while
+  collapsed; a collapsed group still shows its active tab and its tabs' attention dots), and on
+  hover a button that closes every tab in it, asking first when something runs. Groups are saved
+  with the session layout. Each tab is one 30-point line: an icon for what runs (shell, editor,
+  agent, Docker, or a server for SSH) in a 16-point box so every row lines up, its title, a
+  folder hint in mono only when the tab is not at its group's root, and only when needed the
+  split count, a spinner while a command runs, and the attention dots. A split tab lists its
+  panes under it on a thin guide line, without icons. "New tab ⌘T" closes the list; the foot of
+  the sidebar has the palette, hosts and passwords on the left, shortcuts and settings on the
+  right. Resting the pointer on a tab opens a preview card beside it.
+- **Sidebar hidden**: the tabs move into a 38-point row at the top, after the window buttons'
+  80 points, with the sidebar button before them and new tab, palette and settings after them.
+  Group names show inline before each run of a group's tabs while everything fits. A tab never
+  gets narrower than its icon and a few characters; when they no longer fit, the run around the
+  active tab stays in view and a "+N" button lists every tab. Close buttons show on hover only.
+- **Pane captions**: a 24-point mono row over every pane, always, even with a single pane: the
+  kind's icon, the program in bold, the folder (or the agent's task, or the SSH host in red),
+  "waiting for you" with an amber dot or a spinner, and the pane's position as "n/m". The focused
+  pane's caption is brighter. A press focuses the pane, a double press zooms it. The "Pane
+  captions" setting hides them; the panes without focus then dim to 85% instead.
+- **Status bar** (toggled with ⇧⌘J or a setting): on the left the SSH host or the folder, the
+  git branch and worktree, "N changed" in amber, the pull request's number and a mark for its
+  checks, and the running containers; on the right the local IP address and the Tailscale IP
+  address as two separate parts, CPU, memory (used over installed, "11.2/24G"), battery, the
+  clock (with the date in the Full layout) and the context panel's button. Every part has its
+  own switch in Settings → Status bar. A part with nothing to say is left out: no docker or no
+  running containers, Tailscale not installed or not connected, no `gh` or no pull request, no
+  battery. Each part opens its panel; the addresses copy themselves, and a setting masks them.
+  While the context panel is open the bar leaves the addresses to it.
+- Every optional integration (Tailscale, docker, `gh`, lazygit, hunk, btop) is detected, never
+  assumed: missing, its part stays silent, and a command that needs it says so with its install
+  line.
 - **Git view** (⌘⇧L, or a press on the status bar's folder or branch): a native pane, not a
   TUI, at the focused pane's repository. A header with the branch, ahead/behind, worktree and
   pull request with its checks; the staged, changed and untracked files with their status
@@ -68,23 +77,29 @@
   It samples once a second on a background thread, only while it shows, and redraws only when a
   sample arrives. The Neural Engine and per-cluster power need root (`powermetrics`), so they
   are left out. "Open btop" in the palette still opens btop in a split.
-- **Context panel** on the right, on in the Full layout and toggled with ⌘⇧B, its button or the
-  "Context panel" setting. It tells about the focused tab in sections: Location (folder, git
-  branch, worktree, changed/untracked counts and pull request, or the SSH host), Process (the program, or the
-  agent with its task and whether it waits for you), Docker (running containers), System (CPU,
-  memory, battery) and Network (local and Tailscale addresses, masked with the status bar's).
-  It shows only what the probe already sampled, so it adds no work of its own. Its header sits
-  level with the title bar, far from the window buttons; when the window is too short for every
-  section, the sections scroll under it with the wheel.
+- **Context panel** on the right (304 points), on in the Full layout and toggled with ⇧⌘B, its
+  button in the status bar or the "Context panel" setting. No header; padding 16 × 20. On top,
+  while an agent waits, a "needs you" block in amber with its question and buttons that answer
+  it as its keys would (1 Yes, 3 No, esc Cancel). Then calm sections separated by space alone,
+  each with one header and at most three rows: Git (branch and worktree, "N changed" with
+  modified and new counts, the pull request) or the SSH host; Docker (how many run); System (CPU,
+  memory and battery with thin meters); Network (the Tailscale and local addresses, masked with
+  the status bar's, and the tailnet's peers online). A section with nothing to say is not drawn.
+  It shows only what the probe already sampled; when the window is too short, it scrolls.
 
 ## Visual language
 
 - Chrome icons are flat Lucide SVGs, never ASCII or emoji. The Nerd Font is only for what runs
   inside the terminal.
-- Graphite palette. Color is reserved for attention and for host identity:
+- D2 tokens (Graphite; every theme defines the same roles in `theme.rs`): bg0 `#111315` for the
+  chrome, bg1 `#17191b` for the terminal, bg2 `#1f2225` for hover and captions, bg3 `#2a2e32` for
+  the active row; hairlines `#272b2e` and `#3a4045`; text fg `#d2d6d8`, fg2 `#a4acb1`, fg3
+  `#868f95`; focus `#66717a`; blue `#91aab9` for the selection and switches.
+- Color is reserved for attention and for host identity:
   - cyan dot: output you have not seen,
-  - amber dot: an agent waiting for you (and warnings such as a low battery),
-  - SSH red: a remote host, on its icon, group and status bar.
+  - amber (`#d9b26a`, on `#211d14`): an agent waiting for you, changed files, failing checks,
+    a low battery,
+  - SSH red (`#c68782`): a remote host, on its icon, group, caption and status bar.
   Everything else stays in greys.
 - Text cut at its start (paths, addresses) uses Rune's single-line `truncate_head`, never
   `max_lines(1).elide_head()`: in the Rune revision we build on, that path cuts the first
@@ -94,20 +109,25 @@
 
 ## Settings and modes
 
-- A settings modal (⌘, or the gear in the title bar) with sections for Layout, Theme, Font,
-  Terminal, Shortcuts (every action, read from the same table as the help overlay), Hosts and
-  Passwords. Changes apply at once and are written to the config file. Escape or a click outside closes it. Only one modal is open at a time: opening the
-  settings, the help overlay or a picker closes the others. Terminal holds the switch for the zsh
-  shell integration, on by default.
-- Three layout presets:
+- A settings modal (⌘, or the gear), 920 × 680: sections down the left (Layout, Appearance,
+  Terminal, Status bar, Shortcuts, SSH hosts, Passwords) with the config file's path at the
+  bottom. Changes apply at once and are written to the config file. Escape, the close button or
+  a click outside closes it. Only one modal is open at a time.
+- Layout holds four preset cards, then Show (Sidebar ⌘B, Status bar ⇧⌘J, Pane captions, Context
+  panel ⇧⌘B, Group tabs by project) and Window (Translucent chrome, Hide window buttons in
+  Terminal only) switches:
+  - **Terminal only**: just the terminal (see below).
   - **Minimal**: tabs on top only, no status bar.
-  - **Balanced** (default): the A2 layout, sidebar and status bar.
-  - **Full**: Balanced plus the context panel on the right, and the status bar's extra readings
-    (both IP addresses and the date).
+  - **Balanced** (default): sidebar and status bar.
+  - **Full**: Balanced plus the context panel, and the date in the status bar.
 - Themes: Graphite (default), Graphite Light, Rosé Pine and Ayu. A theme colors the chrome and
   the terminal's ANSI colors together.
 - The window background can be translucent (opacity 0.5–1, 0.95 by default) over a blur of the
   desktop; text always stays opaque.
+- **Translucent chrome** (off by default): the sidebar, tab row, status bar and context panel
+  draw their bg0 at 80% over the native behind-window sidebar material (NSVisualEffectView
+  through Rune's `system_material`), which also follows the window's active state and
+  macOS's Reduce transparency. No private API is used.
 - **Help** (⌘/, or "Keyboard shortcuts and help" in the palette): every action and its shortcut,
   read from the same table the keys and the palette use (a few, such as "Check for updates", have
   no shortcut, say so and run from the palette), grouped by category and filtered as you type, then the
@@ -125,5 +145,11 @@
   bracketed when the program asked, and wipes it from memory; it is never shown, logged or
   written to disk. While the focused pane's cursor sits after a password prompt, a small note
   beside it offers them.
-- **Focus mode** (⌘.) hides the sidebar, title bar and status bar and leaves only the terminal
-  under a thin centred title line (program and folder, and ⌘. to leave). ⌘. again restores them.
+- **Terminal only** (⌘., or its preset) replaces focus mode: no sidebar, tabs, captions or
+  status bar; the terminal starts 10 points from the top edge and the panes without focus dim to
+  85%. The window buttons are hidden (`Titlebar::controls(false)` through `Cx::set_titlebar`) and
+  come back on a small plate while the pointer is in the top-left corner (120 × 44), staying
+  600 ms after it leaves (`hover_delays`). The window stays movable: the top 10 points and that
+  corner are window-drag regions (`El::window_drag`), and macOS still resizes it from every
+  edge, since the window keeps its full-size content view. "Hide window buttons in Terminal
+  only" off keeps the buttons. ⌘. again restores the chrome.
