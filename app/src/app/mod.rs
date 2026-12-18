@@ -6,7 +6,7 @@ mod poll;
 mod state;
 mod view;
 
-pub(crate) use input::{cell_at, on_drag, on_ime, on_key, on_picker_key};
+pub(crate) use input::{cell_at, on_drag, on_ime, on_key};
 pub(crate) use perform::{Outcome, perform};
 pub(crate) use poll::{on_close, poll, setup};
 pub(crate) use state::{SIZE, State, apply, body_area, init};

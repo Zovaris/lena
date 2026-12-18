@@ -113,7 +113,7 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(
             s.picker
                 .as_ref()
-                .map(|p| picker::view(p, cx.window_size(), chrome::left(s.sidebar)))
+                .map(|p| picker::view::<State>(p, cx.window_size(), chrome::left(s.sidebar)))
                 .into_iter()
                 .flatten(),
         )

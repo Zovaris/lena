@@ -8,10 +8,10 @@ use std::path::{Path, PathBuf};
 
 use rune::{Align, El, Family, Icon, Key, KeyEvent, Side, TextStyle, col, el, icon, row, text};
 
-use crate::State;
 use crate::actions::{ACTIONS, Action};
 use crate::chrome::icons;
 use crate::fuzzy;
+use crate::intent::Intents;
 use crate::tab::{home, tilde};
 use crate::theme::{color, p};
 
@@ -318,12 +318,12 @@ fn ui(size: f32, weight: f32) -> TextStyle {
 
 /// The picker over a window `size` points big, centred over the terminal right of `left`, with a clear layer under the top row behind it
 /// that closes it when pressed (the window buttons stay clear).
-pub fn view(picker: &Picker, size: (f32, f32), left: f32) -> [El; 2] {
+pub fn view<S: Intents>(picker: &Picker, size: (f32, f32), left: f32) -> [El; 2] {
     let scrim = el()
         .key("picker-scrim")
         .anchored_rect([0.0, crate::chrome::TOP, 0.0, 0.0], Side::Right, Align::Start, 0.0)
         .size(size.0, (size.1 - crate::chrome::TOP).max(0.0))
-        .on_press(|s: &mut State| s.picker = None);
+        .on_press(|s: &mut S| *s.picker() = None);
     let (placeholder, glyph): (&str, &'static Icon) = match picker.kind {
         Kind::Projects => ("Open a project", &icons::FOLDER),
         Kind::Palette => ("Run a command", &icons::SEARCH),
@@ -359,7 +359,7 @@ pub fn view(picker: &Picker, size: (f32, f32), left: f32) -> [El; 2] {
     let first = picker.selected.saturating_sub(ROWS - 1);
     let mut list = col().key("picker-list").padding(4.0);
     for (i, item) in matches.iter().enumerate().skip(first).take(ROWS) {
-        list = list.child(line(i, item, i == picker.selected, picker.kind, glyph));
+        list = list.child(line::<S>(i, item, i == picker.selected, picker.kind, glyph));
     }
     if matches.is_empty() {
         list = list.child(
@@ -415,7 +415,7 @@ fn footer(kind: Kind) -> Option<El> {
 
 /// Line `i` of the list: an icon but in the palette, the title (with a dot for an online or
 /// offline peer), and the path, address or shortcut on the right. A press picks it.
-fn line(i: usize, item: &Item, selected: bool, kind: Kind, glyph: &'static Icon) -> El {
+fn line<S: Intents>(i: usize, item: &Item, selected: bool, kind: Kind, glyph: &'static Icon) -> El {
     let ink = if selected { p().fg } else { p().dim };
     let lead = (kind != Kind::Palette).then(|| {
         icon(item.source.map_or(glyph, icons::host), 14.0)
@@ -456,14 +456,15 @@ fn line(i: usize, item: &Item, selected: bool, kind: Kind, glyph: &'static Icon)
         .children(online)
         .child(el().grow(1.0))
         .child(detail)
-        .on_press(move |s: &mut State, tx: &mut rune::Tx| {
-            if let Some(picker) = &mut s.picker {
+        .on_press(move |s: &mut S, tx: &mut rune::Tx| {
+            if let Some(picker) = s.picker() {
                 picker.selected = i;
                 let ev = KeyEvent {
                     key: Key::Enter,
                     mods: rune::Mods::default(),
                 };
-                crate::on_picker_key(s, &ev, tx);
+                let response = picker.on_key(&ev);
+                s.respond(response, tx);
             }
         });
     if selected {

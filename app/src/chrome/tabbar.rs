@@ -112,7 +112,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let new_tab = icon_button("new-tab", "New tab (⌘T)", &icons::PLUS).on_press(|s: &mut State| s.open_tab());
     let palette =
         icon_button("palette", "Command palette (⇧⌘P)", &icons::SEARCH).on_press(|s: &mut State, tx: &mut Tx| {
-            crate::perform(s, crate::actions::Action::Palette, tx);
+            crate::intent::Intents::act(s, crate::actions::Action::Palette, tx);
         });
     let settings = icon_button("settings", "Settings (⌘,)", &icons::SETTINGS).on_press(super::on_open_settings);
     row()

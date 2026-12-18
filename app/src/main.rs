@@ -18,6 +18,7 @@ mod gitview;
 mod groups;
 mod gutter;
 mod hosts;
+mod intent;
 mod keymap;
 mod keys;
 mod links;

@@ -6,8 +6,9 @@ use rune::{Drag, Ime, Key, KeyEvent, Phase, Tx};
 
 use crate::actions::{self, Action};
 use crate::app::*;
+use crate::intent::Intents;
 use crate::panes::{Pane, Split};
-use crate::picker::Response;
+use crate::picker::{Picker, Response};
 use crate::selection::{Point, Selection, Unit};
 use crate::theme::{self, cell_h, cell_w};
 use crate::vt::{Handle, MouseInput};
@@ -117,45 +118,15 @@ fn window_shortcut(s: &mut State, c: char, tx: &mut Tx) -> Option<bool> {
 }
 
 /// A key while a picker is open: ⌘P and ⌘⇧P switch or close it, any other key stays in it.
-/// Picking a project opens it in a new tab; picking an action closes the picker and runs it.
-pub(crate) fn on_picker_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+fn on_picker_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if let Some(action @ (Action::Projects | Action::Palette | Action::Connect | Action::PastePassword)) =
         actions::of(ev)
     {
         return perform(s, action, tx);
     }
     let Some(picker) = &mut s.picker else { return false };
-    match picker.on_key(ev) {
-        Response::Keep => {}
-        Response::Close => s.picker = None,
-        Response::Pick(picker::Pick::Kill(id)) => {
-            // The picker stays open on the rest.
-            if let Some(socket) = mux::active()
-                && let Err(e) = mux::client::kill(socket, id)
-            {
-                eprintln!("lena: cannot end session {id}: {e}");
-            }
-        }
-        Response::Pick(pick) => {
-            s.picker = None;
-            match pick {
-                picker::Pick::Open(dir) => s.open_tab_in(Some(dir)),
-                picker::Pick::Attach(id) => s.attach_tab(id),
-                picker::Pick::Kill(_) => {}
-                picker::Pick::Run(action) => {
-                    perform(s, action, tx);
-                }
-                picker::Pick::Connect { argv, split: false } => s.open_tab_running(argv),
-                picker::Pick::Connect { argv, split: true } => {
-                    s.tabs[s.active].split_running(argv, Split::Right, s.wake.as_ref());
-                    s.watch();
-                }
-                picker::Pick::Password(label) => passwords::paste(s, &label),
-                picker::Pick::Group(Some(id)) => s.move_tab(s.active, id, None),
-                picker::Pick::Group(None) => s.move_to_new_group(),
-            }
-        }
-    }
+    let response = picker.on_key(ev);
+    respond(s, response, tx);
     true
 }
 
@@ -247,4 +218,54 @@ pub(crate) fn on_drag(tab: &mut Pane, d: &Drag) {
 /// Whether `sel` covers only blank cells.
 pub(crate) fn blank(sel: &Selection, lines: &[Vec<char>]) -> bool {
     sel.text_with(lines, |_, _| None).trim().is_empty()
+}
+
+/// Does what a picker's response asks. Picking a project opens it in a new tab; picking an
+/// action closes the picker and runs it.
+fn respond(s: &mut State, response: Response, tx: &mut Tx) {
+    match response {
+        Response::Keep => {}
+        Response::Close => s.picker = None,
+        Response::Pick(picker::Pick::Kill(id)) => {
+            // The picker stays open on the rest.
+            if let Some(socket) = mux::active()
+                && let Err(e) = mux::client::kill(socket, id)
+            {
+                eprintln!("lena: cannot end session {id}: {e}");
+            }
+        }
+        Response::Pick(pick) => {
+            s.picker = None;
+            match pick {
+                picker::Pick::Open(dir) => s.open_tab_in(Some(dir)),
+                picker::Pick::Attach(id) => s.attach_tab(id),
+                picker::Pick::Kill(_) => {}
+                picker::Pick::Run(action) => {
+                    perform(s, action, tx);
+                }
+                picker::Pick::Connect { argv, split: false } => s.open_tab_running(argv),
+                picker::Pick::Connect { argv, split: true } => {
+                    s.tabs[s.active].split_running(argv, Split::Right, s.wake.as_ref());
+                    s.watch();
+                }
+                picker::Pick::Password(label) => passwords::paste(s, &label),
+                picker::Pick::Group(Some(id)) => s.move_tab(s.active, id, None),
+                picker::Pick::Group(None) => s.move_to_new_group(),
+            }
+        }
+    }
+}
+
+impl Intents for State {
+    fn act(&mut self, action: Action, tx: &mut Tx) -> bool {
+        perform(self, action, tx)
+    }
+
+    fn picker(&mut self) -> &mut Option<Picker> {
+        &mut self.picker
+    }
+
+    fn respond(&mut self, response: Response, tx: &mut Tx) {
+        respond(self, response, tx);
+    }
 }

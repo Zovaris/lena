@@ -98,7 +98,7 @@ fn footer() -> El {
     use crate::actions::Action;
     let run = |key, label, glyph, action: Action| {
         super::icon_button(key, label, glyph).on_press(move |s: &mut State, tx: &mut rune::Tx| {
-            crate::perform(s, action, tx);
+            crate::intent::Intents::act(s, action, tx);
         })
     };
     row()
