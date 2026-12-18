@@ -1,0 +1,201 @@
+//! The snapshot scenes: what each renders, when and at what size.
+
+/// A scene the app registers and the wall-clock second it is captured at.
+pub(crate) struct Scene {
+    pub(crate) name: &'static str,
+    pub(crate) at: f32,
+}
+
+/// Scenes compared with a reference PNG in `snapshots/`. They are drawn as the app draws them,
+/// without the macOS window buttons; the app's tests check that nothing comes near those.
+pub(crate) const SCENES: &[Scene] = &[
+    Scene {
+        name: "basics",
+        at: 2.5,
+    },
+    Scene {
+        name: "keyboard",
+        at: 3.0,
+    },
+    Scene {
+        name: "selection",
+        at: 2.5,
+    },
+    Scene { name: "links", at: 2.5 },
+    Scene {
+        name: "attributes",
+        at: 2.5,
+    },
+    Scene {
+        name: "chrome",
+        at: 2.5,
+    },
+    Scene {
+        name: "sidebar-hidden",
+        at: 2.5,
+    },
+    Scene {
+        name: "tabs-overflow",
+        at: 2.5,
+    },
+    Scene { name: "ssh", at: 2.5 },
+    Scene {
+        name: "groups",
+        at: 2.5,
+    },
+    Scene { name: "hover", at: 2.5 },
+    Scene {
+        name: "terminal-only",
+        at: 2.5,
+    },
+    Scene {
+        name: "terminal-only-hover",
+        at: 2.5,
+    },
+    Scene {
+        name: "groups-home",
+        at: 2.5,
+    },
+    Scene {
+        name: "status-settings",
+        at: 2.5,
+    },
+    Scene {
+        name: "status-default",
+        at: 2.5,
+    },
+    Scene {
+        name: "status-minimal",
+        at: 2.5,
+    },
+    Scene {
+        name: "status-all",
+        at: 2.5,
+    },
+    Scene {
+        name: "settings",
+        at: 2.5,
+    },
+    Scene { name: "light", at: 2.5 },
+    Scene { name: "full", at: 2.5 },
+    Scene {
+        name: "context",
+        at: 2.5,
+    },
+    Scene {
+        name: "pull-request",
+        at: 2.5,
+    },
+    Scene {
+        name: "translucent",
+        at: 2.5,
+    },
+    Scene {
+        name: "scrollback",
+        at: 3.5,
+    },
+    Scene { name: "split", at: 2.5 },
+    Scene {
+        name: "system-a",
+        at: 2.5,
+    },
+    Scene {
+        name: "system-b",
+        at: 2.5,
+    },
+    Scene { name: "ports", at: 2.5 },
+    Scene { name: "help", at: 2.5 },
+    Scene { name: "git-a", at: 2.5 },
+    Scene {
+        name: "git-a-split",
+        at: 2.5,
+    },
+    Scene { name: "git-b", at: 2.5 },
+    Scene {
+        name: "git-prs",
+        at: 2.5,
+    },
+    Scene {
+        name: "git-clean",
+        at: 2.5,
+    },
+    Scene {
+        name: "git-norepo",
+        at: 2.5,
+    },
+    Scene {
+        name: "git-nogit",
+        at: 2.5,
+    },
+    Scene {
+        name: "git-nogh",
+        at: 2.5,
+    },
+    Scene {
+        name: "docker",
+        at: 2.5,
+    },
+    Scene {
+        name: "docker-missing",
+        at: 2.5,
+    },
+    Scene {
+        name: "docker-stopped",
+        at: 2.5,
+    },
+    Scene {
+        name: "docker-empty",
+        at: 2.5,
+    },
+    Scene {
+        name: "palette",
+        at: 2.5,
+    },
+    Scene {
+        name: "quick-select",
+        at: 2.5,
+    },
+    Scene {
+        name: "blocks",
+        at: 4.0,
+    },
+    Scene { name: "hosts", at: 2.5 },
+    Scene {
+        name: "hosts-settings",
+        at: 2.5,
+    },
+    Scene {
+        name: "passwords",
+        at: 2.5,
+    },
+    Scene {
+        name: "password-prompt",
+        at: 2.5,
+    },
+];
+
+/// Full-screen apps, recorded into `snapshots/apps/` and compared with `references/`.
+pub(crate) const APPS: &[Scene] = &[
+    Scene { name: "vim", at: 4.0 },
+    Scene { name: "btop", at: 4.0 },
+    Scene {
+        name: "lazygit",
+        at: 4.0,
+    },
+    Scene {
+        name: "zellij",
+        at: 6.0,
+    },
+];
+
+/// Window size in points for app scenes: 100×30 cells, as the reference screenshots, plus the
+/// tab bar, the status bar and the padding around the grid.
+pub(crate) const APP_SIZE: &str = "812x554";
+/// The git view's scenes are drawn wide enough for its file column beside a side-by-side diff.
+pub(crate) const GIT_SIZE: &str = "1600x900";
+
+/// A channel may differ by this much before the pixel counts as changed.
+pub(crate) const CHANNEL_TOLERANCE: u8 = 8;
+
+/// Share of pixels allowed to change before a snapshot fails.
+pub(crate) const MAX_CHANGED: f64 = 0.001;
