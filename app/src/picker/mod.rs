@@ -122,7 +122,7 @@ impl Picker {
             .iter()
             .filter(|e| e.action != Action::Palette)
             .map(|e| Item {
-                title: e.title.into(),
+                title: e.name().into(),
                 detail: crate::keymap::chord(e).map(|c| c.label()).unwrap_or_default(),
                 pick: Pick::Run(e.action),
                 source: None,
@@ -205,8 +205,12 @@ impl Picker {
             .list()
             .iter()
             .filter(|g| g.id != current)
-            .map(|g| item(g.name.clone(), detail(g), Pick::Group(Some(g.id))))
-            .chain([item("New group".into(), String::new(), Pick::Group(None))])
+            .map(|g| item(g.shown_name().to_string(), detail(g), Pick::Group(Some(g.id))))
+            .chain([item(
+                crate::t!("picker.new-group").into(),
+                String::new(),
+                Pick::Group(None),
+            )])
             .collect();
         Picker::new(Kind::Groups, items)
     }

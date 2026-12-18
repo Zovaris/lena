@@ -88,7 +88,7 @@ pub fn docker() -> Option<&'static Path> {
 
 /// Runs `docker args`, giving up after `limit`: its output, or what it said went wrong.
 fn docker_out(args: &[&str], limit: Duration) -> Result<String, String> {
-    let program = docker().ok_or("docker is not installed")?;
+    let program = docker().ok_or_else(|| crate::t!("docker.error.missing").to_string())?;
     let mut child = Command::new(program)
         .args(args)
         .stdin(Stdio::null())
@@ -112,7 +112,7 @@ fn docker_out(args: &[&str], limit: Duration) -> Result<String, String> {
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err("docker did not answer".into());
+                return Err(crate::t!("docker.error.timeout").into());
             }
         }
     };
@@ -124,7 +124,12 @@ fn docker_out(args: &[&str], limit: Duration) -> Result<String, String> {
         if let Some(e) = &mut child.stderr {
             let _ = e.read_to_string(&mut err);
         }
-        Err(err.lines().next().unwrap_or("docker failed").trim().to_string())
+        Err(err
+            .lines()
+            .next()
+            .unwrap_or(crate::t!("docker.error.failed"))
+            .trim()
+            .to_string())
     }
 }
 

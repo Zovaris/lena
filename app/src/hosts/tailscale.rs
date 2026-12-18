@@ -57,11 +57,11 @@ impl Tailnet {
     /// The state in a few words.
     pub fn state_label(&self) -> &'static str {
         match self.state.as_str() {
-            "Running" => "connected",
-            "Stopped" => "stopped",
-            "NeedsLogin" | "NeedsMachineAuth" => "needs login",
-            "Starting" => "starting",
-            _ => "offline",
+            "Running" => crate::t!("hosts.tailscale.connected"),
+            "Stopped" => crate::t!("hosts.tailscale.stopped"),
+            "NeedsLogin" | "NeedsMachineAuth" => crate::t!("hosts.tailscale.needs-login"),
+            "Starting" => crate::t!("hosts.tailscale.starting"),
+            _ => crate::t!("hosts.tailscale.offline"),
         }
     }
 }

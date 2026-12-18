@@ -104,15 +104,19 @@ pub struct Conflict {
 impl Conflict {
     /// What the toast and the log say.
     pub fn message(&self) -> String {
-        let title = |a: Action| ACTIONS.iter().find(|e| e.action == a).map_or("?", |e| e.title);
+        let title = |a: Action| ACTIONS.iter().find(|e| e.action == a).map_or("?", |e| e.name());
         match self.now {
-            Some(now) => format!(
-                "{} was {}; your keybind makes it {}",
-                self.chord.label(),
-                title(self.was),
-                title(now)
+            Some(now) => crate::t!(
+                "keybind.conflict.rebound",
+                chord = self.chord.label(),
+                was = title(self.was),
+                now = title(now)
             ),
-            None => format!("{} no longer runs {}", self.chord.label(), title(self.was)),
+            None => crate::t!(
+                "keybind.conflict.unbound",
+                chord = self.chord.label(),
+                was = title(self.was)
+            ),
         }
     }
 }

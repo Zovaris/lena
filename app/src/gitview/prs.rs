@@ -87,22 +87,18 @@ pub fn list(v: &View, id: PaneId, w: f32, h: f32) -> El {
         return col;
     }
     let Some(lists) = &v.prs else {
-        return col.child(label("Asking GitHub…", 12.0, pal.faint).px(12.0).pt(8.0));
+        return col.child(label(crate::t!("git.pr.asking"), 12.0, pal.faint).px(12.0).pt(8.0));
     };
     if lists.len() == 0 {
-        return col.child(
-            label("No open pull requests for you here", 12.0, pal.faint)
-                .px(12.0)
-                .pt(8.0),
-        );
+        return col.child(label(crate::t!("git.pr.none"), 12.0, pal.faint).px(12.0).pt(8.0));
     }
     let all = lists.all();
     let mut shown = std::collections::HashSet::new();
     let mut inner = rune::col().px(4.0);
     for (title, group) in [
-        ("This branch", &lists.this),
-        ("Yours", &lists.yours),
-        ("Review requested", &lists.review),
+        (crate::t!("git.pr.group.this"), &lists.this),
+        (crate::t!("git.pr.group.yours"), &lists.yours),
+        (crate::t!("git.pr.group.review"), &lists.review),
     ] {
         let items: Vec<&Item> = group.iter().filter(|it| shown.insert(it.number)).collect();
         if items.is_empty() {
@@ -152,25 +148,33 @@ pub fn detail(v: &View, id: PaneId, w: f32, h: f32) -> El {
     let Some(d) = v.detail.as_deref().filter(|d| Some(d.number) == v.selected_pr()) else {
         let what = match &v.prs {
             Some(l) if l.len() == 0 => "",
-            _ => "Loading…",
+            _ => crate::t!("git.loading"),
         };
         return base.child(label(what, 12.0, pal.faint));
     };
     let now = v.now();
     let state = match d.state {
-        Some(PrState::Open) => "open",
-        Some(PrState::Merged) => "merged",
-        _ => "closed",
+        Some(PrState::Open) => crate::t!("git.pr.state.open"),
+        Some(PrState::Merged) => crate::t!("git.pr.state.merged"),
+        _ => crate::t!("git.pr.state.closed"),
     };
     let meta = row()
         .gap(5.0)
         .center_y()
-        .child(label(format!("#{} · {state} ·", d.number), 12.0, pal.dim))
+        .child(label(
+            crate::t!("git.pr.meta", number = d.number, state = state),
+            12.0,
+            pal.dim,
+        ))
         .child(small_code(d.head.clone(), pal.fg))
-        .child(label("into", 12.0, pal.dim))
+        .child(label(crate::t!("git.pr.into"), 12.0, pal.dim))
         .child(small_code(d.base.clone(), pal.fg))
         .child(label(
-            format!("· opened {} ago by {}", super::gh::age(now - d.created), d.author),
+            crate::t!(
+                "git.pr.opened",
+                age = super::gh::age(now - d.created),
+                author = d.author
+            ),
             12.0,
             pal.dim,
         ));
@@ -182,21 +186,28 @@ pub fn detail(v: &View, id: PaneId, w: f32, h: f32) -> El {
         .gap(8.0)
         .center_y()
         .child(
-            button("git-pr-checkout", if here { "Checked out" } else { "Check out" })
-                .keycap("c")
-                .disabled(here)
-                .build()
-                .on_press(move |s: &mut State| with(s, id, View::checkout_pr)),
+            button(
+                "git-pr-checkout",
+                if here {
+                    crate::t!("git.pr.checked-out")
+                } else {
+                    crate::t!("git.pr.check-out")
+                },
+            )
+            .keycap("c")
+            .disabled(here)
+            .build()
+            .on_press(move |s: &mut State| with(s, id, View::checkout_pr)),
         )
         .child(
-            button("git-pr-open", "Open in browser")
+            button("git-pr-open", crate::t!("git.pr.open-browser"))
                 .icon(&glyphs::EXTERNAL_LINK)
                 .keycap("o")
                 .build()
                 .on_press(move |s: &mut State, tx: &mut rune::Tx| with_tx(s, tx, id, View::open_pr)),
         )
         .child(
-            button("git-pr-merge", "Merge")
+            button("git-pr-merge", crate::t!("git.confirm.merge-button"))
                 .keycap("m")
                 .disabled(blocked.is_some())
                 .build()
@@ -220,19 +231,19 @@ pub fn detail(v: &View, id: PaneId, w: f32, h: f32) -> El {
     // Checks.
     let total = d.checks.len();
     col = col.child(section(
-        "Checks",
+        crate::t!("git.pr.checks"),
         if total == 0 {
-            "none".into()
+            crate::t!("git.pr.none-word").into()
         } else {
-            format!("{} of {total} passed", d.passed())
+            crate::t!("git.pr.checks-passed", passed = d.passed(), total = total)
         },
     ));
     for c in &d.checks {
         let (g, ink, word) = match c.run {
-            Run::Passed => (&icons::CIRCLE_CHECK, pal.dim, "Passed"),
-            Run::Failed => (&icons::CIRCLE_X, pal.ssh, "Failed"),
-            Run::Running => (&icons::CIRCLE_DASHED, pal.warn, "Running"),
-            Run::Skipped => (&icons::MINUS, pal.faint, "Skipped"),
+            Run::Passed => (&icons::CIRCLE_CHECK, pal.dim, crate::t!("git.pr.run.passed")),
+            Run::Failed => (&icons::CIRCLE_X, pal.ssh, crate::t!("git.pr.run.failed")),
+            Run::Running => (&icons::CIRCLE_DASHED, pal.warn, crate::t!("git.pr.run.running")),
+            Run::Skipped => (&icons::MINUS, pal.faint, crate::t!("git.pr.run.skipped")),
         };
         col = col.child(
             row()
@@ -255,11 +266,11 @@ pub fn detail(v: &View, id: PaneId, w: f32, h: f32) -> El {
     // Reviews.
     let approved = d.reviews.iter().filter(|r| r.verdict == "Approved").count();
     col = col.child(section(
-        "Reviews",
+        crate::t!("git.pr.reviews"),
         if d.reviews.is_empty() {
-            "none yet".into()
+            crate::t!("git.pr.none-yet").into()
         } else {
-            format!("{approved} of {} approved", d.reviews.len())
+            crate::t!("git.pr.reviews-approved", approved = approved, total = d.reviews.len())
         },
     ));
     for r in &d.reviews {
@@ -285,7 +296,7 @@ pub fn detail(v: &View, id: PaneId, w: f32, h: f32) -> El {
                         .max_lines(1)
                         .w(150.0),
                 )
-                .child(label(r.verdict.clone(), 12.0, pal.dim))
+                .child(label(verdict(&r.verdict), 12.0, pal.dim))
                 .child(el().grow(1.0))
                 .child(small_code(super::gh::age(now - r.at), pal.faint)),
         );
@@ -293,12 +304,8 @@ pub fn detail(v: &View, id: PaneId, w: f32, h: f32) -> El {
     // Changes.
     col = col
         .child(section(
-            "Changes",
-            if d.files == 1 {
-                "1 file".into()
-            } else {
-                format!("{} files", d.files)
-            },
+            crate::t!("git.pr.changes"),
+            crate::tn!("git.pr.files", d.files),
         ))
         .child(
             row()
@@ -306,24 +313,28 @@ pub fn detail(v: &View, id: PaneId, w: f32, h: f32) -> El {
                 .gap(8.0)
                 .center_y()
                 .child(counts(d.added, d.removed).w(158.0))
-                .child(label(
-                    if d.commits == 1 {
-                        "1 commit".into()
-                    } else {
-                        format!("{} commits", d.commits)
-                    },
-                    12.0,
-                    pal.dim,
-                )),
+                .child(label(crate::tn!("git.pr.commits", d.commits), 12.0, pal.dim)),
         );
     if !d.body.trim().is_empty() {
-        col = col.child(section("Description", String::new())).child(
-            text(d.body.trim().to_string())
-                .font(ui(12.5, 400.0))
-                .color(color(pal.dim))
-                .max_lines(14)
-                .max_w(720.0),
-        );
+        col = col
+            .child(section(crate::t!("git.commit.description"), String::new()))
+            .child(
+                text(d.body.trim().to_string())
+                    .font(ui(12.5, 400.0))
+                    .color(color(pal.dim))
+                    .max_lines(14)
+                    .max_w(720.0),
+            );
     }
     col
+}
+
+/// A review's verdict as shown; `verdict` is the English word `gh` reviews are read into.
+fn verdict(verdict: &str) -> String {
+    match verdict {
+        "Approved" => crate::t!("git.pr.verdict.approved").into(),
+        "Changes requested" => crate::t!("git.pr.verdict.changes").into(),
+        "Commented" => crate::t!("git.pr.verdict.commented").into(),
+        other => other.to_string(),
+    }
 }

@@ -12,6 +12,7 @@ mod docker;
 mod gitview;
 mod groups;
 mod hosts;
+mod i18n;
 mod input;
 mod intent;
 mod mux;

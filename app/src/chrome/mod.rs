@@ -211,7 +211,7 @@ pub fn ask(intent: crate::intent::Intent) -> impl Fn(&mut State, &mut rune::Tx) 
 
 /// The button that opens or closes the sidebar.
 fn toggle_sidebar() -> El {
-    icon_button("toggle-sidebar", "Toggle sidebar (⌘B)", &icons::PANEL_LEFT)
+    icon_button("toggle-sidebar", crate::t!("chrome.toggle-sidebar"), &icons::PANEL_LEFT)
         .on_press(intent(crate::actions::Action::ToggleSidebar))
 }
 
@@ -377,7 +377,10 @@ pub fn hover_card(s: &State) -> Option<El> {
     };
     let at = at.map(|(at, ink)| text(at).font(mono(11.0, 400.0)).color(color(ink)).truncate_head());
     let waiting = (a.agent.is_some() && (a.waiting || a.reason.is_some())).then(|| {
-        let reason = a.reason.clone().unwrap_or_else(|| "Waiting for you".into());
+        let reason = a
+            .reason
+            .clone()
+            .unwrap_or_else(|| crate::t!("context.waiting-for-you").into());
         rune::row()
             .key("hover-card-waiting")
             .gap(6.0)

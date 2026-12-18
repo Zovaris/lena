@@ -79,16 +79,31 @@ pub(super) fn processes(s: &State, id: PaneId, w: f32) -> El {
         .border_sides([0.0, 0.0, 1.0, 0.0], color(p().line))
         .child(header("sort-pid", "PID", m.sort == Sort::Pid, Some(60.0), true).on_press(sort(Sort::Pid)))
         .child(
-            header("sort-name", "Name", m.sort == Sort::Name, None, false)
-                .grow(1.2)
-                .on_press(sort(Sort::Name)),
+            header(
+                "sort-name",
+                crate::t!("sysmon.col.name"),
+                m.sort == Sort::Name,
+                None,
+                false,
+            )
+            .grow(1.2)
+            .on_press(sort(Sort::Name)),
         )
-        .child(header("col-tab", "Tab", false, None, false))
-        .children(wide.then(|| header("col-user", "User", false, Some(84.0), false)))
+        .child(header("col-tab", crate::t!("sysmon.col.tab"), false, None, false))
+        .children(wide.then(|| header("col-user", crate::t!("sysmon.col.user"), false, Some(84.0), false)))
         .child(header("sort-cpu", "CPU %", m.sort == Sort::Cpu, Some(56.0), true).on_press(sort(Sort::Cpu)))
         .child(el().w(64.0))
-        .child(header("sort-mem", "Memory", m.sort == Sort::Mem, Some(72.0), true).on_press(sort(Sort::Mem)))
-        .children(wide.then(|| header("col-time", "CPU time", false, Some(72.0), true)));
+        .child(
+            header(
+                "sort-mem",
+                crate::t!("sysmon.col.memory"),
+                m.sort == Sort::Mem,
+                Some(72.0),
+                true,
+            )
+            .on_press(sort(Sort::Mem)),
+        )
+        .children(wide.then(|| header("col-time", crate::t!("sysmon.col.cpu-time"), false, Some(72.0), true)));
     let rows: Vec<El> = m
         .rows()
         .into_iter()
@@ -161,9 +176,9 @@ pub(super) fn processes(s: &State, id: PaneId, w: f32) -> El {
         .collect();
     let list = if rows.is_empty() {
         vec![if m.sample.is_none() {
-            empty("system-empty", "Sampling…".into())
+            empty("system-empty", crate::t!("sysmon.empty.sampling").into())
         } else {
-            empty("system-empty", format!("No process matches “{}”.", m.filter))
+            empty("system-empty", crate::t!("sysmon.empty.no-process", filter = m.filter))
         }]
     } else {
         rows
@@ -203,18 +218,38 @@ pub(super) fn ports(s: &State, id: PaneId, w: f32) -> El {
         .center_y()
         .border_sides([0.0, 0.0, 1.0, 0.0], color(p().line))
         .child(
-            header("sort-port", "Port", m.port_sort == PortSort::Port, Some(60.0), true).on_press(sort(PortSort::Port)),
+            header(
+                "sort-port",
+                crate::t!("sysmon.col.port"),
+                m.port_sort == PortSort::Port,
+                Some(60.0),
+                true,
+            )
+            .on_press(sort(PortSort::Port)),
         )
         .child(header("col-proto", "", false, Some(32.0), false))
-        .children(wide.then(|| header("col-addr", "Address", false, Some(120.0), false)))
+        .children(wide.then(|| header("col-addr", crate::t!("sysmon.col.address"), false, Some(120.0), false)))
         .child(
-            header("sort-process", "Process", m.port_sort == PortSort::Name, None, false)
-                .grow(1.2)
-                .on_press(sort(PortSort::Name)),
+            header(
+                "sort-process",
+                crate::t!("sysmon.col.process"),
+                m.port_sort == PortSort::Name,
+                None,
+                false,
+            )
+            .grow(1.2)
+            .on_press(sort(PortSort::Name)),
         )
-        .child(header("col-tab", "Tab", false, None, false))
+        .child(header("col-tab", crate::t!("sysmon.col.tab"), false, None, false))
         .child(
-            header("sort-ram", "Memory", m.port_sort == PortSort::Mem, Some(72.0), true).on_press(sort(PortSort::Mem)),
+            header(
+                "sort-ram",
+                crate::t!("sysmon.col.memory"),
+                m.port_sort == PortSort::Mem,
+                Some(72.0),
+                true,
+            )
+            .on_press(sort(PortSort::Mem)),
         )
         .child(el().w(26.0));
     let rows: Vec<El> = m
@@ -223,10 +258,15 @@ pub(super) fn ports(s: &State, id: PaneId, w: f32) -> El {
         .map(|port| port_row(s, id, port, wide))
         .collect();
     let list = match &m.ports {
-        None => vec![empty("ports-empty", "Listing ports…".into())],
+        None => vec![empty("ports-empty", crate::t!("sysmon.empty.listing-ports").into())],
         Some(Err(why)) => vec![empty("ports-empty", why.clone())],
-        Some(Ok(all)) if all.is_empty() => vec![empty("ports-empty", "Nothing is listening.".into())],
-        Some(Ok(_)) if rows.is_empty() => vec![empty("ports-empty", format!("No port matches “{}”.", m.filter))],
+        Some(Ok(all)) if all.is_empty() => {
+            vec![empty("ports-empty", crate::t!("sysmon.empty.nothing-listening").into())]
+        }
+        Some(Ok(_)) if rows.is_empty() => vec![empty(
+            "ports-empty",
+            crate::t!("sysmon.empty.no-port", filter = m.filter),
+        )],
         Some(Ok(_)) => rows,
     };
     rune::col()
@@ -267,11 +307,11 @@ pub(super) fn port_row(s: &State, id: PaneId, port: &Port, wide: bool) -> El {
         );
         if web {
             let url = url.clone();
-            n.label(format!("Open {url}")).help(format!("Open {url}")).on_press(
-                move |_: &mut State, tx: &mut rune::Tx| {
+            n.label(crate::t!("sysmon.open-url", url = url))
+                .help(crate::t!("sysmon.open-url", url = url))
+                .on_press(move |_: &mut State, tx: &mut rune::Tx| {
                     let _ = tx.open_url(&url);
-                },
-            )
+                })
         } else {
             n
         }
@@ -284,8 +324,8 @@ pub(super) fn port_row(s: &State, id: PaneId, port: &Port, wide: bool) -> El {
             .radius(6.0)
             .center()
             .hover(color(p().hover))
-            .label(format!("Open {url}"))
-            .help(format!("Open {url}"))
+            .label(crate::t!("sysmon.open-url", url = url))
+            .help(crate::t!("sysmon.open-url", url = url))
             .on_press(move |_: &mut State, tx: &mut rune::Tx| {
                 let _ = tx.open_url(&url);
             })

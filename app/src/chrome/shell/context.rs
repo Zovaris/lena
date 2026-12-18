@@ -84,6 +84,8 @@ fn label(key: &'static str, left: impl Into<String>, right: Option<String>) -> F
 /// A section: an icon and a title, a note at the right of the header, and its rows.
 #[derive(Clone)]
 pub struct Section {
+    /// Stable id for the element key, whatever the language.
+    pub id: &'static str,
     pub title: &'static str,
     pub icon: &'static Icon,
     pub note: Option<String>,
@@ -98,7 +100,8 @@ pub fn sections(place: &Place, system: &System, show_ip: bool, tailnet: Option<&
         let mut f = label("context-ssh", host.clone(), Some("ssh".into()));
         (f.mono, f.ink) = (true, Ink::Ssh);
         out.push(Section {
-            title: "Host",
+            id: "host",
+            title: crate::t!("context.host"),
             icon: &icons::SERVER,
             note: None,
             facts: vec![f],
@@ -113,7 +116,7 @@ pub fn sections(place: &Place, system: &System, show_ip: bool, tailnet: Option<&
             let failing = pr.state == crate::pr::State::Open && pr.checks == crate::pr::Checks::Failing;
             let mut f = label(
                 "context-pr",
-                format!("Pull request #{}", pr.number),
+                crate::t!("context.pull-request", number = pr.number),
                 Some(pr.status().into()),
             );
             if failing {
@@ -122,6 +125,7 @@ pub fn sections(place: &Place, system: &System, show_ip: bool, tailnet: Option<&
             facts.push(f);
         }
         out.push(Section {
+            id: "git",
             title: "Git",
             icon: &icons::GIT_BRANCH,
             note: git.ahead_behind.and_then(|(a, b)| sync(a, b)),
@@ -130,9 +134,10 @@ pub fn sections(place: &Place, system: &System, show_ip: bool, tailnet: Option<&
     }
     if let Some(n) = system.containers.filter(|&n| n > 0) {
         out.push(Section {
+            id: "docker",
             title: "Docker",
             icon: &icons::CONTAINER,
-            note: Some(format!("{n} running")),
+            note: Some(crate::tn!("context.running", n)),
             facts: system
                 .ports
                 .iter()
@@ -148,7 +153,8 @@ pub fn sections(place: &Place, system: &System, show_ip: bool, tailnet: Option<&
     let machine = machine(system);
     if !machine.is_empty() {
         out.push(Section {
-            title: "System",
+            id: "system",
+            title: crate::t!("context.system"),
             icon: &icons::CPU,
             note: None,
             facts: machine,
@@ -157,10 +163,11 @@ pub fn sections(place: &Place, system: &System, show_ip: bool, tailnet: Option<&
     let net = network(system, show_ip);
     let peers = tailnet
         .filter(|t| t.connected())
-        .map(|t| format!("{} of {} peers online", t.online(), t.peers.len()));
+        .map(|t| crate::t!("context.peers-online", online = t.online(), total = t.peers.len()));
     if !net.is_empty() {
         out.push(Section {
-            title: "Network",
+            id: "network",
+            title: crate::t!("context.network"),
             icon: &icons::NETWORK,
             note: peers,
             facts: net,
@@ -184,18 +191,18 @@ fn sync(ahead: u32, behind: u32) -> Option<String> {
 /// The work tree's changes, as `3 changed` over `2 modified, 1 new`, or that it is clean.
 fn changes(changed: u32, untracked: u32) -> Fact {
     if changed + untracked == 0 {
-        return label("context-changes", "Clean", None);
+        return label("context-changes", crate::t!("context.clean"), None);
     }
     let mut parts = Vec::with_capacity(2);
     if changed > 0 {
-        parts.push(format!("{changed} modified"));
+        parts.push(crate::tn!("context.modified", changed));
     }
     if untracked > 0 {
-        parts.push(format!("{untracked} new"));
+        parts.push(crate::tn!("context.new", untracked));
     }
     let mut f = label(
         "context-changes",
-        format!("{} changed", changed + untracked),
+        crate::tn!("context.changed", changed + untracked),
         Some(parts.join(", ")),
     );
     f.ink = Ink::Warn;
@@ -224,12 +231,22 @@ fn machine(system: &System) -> Vec<Fact> {
     }
     if let Some(ram) = system.ram {
         let share = ram.used as f32 / ram.total.max(1) as f32;
-        facts.push(meter("context-ram", "Memory", share, ram.label(), Ink::Dim));
+        facts.push(meter(
+            "context-ram",
+            crate::t!("context.memory"),
+            share,
+            ram.label(),
+            Ink::Dim,
+        ));
     }
     if let Some(Battery { percent, charging }) = system.battery {
         let low = percent < statusbar::LOW_BATTERY && !charging;
         let ink = if low { Ink::Warn } else { Ink::Dim };
-        let name = if charging { "Charging" } else { "Battery" };
+        let name = if charging {
+            crate::t!("context.charging")
+        } else {
+            crate::t!("context.battery")
+        };
         facts.push(meter(
             "context-battery",
             name,
@@ -247,10 +264,10 @@ fn network(system: &System, show: bool) -> Vec<Fact> {
     let net = &system.network;
     let mut facts = Vec::with_capacity(2);
     if let Some(ip) = &net.tailscale {
-        facts.push(label("context-ip-tailscale", "Tailscale", Some(shown(ip))));
+        facts.push(label("context-ip-tailscale", "Tailscale", Some(shown(ip)))); // i18n: verbatim
     }
     if let Some(ip) = &net.local {
-        facts.push(label("context-ip-local", "Local", Some(shown(ip))));
+        facts.push(label("context-ip-local", crate::t!("context.local"), Some(shown(ip))));
     }
     facts
 }
@@ -292,7 +309,10 @@ pub fn view(s: &State) -> El {
 /// allows, `3` declines, Escape cancels.
 fn needs_you(a: &Activity) -> Option<El> {
     let agent = a.agent.as_ref().filter(|_| a.waiting || a.reason.is_some())?;
-    let question = a.reason.clone().unwrap_or_else(|| "Waiting for you".into());
+    let question = a
+        .reason
+        .clone()
+        .unwrap_or_else(|| crate::t!("context.waiting-for-you").into());
     let answer = |key: &'static str, cap: &'static str, name: &'static str, bytes: &'static str| {
         row()
             .key(key)
@@ -323,7 +343,7 @@ fn needs_you(a: &Activity) -> Option<El> {
                     .center_y()
                     .child(el().w(7.0).h(7.0).radius(3.5).fill(color(p().warn)))
                     .child(
-                        text(format!("{} is waiting", agent.name))
+                        text(crate::t!("context.agent-waiting", agent = agent.name))
                             .font(ui(13.0, 600.0))
                             .color(color(p().warn))
                             .max_lines(1),
@@ -334,9 +354,9 @@ fn needs_you(a: &Activity) -> Option<El> {
                 row()
                     .gap(6.0)
                     .center_y()
-                    .child(answer("context-allow", "1", "Yes", "1"))
-                    .child(answer("context-deny", "3", "No", "3"))
-                    .child(answer("context-cancel", "esc", "Cancel", "\x1b")),
+                    .child(answer("context-allow", "1", crate::t!("context.yes"), "1"))
+                    .child(answer("context-deny", "3", crate::t!("context.no"), "3"))
+                    .child(answer("context-cancel", "esc", crate::t!("context.cancel"), "\x1b")),
             ),
     )
 }
@@ -355,7 +375,7 @@ fn section(sec: Section) -> El {
                 .map(|n| text(n).font(ui(12.0, 400.0)).color(color(p().faint)).max_lines(1)),
         );
     rune::col()
-        .key(format!("context-section-{}", sec.title.to_lowercase()))
+        .key(format!("context-section-{}", sec.id))
         .w_full()
         .gap(0.0)
         .child(header.mb(4.0))

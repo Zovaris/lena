@@ -141,9 +141,9 @@ impl Appearance {
 
     pub fn label(self) -> &'static str {
         match self {
-            Appearance::System => "System",
-            Appearance::Light => "Light",
-            Appearance::Dark => "Dark",
+            Appearance::System => crate::t!("settings.appearance.system"),
+            Appearance::Light => crate::t!("settings.appearance.light"),
+            Appearance::Dark => crate::t!("settings.appearance.dark"),
         }
     }
 

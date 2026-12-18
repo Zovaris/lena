@@ -19,16 +19,20 @@ pub(super) fn list(d: &Docker, id: PaneId, w: f32) -> El {
         .px(14.0)
         .gap(6.0)
         .center_y()
-        .child(label("Container", 11.0, p().faint).grow(1.0))
-        .child(num("Port", 72.0))
+        .child(label(crate::t!("docker.list.container"), 11.0, p().faint).grow(1.0))
+        .child(num(crate::t!("docker.list.port"), 72.0))
         .child(num("CPU", 46.0))
-        .child(num("Mem", 46.0));
+        .child(num(crate::t!("docker.list.mem"), 46.0));
     let mut rows = rune::col().w_full().px(6.0).pb(8.0);
     for g in d.groups() {
         let up = g.items.iter().filter(|&&i| d.containers[i].status.up()).count();
-        let name = g.project.clone().unwrap_or_else(|| "No project".into());
+        let key = format!("docker-group-{}", g.project.as_deref().unwrap_or("No project"));
+        let name = g
+            .project
+            .clone()
+            .unwrap_or_else(|| crate::t!("docker.list.no-project").into());
         let head = row()
-            .key(format!("docker-group-{name}"))
+            .key(key)
             .w_full()
             .h(ROW_H + 4.0)
             .px(8.0)
@@ -49,7 +53,7 @@ pub(super) fn list(d: &Docker, id: PaneId, w: f32) -> El {
                     .center()
                     .radius(4.0)
                     .border(1.0, color(p().line2))
-                    .child(label("this folder", 10.5, p().dim))
+                    .child(label(crate::t!("docker.list.this-folder"), 10.5, p().dim))
             }))
             .child(el().grow(1.0))
             .child(code(format!("{up}/{}", g.items.len()), 10.5, p().faint));
@@ -145,7 +149,13 @@ pub(super) fn detail(d: &Docker, pane: PaneId) -> El {
         .gap(6.0)
         .center_y()
         .child(
-            button("docker-restart".into(), "Restart", Some("r"), false).on_press(press(|s| {
+            button(
+                "docker-restart".into(),
+                crate::t!("docker.action.restart"),
+                Some("r"),
+                false,
+            )
+            .on_press(press(|s| {
                 let op = s.docker.current().map(|c| crate::docker::Op::Restart(c.id.clone()));
                 crate::docker::act(s, op);
             })),
@@ -153,7 +163,11 @@ pub(super) fn detail(d: &Docker, pane: PaneId) -> El {
         .child(
             button(
                 "docker-toggle".into(),
-                if up { "Stop" } else { "Start" },
+                if up {
+                    crate::t!("docker.action.stop")
+                } else {
+                    crate::t!("docker.action.start")
+                },
                 Some("s"),
                 false,
             )
@@ -162,9 +176,15 @@ pub(super) fn detail(d: &Docker, pane: PaneId) -> El {
                 crate::docker::act(s, op);
             })),
         )
-        .children(
-            up.then(|| button("docker-shell".into(), "Shell", Some("⏎"), false).on_press(press(crate::docker::shell))),
-        );
+        .children(up.then(|| {
+            button(
+                "docker-shell".into(),
+                crate::t!("docker.action.shell"),
+                Some("⏎"),
+                false,
+            )
+            .on_press(press(crate::docker::shell))
+        }));
     let title = row()
         .w_full()
         .gap(8.0)
@@ -218,8 +238,13 @@ pub(super) fn detail(d: &Docker, pane: PaneId) -> El {
         .radius(7.0)
         .center_y()
         .border(1.0, color(p().line))
-        .child(tab("docker-tab-logs", "Logs", Pane::Logs, &LOGS))
-        .child(tab("docker-tab-details", "Details", Pane::Details, &icons::INFO));
+        .child(tab("docker-tab-logs", crate::t!("docker.tab.logs"), Pane::Logs, &LOGS))
+        .child(tab(
+            "docker-tab-details",
+            crate::t!("docker.tab.details"),
+            Pane::Details,
+            &icons::INFO,
+        ));
     let mut bar = row()
         .w_full()
         .h(ROW_H + 12.0)
@@ -249,7 +274,7 @@ pub(super) fn detail(d: &Docker, pane: PaneId) -> El {
 
 pub(super) fn search(d: &Docker, pane: PaneId) -> El {
     let shown = if d.search.is_empty() && !d.searching {
-        label("Search  /", 11.5, p().faint)
+        label(crate::t!("docker.search.placeholder"), 11.5, p().faint)
     } else {
         code(
             format!("{}{}", d.search, if d.searching { "▏" } else { "" }),
@@ -270,7 +295,7 @@ pub(super) fn search(d: &Docker, pane: PaneId) -> El {
         .center_y()
         .border(1.0, color(if d.searching { p().focus } else { p().line2 }))
         .role("searchbox")
-        .label("Search the logs")
+        .label(crate::t!("docker.search.label"))
         .on_press(move |s: &mut State| {
             s.tabs[s.active].layout.focus = pane;
             s.docker.searching = true;
@@ -291,7 +316,15 @@ pub(super) fn following(d: &Docker) -> El {
                 .radius(3.0)
                 .fill(color(if d.following { p().green } else { p().faint })),
         )
-        .child(label(if d.following { "following" } else { "paused" }, 11.0, p().faint))
+        .child(label(
+            if d.following {
+                crate::t!("docker.logs.following")
+            } else {
+                crate::t!("docker.logs.paused")
+            },
+            11.0,
+            p().faint,
+        ))
 }
 
 /// The log lines that match the search, in rows built only while in sight, kept to the end
@@ -299,9 +332,9 @@ pub(super) fn following(d: &Docker) -> El {
 pub(super) fn logs(d: &Docker) -> El {
     if d.shown.is_empty() {
         let says = if d.search.is_empty() {
-            "No output yet"
+            crate::t!("docker.logs.empty")
         } else {
-            "No line matches"
+            crate::t!("docker.logs.no-match")
         };
         return rune::col()
             .w_full()
@@ -368,12 +401,12 @@ pub(super) fn details(d: &Docker, c: &Container) -> El {
     let stats = d.stats_of(c);
     let mut ports = rune::col().gap(2.0);
     if c.ports.is_empty() {
-        ports = ports.child(code("none", 12.0, p().faint));
+        ports = ports.child(code(crate::t!("docker.details.none"), 12.0, p().faint));
     }
     for (i, port) in c.ports.iter().enumerate() {
         let shown = match &port.host {
             Some(h) => format!("{h} → {}", port.target),
-            None => format!("{} (not published)", port.target),
+            None => crate::t!("docker.details.not-published", port = port.target),
         };
         let mut r = row().key(format!("docker-port-{i}")).gap(6.0).center_y().child(code(
             shown,
@@ -390,7 +423,7 @@ pub(super) fn details(d: &Docker, c: &Container) -> El {
         ports = ports.child(r);
     }
     let mounts = match detail {
-        Some(x) if x.mounts.is_empty() => code("none", 12.0, p().faint),
+        Some(x) if x.mounts.is_empty() => code(crate::t!("docker.details.none"), 12.0, p().faint),
         Some(x) => rune::col()
             .gap(2.0)
             .children(x.mounts.iter().map(|m| code(m.clone(), 12.0, p().dim).truncate_head())),
@@ -404,13 +437,16 @@ pub(super) fn details(d: &Docker, c: &Container) -> El {
         .py(10.0)
         .gap(4.0)
         .scroll(ScrollSpec::default())
-        .child(fact("Image", code(c.image.clone(), 12.0, p().fg)))
         .child(fact(
-            "Container",
+            crate::t!("docker.details.image"),
+            code(c.image.clone(), 12.0, p().fg),
+        ))
+        .child(fact(
+            crate::t!("docker.details.container"),
             code(format!("{} · {}", c.name, c.short_id()), 12.0, p().dim),
         ))
         .child(fact(
-            "State",
+            crate::t!("docker.details.state"),
             code(c.line.clone().max_or(c.status.word()), 12.0, p().dim),
         ))
         .child(fact(
@@ -418,26 +454,28 @@ pub(super) fn details(d: &Docker, c: &Container) -> El {
             stats.map_or_else(dash, |s| code(format!("{:.1}%", s.cpu), 12.0, p().fg)),
         ))
         .child(fact(
-            "Memory",
+            crate::t!("docker.details.memory"),
             stats.map_or_else(dash, |s| {
-                let of = if s.limit > 0 {
-                    format!(" of {}", mem(s.limit))
+                let shown = if s.limit > 0 {
+                    crate::t!("docker.details.memory-of", used = mem(s.mem), limit = mem(s.limit))
                 } else {
-                    String::new()
+                    mem(s.mem)
                 };
-                code(format!("{}{of}", mem(s.mem)), 12.0, p().fg)
+                code(shown, 12.0, p().fg)
             }),
         ))
-        .child(fact("Ports", ports))
+        .child(fact(crate::t!("docker.details.ports"), ports))
         .child(fact(
-            "Environment",
-            detail.map_or_else(dash, |x| code(format!("{} variables", x.env), 12.0, p().dim)),
+            crate::t!("docker.details.environment"),
+            detail.map_or_else(dash, |x| {
+                code(crate::tn!("docker.details.variables", x.env), 12.0, p().dim)
+            }),
         ))
-        .child(fact("Mounts", mounts))
+        .child(fact(crate::t!("docker.details.mounts"), mounts))
         .children(
             c.project
                 .as_ref()
-                .map(|p_| fact("Project", code(p_.clone(), 12.0, p().dim))),
+                .map(|p_| fact(crate::t!("docker.details.project"), code(p_.clone(), 12.0, p().dim))),
         )
 }
 

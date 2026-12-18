@@ -68,7 +68,7 @@ impl State {
     pub(crate) fn open_tab_in_new_group(&mut self) {
         let old = self.current_group();
         self.open_tab();
-        let name = self.groups.fresh_name("New group");
+        let name = self.groups.fresh_name(crate::t!("groups.new-group"));
         let id = self.groups.add(name, None, Some(old));
         self.tabs[self.active].group.id = id;
         self.start_rename(id);
@@ -135,12 +135,11 @@ impl State {
             return;
         }
         let n = mine.len();
-        let title = if n == 1 {
-            "Close 1 tab with a running process".to_string()
-        } else {
-            format!("Close {n} tabs, with running processes")
-        };
-        let menu = PopupMenu::new().items([PopupItem::new("close", title), PopupItem::new("cancel", "Cancel")]);
+        let title = crate::tn!("groups.close-running", n);
+        let menu = PopupMenu::new().items([
+            PopupItem::new("close", title),
+            PopupItem::new("cancel", crate::t!("groups.cancel")),
+        ]);
         tx.popup_menu(menu, format!("group-close-{id}"), move |s: &mut State, picked, tx| {
             if picked == Some("close") {
                 s.close_group(id, tx);

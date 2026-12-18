@@ -17,12 +17,12 @@ pub fn view<S: Intents>(picker: &Picker, size: (f32, f32), left: f32) -> [El; 2]
         .size(size.0, (size.1 - crate::chrome::TOP).max(0.0))
         .on_press(|s: &mut S| *s.picker() = None);
     let (placeholder, glyph): (&str, &'static Icon) = match picker.kind {
-        Kind::Projects => ("Open a project", &icons::FOLDER),
-        Kind::Palette => ("Run a command", &icons::SEARCH),
-        Kind::Hosts => ("Connect to a host", &icons::SERVER),
-        Kind::Passwords => ("Paste a password", &icons::KEY_ROUND),
-        Kind::Groups => ("Move the tab to a group", &icons::FOLDER),
-        Kind::Sessions => ("Open a detached session  ·  ⌘⌫ ends it", &icons::SQUARE_TERMINAL),
+        Kind::Projects => (crate::t!("picker.projects"), &icons::FOLDER),
+        Kind::Palette => (crate::t!("picker.palette"), &icons::SEARCH),
+        Kind::Hosts => (crate::t!("picker.hosts"), &icons::SERVER),
+        Kind::Passwords => (crate::t!("picker.passwords"), &icons::KEY_ROUND),
+        Kind::Groups => (crate::t!("picker.groups"), &icons::FOLDER),
+        Kind::Sessions => (crate::t!("picker.sessions"), &icons::SQUARE_TERMINAL),
     };
     let query = if picker.query.is_empty() {
         text(placeholder).font(ui(14.0, 400.0)).color(color(p().faint))
@@ -57,13 +57,13 @@ pub fn view<S: Intents>(picker: &Picker, size: (f32, f32), left: f32) -> [El; 2]
         list = list.child(
             row().h(ROW_H).px(10.0).center_y().child(
                 text(match picker.kind {
-                    _ if !picker.items.is_empty() => "No matches".into(),
-                    Kind::Projects => format!("No folders in {}", tilde(&codes_dir())),
-                    Kind::Hosts => "No hosts yet: add one in Settings, Hosts".into(),
-                    Kind::Passwords => "No passwords yet: add one in Settings, Passwords".into(),
-                    Kind::Sessions => "No detached sessions".into(),
-                    Kind::Groups => "No matches".into(),
-                    Kind::Palette => "No matches".into(),
+                    _ if !picker.items.is_empty() => crate::t!("picker.no-matches").into(),
+                    Kind::Projects => crate::t!("picker.no-folders", dir = tilde(&codes_dir())),
+                    Kind::Hosts => crate::t!("picker.no-hosts").into(),
+                    Kind::Passwords => crate::t!("picker.no-passwords").into(),
+                    Kind::Sessions => crate::t!("picker.no-sessions").into(),
+                    Kind::Groups => crate::t!("picker.no-matches").into(),
+                    Kind::Palette => crate::t!("picker.no-matches").into(),
                 })
                 .font(ui(13.0, 400.0))
                 .color(color(p().faint)),
@@ -90,8 +90,8 @@ pub fn view<S: Intents>(picker: &Picker, size: (f32, f32), left: f32) -> [El; 2]
 /// What Return does, under the hosts and passwords.
 fn footer(kind: Kind) -> Option<El> {
     let hint = match kind {
-        Kind::Hosts => "↩ opens a tab   ⌘↩ opens a split",
-        Kind::Passwords => "↩ pastes it into the focused pane; it is never shown",
+        Kind::Hosts => crate::t!("picker.hosts-footer"),
+        Kind::Passwords => crate::t!("picker.passwords-footer"),
         Kind::Projects | Kind::Palette | Kind::Sessions | Kind::Groups => return None,
     };
     Some(
@@ -117,9 +117,9 @@ fn line<S: Intents>(i: usize, item: &Item, selected: bool, kind: Kind, glyph: &'
     let online = item.online.map(|on| {
         let dot = el().key(format!("picker-online-{i}")).size(6.0, 6.0).radius(3.0);
         if on {
-            dot.fill(color(p().dim)).label("online")
+            dot.fill(color(p().dim)).label(crate::t!("picker.online"))
         } else {
-            dot.border(1.0, color(p().faint)).label("offline")
+            dot.border(1.0, color(p().faint)).label(crate::t!("picker.offline"))
         }
     });
     let detail = match kind {

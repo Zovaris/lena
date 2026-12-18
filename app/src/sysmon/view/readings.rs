@@ -38,7 +38,7 @@ pub(super) fn cpu(m: &Monitor) -> Reading {
             }
             shape
         });
-    let mut per = fact("Per core", String::new());
+    let mut per = fact(crate::t!("sysmon.cpu.per-core"), String::new());
     per.custom = Some(per_core);
     let gpu = s.and_then(|s| s.gpu).map_or("–".into(), |g| format!("{g:.0}%"));
     Reading {
@@ -46,13 +46,13 @@ pub(super) fn cpu(m: &Monitor) -> Reading {
         glyph: &icons::CPU,
         title: "CPU",
         sub: if cores > 0 {
-            format!("{cores} cores")
+            crate::tn!("sysmon.cpu.cores", cores)
         } else {
             String::new()
         },
         headline: s.map_or("–".into(), |s| format!("{:.0}%", s.cpu)),
         chart: columns(m.cpu.as_ref(), 100.0, CPU_INK),
-        facts: vec![per, fact("Load", load), fact("GPU", gpu)],
+        facts: vec![per, fact(crate::t!("sysmon.cpu.load"), load), fact("GPU", gpu)],
     }
 }
 
@@ -78,22 +78,29 @@ pub(super) fn memory(m: &Monitor) -> Reading {
         }));
     let (pressure, ink) = match mem.pressure {
         None => ("–".to_string(), p().fg),
-        Some(n) if n < 50 => ("normal".into(), p().fg),
-        Some(n) if n < 70 => ("elevated".into(), p().fg),
-        Some(_) => ("high".into(), p().warn),
+        Some(n) if n < 50 => (crate::t!("sysmon.memory.normal").into(), p().fg),
+        Some(n) if n < 70 => (crate::t!("sysmon.memory.elevated").into(), p().fg),
+        Some(_) => (crate::t!("sysmon.memory.high").into(), p().warn),
     };
     Reading {
         key: "system-memory",
         glyph: &icons::MEMORY_STICK,
-        title: "Memory",
+        title: crate::t!("sysmon.memory.title"),
         sub: if mem.total > 0 { gib0(mem.total) } else { String::new() },
         headline: if mem.total > 0 { gib(mem.used) } else { "–".into() },
         chart: bar,
         facts: vec![
-            fact("Apps", gib(mem.used)),
-            fact("Cached", gib(mem.cached)),
-            fact("Swap", format!("{} of {}", gib(mem.swap_used), gib(mem.swap_total))),
-            fact("Pressure", pressure).ink(ink),
+            fact(crate::t!("sysmon.memory.apps"), gib(mem.used)),
+            fact(crate::t!("sysmon.memory.cached"), gib(mem.cached)),
+            fact(
+                crate::t!("sysmon.memory.swap"),
+                crate::t!(
+                    "sysmon.memory.swap-of",
+                    used = gib(mem.swap_used),
+                    total = gib(mem.swap_total)
+                ),
+            ),
+            fact(crate::t!("sysmon.memory.pressure"), pressure).ink(ink),
         ],
     }
 }
@@ -104,14 +111,14 @@ pub(super) fn network(m: &Monitor) -> Reading {
     Reading {
         key: "system-network",
         glyph: &icons::NETWORK,
-        title: "Network",
+        title: crate::t!("sysmon.network.title"),
         sub: String::new(),
         headline: per_second(rx).replace(' ', ""),
         chart: columns(m.rx.as_ref(), peak.max(1024.0), NET_INK),
         facts: vec![
-            fact("Down", per_second(rx)),
-            fact("Up", per_second(tx)),
-            fact("Peak, last minute", per_second(f64::from(peak))),
+            fact(crate::t!("sysmon.network.down"), per_second(rx)),
+            fact(crate::t!("sysmon.network.up"), per_second(tx)),
+            fact(crate::t!("sysmon.network.peak"), per_second(f64::from(peak))),
         ],
     }
 }
@@ -120,7 +127,9 @@ pub(super) fn power(m: &Monitor) -> Reading {
     let s = m.sample.as_ref();
     let power = s.and_then(|s| s.power);
     let disk = s.and_then(|s| s.disk);
-    let disk_text = disk.map_or("–".into(), |d| format!("{} free of {}", gib0(d.free), gib0(d.total)));
+    let disk_text = disk.map_or("–".into(), |d| {
+        crate::t!("sysmon.disk.free-of", free = gib0(d.free), total = gib0(d.total))
+    });
     // A Mac without a battery: the column is about the disk.
     let (headline, level, low) = match (power, disk) {
         (Some(b), _) => (
@@ -147,15 +156,26 @@ pub(super) fn power(m: &Monitor) -> Reading {
         }));
     let mut facts = Vec::new();
     if let Some(b) = power {
-        let state = if b.charging { "charging" } else { "on battery" };
-        facts.push(fact("Battery", format!("{}% · {state}", b.percent)).ink(if low { p().warn } else { p().fg }));
-        facts.push(fact("Power", b.watts.map_or("–".into(), |w| format!("{w:.1} W"))));
+        let state = if b.charging {
+            crate::t!("sysmon.battery.charging", percent = b.percent)
+        } else {
+            crate::t!("sysmon.battery.on-battery", percent = b.percent)
+        };
+        facts.push(fact(crate::t!("sysmon.battery.title"), state).ink(if low { p().warn } else { p().fg }));
+        facts.push(fact(
+            crate::t!("sysmon.power"),
+            b.watts.map_or("–".into(), |w| format!("{w:.1} W")),
+        ));
     }
-    facts.push(fact("Disk", disk_text));
+    facts.push(fact(crate::t!("sysmon.disk.title"), disk_text));
     Reading {
         key: "system-power",
         glyph: &icons::HARD_DRIVE,
-        title: if power.is_some() { "Disk and power" } else { "Disk" },
+        title: if power.is_some() {
+            crate::t!("sysmon.disk.and-power")
+        } else {
+            crate::t!("sysmon.disk.title")
+        },
         sub: String::new(),
         headline,
         chart: bar,
@@ -194,7 +214,13 @@ pub(super) fn strip(m: &Monitor, w: f32) -> El {
                 .h(22.0)
                 .gap(8.0)
                 .center_y()
-                .child(text(r.title).font(ui(12.0, 600.0)).color(color(p().fg)).max_lines(1))
+                .child(
+                    text(r.title)
+                        .font(ui(12.0, 600.0))
+                        .color(color(p().fg))
+                        .max_lines(1)
+                        .shrink(),
+                )
                 .child(text(r.sub).font(mono(12.0, 400.0)).color(color(p().faint)).max_lines(1))
                 .child(el().grow(1.0))
                 .child(

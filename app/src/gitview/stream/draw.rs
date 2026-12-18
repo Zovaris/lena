@@ -37,12 +37,12 @@ pub(super) fn top_for(rows: &[SRow], top: usize, cursor: usize, h: f32) -> usize
 pub(super) fn standing(v: &View, f: &File) -> String {
     let both = v.status.files.iter().filter(|g| g.path == f.path).count() > 1;
     match f.section {
-        Section::Staged if f.letter == 'A' => "staged · new file".into(),
-        Section::Staged if both => "staged · more changes below".into(),
-        Section::Staged => "staged".into(),
-        Section::Unstaged if both => "partly staged".into(),
-        Section::Unstaged => "not staged".into(),
-        Section::Untracked => "untracked".into(),
+        Section::Staged if f.letter == 'A' => crate::t!("git.section.staged-new").into(),
+        Section::Staged if both => crate::t!("git.section.staged-more").into(),
+        Section::Staged => crate::t!("git.section.staged").into(),
+        Section::Unstaged if both => crate::t!("git.section.partly-staged").into(),
+        Section::Unstaged => crate::t!("git.section.not-staged").into(),
+        Section::Untracked => crate::t!("git.section.untracked").into(),
     }
 }
 
@@ -197,7 +197,7 @@ pub fn view(v: &View, id: PaneId, w: f32, h: f32) -> El {
                         .absolute(6.0, 4.0)
                         .size(26.0, 24.0)
                         .role("checkbox")
-                        .label(format!("Stage {}", f.path))
+                        .label(crate::t!("git.stream.stage-file", path = f.path))
                         .on_press(move |s: &mut State| {
                             with(s, id, |v| {
                                 if let Some(f) = v.status.files.get(i).cloned() {
@@ -210,9 +210,9 @@ pub fn view(v: &View, id: PaneId, w: f32, h: f32) -> El {
             SRow::Note(_) => {
                 let d = v.diffs.get(&key_of(f));
                 let what = match d {
-                    None => "Loading…",
-                    Some(d) if d.binary => "binary",
-                    Some(_) => "No textual changes",
+                    None => crate::t!("git.loading"),
+                    Some(d) if d.binary => crate::t!("git.diff.binary"),
+                    Some(_) => crate::t!("git.diff.no-text"),
                 };
                 row()
                     .key(format!("git-stream-note-{k}"))
@@ -322,7 +322,7 @@ pub fn commit_files(v: &View, id: PaneId, files: &[Changed], w: f32, h: f32) -> 
                 Some((f.diff.added() as u32, f.diff.removed() as u32)),
                 true,
                 None,
-                f.diff.binary.then(|| "binary".to_string()),
+                f.diff.binary.then(|| crate::t!("git.diff.binary").to_string()),
                 w,
                 false,
             )

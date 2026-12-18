@@ -76,7 +76,7 @@ impl Origin {
     /// What its group is called at first.
     pub fn name(&self) -> String {
         match self {
-            Origin::Home => "Home".into(),
+            Origin::Home => crate::t!("groups.home").into(),
             Origin::Host(host) => host.clone(),
             Origin::Repo(dir) | Origin::Folder(dir) if Some(dir.as_path()) == home().as_deref() => "~".into(),
             Origin::Repo(dir) | Origin::Folder(dir) => {
@@ -123,6 +123,20 @@ pub struct Group {
     pub name: String,
     pub origin: Option<Origin>,
     pub collapsed: bool,
+}
+
+impl Group {
+    /// Its name as shown: Home's default name follows the language, whichever one named it.
+    pub fn shown_name(&self) -> &str {
+        const HOME: crate::i18n::Key = crate::i18n::Key::named(crate::i18n::KEYS, "groups.home");
+        let i18n = &crate::i18n::I18N;
+        let default = (0..i18n.locales().len()).any(|l| i18n.text_in(l, HOME) == self.name);
+        if self.origin == Some(Origin::Home) && default {
+            i18n.text(HOME)
+        } else {
+            &self.name
+        }
+    }
 }
 
 /// A group as the session layout saves it, in order; tabs refer to it by position.

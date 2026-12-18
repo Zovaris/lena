@@ -48,7 +48,7 @@ impl Backend for Keychain {
             Ok(text) => Ok(SecretString::from(text)),
             Err(e) => {
                 wipe(e.into_bytes());
-                Err("the saved password is not text".into())
+                Err(crate::t!("passwords.error.not-text").into())
             }
         }
     }
@@ -66,15 +66,15 @@ impl Backend for Keychain {
 #[cfg(not(target_os = "macos"))]
 impl Backend for Keychain {
     fn store(&self, _: &str, _: &SecretString) -> Result<(), String> {
-        Err("passwords need the macOS Keychain".into())
+        Err(crate::t!("passwords.error.no-keychain").into())
     }
 
     fn load(&self, _: &str) -> Result<SecretString, String> {
-        Err("passwords need the macOS Keychain".into())
+        Err(crate::t!("passwords.error.no-keychain").into())
     }
 
     fn remove(&self, _: &str) -> Result<(), String> {
-        Err("passwords need the macOS Keychain".into())
+        Err(crate::t!("passwords.error.no-keychain").into())
     }
 }
 
@@ -98,7 +98,7 @@ pub struct Mock {
 impl Backend for Mock {
     fn store(&self, account: &str, secret: &SecretString) -> Result<(), String> {
         if self.locked.get() {
-            return Err("locked".into());
+            return Err(crate::t!("passwords.error.locked").into());
         }
         let text = secret.expose_secret(str::to_string);
         self.secrets.borrow_mut().insert(account.into(), text);
@@ -107,7 +107,7 @@ impl Backend for Mock {
 
     fn load(&self, account: &str) -> Result<SecretString, String> {
         if self.locked.get() {
-            return Err("locked".into());
+            return Err(crate::t!("passwords.error.locked").into());
         }
         self.secrets
             .borrow()
@@ -118,7 +118,7 @@ impl Backend for Mock {
 
     fn remove(&self, account: &str) -> Result<(), String> {
         if self.locked.get() {
-            return Err("locked".into());
+            return Err(crate::t!("passwords.error.locked").into());
         }
         self.secrets.borrow_mut().remove(account);
         Ok(())

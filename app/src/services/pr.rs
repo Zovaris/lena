@@ -55,12 +55,12 @@ impl Pr {
     /// What its checks say, or that it is merged or closed.
     pub fn status(&self) -> &'static str {
         match (self.state, self.checks) {
-            (State::Merged, _) => "merged",
-            (State::Closed, _) => "closed",
-            (State::Open, Checks::None) => "open",
-            (State::Open, Checks::Passing) => "checks passing",
-            (State::Open, Checks::Pending) => "checks running",
-            (State::Open, Checks::Failing) => "checks failing",
+            (State::Merged, _) => crate::t!("pr.merged"),
+            (State::Closed, _) => crate::t!("pr.closed"),
+            (State::Open, Checks::None) => crate::t!("pr.open"),
+            (State::Open, Checks::Passing) => crate::t!("pr.checks-passing"),
+            (State::Open, Checks::Pending) => crate::t!("pr.checks-running"),
+            (State::Open, Checks::Failing) => crate::t!("pr.checks-failing"),
         }
     }
 }

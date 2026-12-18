@@ -49,8 +49,8 @@ pub fn view(s: &State, width: f32) -> El {
         .radius(4.0)
         .center()
         .hover(color(p().hover))
-        .label("Context panel (⇧⌘B)")
-        .help("Context panel (⇧⌘B)")
+        .label(crate::t!("statusbar.context-panel"))
+        .help(crate::t!("statusbar.context-panel"))
         .on_press(crate::chrome::intent(crate::actions::Action::ContextPanel))
         .child(icon(&icons::PANEL_RIGHT, 13.0).color(color(if panel { p().fg } else { p().faint })));
     let toggle = if panel { toggle.fill(color(p().raised)) } else { toggle };
@@ -165,9 +165,13 @@ fn parts(s: &State, items: Items, addresses: bool, now: Instant) -> Vec<Part> {
         out.push(Part::new(Item::Branch, el, true, &texts));
     }
     if let Some(git) = git.filter(|g| on(Item::Changes) && g.changed + g.untracked > 0) {
-        let said = format!("{} changed", git.changed + git.untracked);
+        let said = crate::tn!("statusbar.changed", git.changed + git.untracked);
         let el = plain("changes")
-            .label(format!("{} changed, {} untracked", git.changed, git.untracked))
+            .label(crate::t!(
+                "statusbar.changed-untracked",
+                changed = git.changed,
+                untracked = git.untracked
+            ))
             .on_press(on_open_tool(Tool::GitView))
             .child(value(&said, p().warn));
         out.push(Part::new(Item::Changes, el, false, &[&said]));
@@ -198,7 +202,7 @@ fn parts(s: &State, items: Items, addresses: bool, now: Instant) -> Vec<Part> {
     if let Some((down, up)) = system.rate.filter(|_| on(Item::Network)) {
         let (down, up) = (size(down), size(up));
         let el = segment("network", &icons::ARROW_DOWN_UP, Some(Tool::System), faint)
-            .label("Network, down and up a second")
+            .label(crate::t!("statusbar.network"))
             .child(value(&down, dim))
             .child(value(&up, faint));
         out.push(Part::new(Item::Network, el, true, &[&down, &up]));
@@ -220,15 +224,15 @@ fn parts(s: &State, items: Items, addresses: bool, now: Instant) -> Vec<Part> {
                 &icons::WIFI,
                 said.clone(),
                 ip.clone(),
-                "Local IP address".into(),
+                crate::t!("statusbar.local-ip").into(),
             );
             out.push(Part::new(Item::LocalIp, el, true, &[&said]));
         }
         // Only while Tailscale is installed and connected.
         if let Some(ip) = net.tailscale.as_ref().filter(|_| on(Item::TailscaleIp)) {
             let about = match s.hosts.tailnet.as_ref().map(tailnet_label) {
-                Some(t) => format!("Tailscale address on {t}"),
-                None => "Tailscale address".into(),
+                Some(t) => crate::t!("statusbar.tailscale-ip-on", tailnet = t),
+                None => crate::t!("statusbar.tailscale-ip").into(),
             };
             let said = shown(ip);
             let el = address("tailscale-ip", &icons::NETWORK, said.clone(), ip.clone(), about);
@@ -247,7 +251,7 @@ fn parts(s: &State, items: Items, addresses: bool, now: Instant) -> Vec<Part> {
         out.push(Part::new(Item::Memory, el, true, &[&said]));
     }
     if let Some((free, total)) = system.disk.filter(|_| on(Item::Disk)) {
-        let said = format!("{} free", gib(free));
+        let said = crate::t!("statusbar.disk-free", size = gib(free));
         let ink = if free * 10 < total { p().warn } else { dim };
         let el = segment("disk", &icons::HARD_DRIVE, Some(Tool::System), faint).child(value(&said, ink));
         out.push(Part::new(Item::Disk, el, true, &[&said]));
@@ -295,11 +299,11 @@ fn command(tab: &crate::tab::Tab, now: Instant) -> Option<Part> {
         if took < SLOW_COMMAND {
             return None;
         }
-        let name = name().unwrap_or_else(|| "command".into());
+        let name = name().unwrap_or_else(|| crate::t!("statusbar.command").into());
         let time = duration(took);
         let el = plain("command")
             .gap(6.0)
-            .label(format!("{name} has run for {time}"))
+            .label(crate::t!("statusbar.running-for", command = name, time = time))
             .child(
                 icon(&icons::LOADER_CIRCLE, 13.0)
                     .color(color(p().faint))
@@ -310,13 +314,16 @@ fn command(tab: &crate::tab::Tab, now: Instant) -> Option<Part> {
         return Some(Part::new(Item::Command, el, true, &[&name, &time]));
     }
     let failed = a.failed.as_ref()?;
-    let name = failed.command.clone().unwrap_or_else(|| "command".into());
-    let exit = format!("exit {}", failed.exit);
+    let name = failed
+        .command
+        .clone()
+        .unwrap_or_else(|| crate::t!("statusbar.command").into());
+    let exit = crate::t!("statusbar.exit", code = failed.exit);
     let time = duration(failed.took);
     let red = p().ansi[1];
     let el = plain("command")
         .gap(6.0)
-        .label(format!("{name} failed with {exit} after {time}"))
+        .label(crate::t!("statusbar.failed", command = name, exit = exit, time = time))
         .child(icon(&icons::CIRCLE_X, 13.0).color(color(red)).icon_stroke_scale(0.875))
         .child(value(&name, red))
         .child(value(&exit, red))
@@ -332,17 +339,20 @@ fn agent(s: &State, now: Instant) -> Option<Part> {
             .find(|p| p.activity().waiting && p.activity().agent.is_some())
             .map(|p| (i, p.id, p.activity()))
     })?;
-    let name = a.agent.as_ref().map_or("agent", |g| g.name.as_str());
-    let mut said = format!("{name} waiting");
+    let name = a
+        .agent
+        .as_ref()
+        .map_or(crate::t!("statusbar.agent"), |g| g.name.as_str());
+    let mut said = crate::t!("statusbar.agent-waiting", agent = name);
     if let Some(at) = a.waiting_since {
         let took = now.saturating_duration_since(at);
         if took >= Duration::from_secs(60) {
-            said = format!("{said} {}", duration(took));
+            said = crate::t!("statusbar.agent-waiting-for", agent = name, time = duration(took));
         }
     }
     let el = plain("agent")
         .gap(6.0)
-        .label(format!("{said}, go to its tab"))
+        .label(crate::t!("statusbar.go-to-tab", what = said))
         .on_press(crate::chrome::ask(crate::intent::Intent::FocusPane(i, id)))
         .child(el().w(7.0).h(7.0).radius(3.5).fill(color(p().warn)))
         .child(value(&said, p().warn));
@@ -403,7 +413,7 @@ pub(super) const MASK: &str = "•••.•••";
 
 /// An address segment; a press copies the address, even while masked.
 fn address(key: &'static str, glyph: &'static Icon, shown: String, copy: String, about: String) -> El {
-    let label = format!("{about}, click to copy");
+    let label = crate::t!("statusbar.click-to-copy", what = about);
     plain(key)
         .gap(6.0)
         .label(label.clone())
@@ -421,7 +431,7 @@ pub fn tailnet_label(t: &Tailnet) -> String {
     if t.connected() {
         name.to_string()
     } else {
-        format!("{name} {}", t.state_label())
+        crate::t!("statusbar.tailnet-state", name = name, state = t.state_label())
     }
 }
 

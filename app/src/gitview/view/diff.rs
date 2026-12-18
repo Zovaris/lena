@@ -32,12 +32,16 @@ pub(super) fn diff(v: &View, id: PaneId, w: f32, h: f32) -> El {
         },
     );
     let Some(file) = v.file() else {
-        return col.child(label("No changes", 12.0, p().faint).px(12.0).pt(12.0));
+        return col.child(
+            label(crate::t!("git.diff.no-changes"), 12.0, p().faint)
+                .px(12.0)
+                .pt(12.0),
+        );
     };
     let Some((_, d)) = &v.diff else {
         return col
             .child(diff_head(v, id, file, None, w))
-            .child(label("Loading…", 12.0, p().faint).px(12.0).pt(10.0));
+            .child(label(crate::t!("git.loading"), 12.0, p().faint).px(12.0).pt(10.0));
     };
     let split = v.split && w >= SPLIT_MIN;
     col = col.child(diff_head(v, id, file, Some(d.hunks.len()), w));
@@ -49,11 +53,11 @@ pub(super) fn diff(v: &View, id: PaneId, w: f32, h: f32) -> El {
                 .pt(12.0)
                 .gap(6.0)
                 .child(glyph(&icons::FILE_DIFF, 13.0, p().faint))
-                .child(label("binary", 12.0, p().faint)),
+                .child(label(crate::t!("git.diff.binary"), 12.0, p().faint)),
         );
     }
     if d.hunks.is_empty() {
-        return col.child(label("No textual changes", 12.0, p().faint).px(12.0).pt(12.0));
+        return col.child(label(crate::t!("git.diff.no-text"), 12.0, p().faint).px(12.0).pt(12.0));
     }
     let lines_h = h - DIFF_HEAD;
     let fit = (lines_h / LINE).floor().max(1.0) as usize;
@@ -114,11 +118,7 @@ pub(super) fn diff(v: &View, id: PaneId, w: f32, h: f32) -> El {
         }
     }
     if d.truncated {
-        lines = lines.child(
-            label("Diff cut short: it is too long to show whole", 11.0, p().faint)
-                .px(12.0)
-                .pt(4.0),
-        );
+        lines = lines.child(label(crate::t!("git.diff.truncated"), 11.0, p().faint).px(12.0).pt(4.0));
     }
     col.child(lines)
 }
@@ -135,9 +135,9 @@ pub(super) fn cursor_pair(v: &View) -> Option<usize> {
 /// Where a file stands, as the diff's header says it.
 pub(super) fn standing(f: &File) -> &'static str {
     match f.section {
-        Section::Staged => "staged",
-        Section::Unstaged => "not staged",
-        Section::Untracked => "untracked",
+        Section::Staged => crate::t!("git.section.staged"),
+        Section::Unstaged => crate::t!("git.section.not-staged"),
+        Section::Untracked => crate::t!("git.section.untracked"),
     }
 }
 
@@ -151,8 +151,7 @@ pub(super) fn diff_head(v: &View, id: PaneId, f: &File, hunks: Option<usize>, w:
         None => (String::new(), path.clone()),
     };
     let what = match hunks {
-        Some(1) => format!("{} · 1 hunk", standing(f)),
-        Some(n) => format!("{} · {n} hunks", standing(f)),
+        Some(n) => crate::tn!("git.diff.hunks", n, standing = standing(f)),
         None => standing(f).to_string(),
     };
     let wide = w >= SPLIT_MIN;
@@ -168,8 +167,14 @@ pub(super) fn diff_head(v: &View, id: PaneId, f: &File, hunks: Option<usize>, w:
         press: Box::new(move |s: &mut State| with(s, id, |v| v.split = split)),
     };
     let modes = vec![
-        mode("git-mode-unified", "Unified", !split_on, false, false),
-        mode("git-mode-split", "Side by side", split_on, !wide, true),
+        mode(
+            "git-mode-unified",
+            crate::t!("git.diff.unified"),
+            !split_on,
+            false,
+            false,
+        ),
+        mode("git-mode-split", crate::t!("git.diff.split"), split_on, !wide, true),
     ];
     row()
         .key("git-diff-head")
@@ -200,7 +205,7 @@ pub(super) fn diff_head(v: &View, id: PaneId, f: &File, hunks: Option<usize>, w:
         .child(el().grow(1.0))
         .children(
             (v.split && !wide && !narrow)
-                .then(|| label("Side by side needs 1000 pt; showing unified", 11.5, p().faint).key("git-split-note")),
+                .then(|| label(crate::t!("git.diff.split-note"), 11.5, p().faint).key("git-split-note")),
         )
         .children((!narrow).then(|| segmented("git-mode", modes)))
 }

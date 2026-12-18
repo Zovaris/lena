@@ -50,17 +50,20 @@ pub fn should_post(tab_active: bool, app_focused: bool) -> bool {
 
 /// The notification's title and body.
 pub fn text(notice: &Notice) -> (String, String) {
-    let place = |what: &str| match &notice.folder {
-        Some(folder) => format!("{what} in {folder}"),
-        None => what.to_string(),
-    };
-    let body = match notice.reason {
-        Reason::Waiting => place("Waiting for you"),
-        Reason::Finished(None | Some(0)) => place("Finished"),
-        Reason::Finished(Some(code)) => place(&format!("Failed with exit {code}")),
-        Reason::Requested => match notice.body.as_deref() {
+    let folder = notice.folder.as_deref();
+    let body = match (notice.reason, folder) {
+        (Reason::Waiting, None) => crate::t!("notify.waiting").to_string(),
+        (Reason::Waiting, Some(folder)) => crate::t!("notify.waiting-in", folder = folder),
+        (Reason::Finished(None | Some(0)), None) => crate::t!("notify.finished").to_string(),
+        (Reason::Finished(None | Some(0)), Some(folder)) => crate::t!("notify.finished-in", folder = folder),
+        (Reason::Finished(Some(code)), None) => crate::t!("notify.failed", code = code),
+        (Reason::Finished(Some(code)), Some(folder)) => crate::t!("notify.failed-in", code = code, folder = folder),
+        (Reason::Requested, _) => match notice.body.as_deref() {
             Some(body) if !body.is_empty() => body.to_string(),
-            _ => place("Notification"),
+            _ => match folder {
+                None => crate::t!("notify.notification").to_string(),
+                Some(folder) => crate::t!("notify.notification-in", folder = folder),
+            },
         },
     };
     (notice.title.clone(), body)

@@ -30,16 +30,16 @@ impl Status {
     /// The word the list shows.
     pub fn word(self) -> String {
         match self {
-            Status::Running => "running".into(),
-            Status::Healthy => "healthy".into(),
-            Status::Unhealthy => "unhealthy".into(),
-            Status::Starting => "starting".into(),
-            Status::Restarting => "restarting".into(),
-            Status::Paused => "paused".into(),
-            Status::Exited(0) => "stopped".into(),
-            Status::Exited(code) => format!("exited {code}"),
-            Status::Created => "created".into(),
-            Status::Dead => "dead".into(),
+            Status::Running => crate::t!("docker.status.running").into(),
+            Status::Healthy => crate::t!("docker.status.healthy").into(),
+            Status::Unhealthy => crate::t!("docker.status.unhealthy").into(),
+            Status::Starting => crate::t!("docker.status.starting").into(),
+            Status::Restarting => crate::t!("docker.status.restarting").into(),
+            Status::Paused => crate::t!("docker.status.paused").into(),
+            Status::Exited(0) => crate::t!("docker.status.stopped").into(),
+            Status::Exited(code) => crate::t!("docker.status.exited", code = code),
+            Status::Created => crate::t!("docker.status.created").into(),
+            Status::Dead => crate::t!("docker.status.dead").into(),
         }
     }
 }
@@ -257,7 +257,8 @@ pub fn parse_inspect(out: &str, home: Option<&Path>) -> Option<Detail> {
                 .map(|m| {
                     let s = |k: &str| m.get(k).and_then(Value::as_str).unwrap_or_default();
                     match s("Type") {
-                        "volume" => format!("{} → {} (volume)", s("Name"), s("Destination")),
+                        "volume" => crate::t!("docker.mount.volume", name = s("Name"), to = s("Destination")),
+
                         _ => format!("{} → {}", tilde(s("Source")), s("Destination")),
                     }
                 })
@@ -364,11 +365,11 @@ impl Runtime {
 
     pub fn note(self) -> &'static str {
         match self {
-            Runtime::DockerDesktop => "Docker's own app",
-            Runtime::Kiri => "Beta, macOS 12.3 or later; brings its own docker",
-            Runtime::OrbStack => "Light and fast, for Apple silicon and Intel",
-            Runtime::Rancher => "Open source, with Kubernetes",
-            Runtime::Colima => "Open source, from the command line",
+            Runtime::DockerDesktop => crate::t!("docker.runtime.docker-desktop"),
+            Runtime::Kiri => crate::t!("docker.runtime.kiri"),
+            Runtime::OrbStack => crate::t!("docker.runtime.orbstack"),
+            Runtime::Rancher => crate::t!("docker.runtime.rancher"),
+            Runtime::Colima => crate::t!("docker.runtime.colima"),
         }
     }
 

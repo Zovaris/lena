@@ -105,16 +105,16 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .fill(color(p().hover))
             .border(1.0, color(p().line2))
             .no_window_drag()
-            .label(format!("{hidden} more tabs"))
-            .help("All tabs")
+            .label(crate::tn!("tabbar.more-tabs", hidden))
+            .help(crate::t!("tabbar.all-tabs"))
             .on_press(open_list)
             .child(text(format!("+{hidden}")).font(mono(12.0, 400.0)).color(color(p().dim)))
     });
-    let new_tab = icon_button("new-tab", "New tab (⌘T)", &icons::PLUS)
+    let new_tab = icon_button("new-tab", crate::t!("tabbar.new-tab"), &icons::PLUS)
         .on_press(crate::chrome::intent(crate::actions::Action::NewTab));
-    let palette = icon_button("palette", "Command palette (⇧⌘P)", &icons::SEARCH)
+    let palette = icon_button("palette", crate::t!("chrome.command-palette"), &icons::SEARCH)
         .on_press(crate::chrome::intent(crate::actions::Action::Palette));
-    let settings = icon_button("settings", "Settings (⌘,)", &icons::SETTINGS)
+    let settings = icon_button("settings", crate::t!("chrome.settings"), &icons::SETTINGS)
         .on_press(crate::chrome::intent(crate::actions::Action::Settings));
     row()
         .key("tabbar")
@@ -140,7 +140,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
 /// A group's name before its run of top tabs, in the SSH color for a host's group.
 fn group_label(s: &State, id: crate::groups::GroupId, first: bool) -> El {
     let group = s.groups.get(id);
-    let name = group.map_or_else(|| "Other".to_string(), |g| g.name.clone());
+    let name = group.map_or_else(
+        || crate::t!("chrome.group-other").to_string(),
+        |g| g.shown_name().to_string(),
+    );
     let ink = match group.and_then(|g| g.origin.as_ref()) {
         Some(crate::groups::Origin::Host(_)) => p().ssh,
         _ => p().faint,
@@ -168,7 +171,7 @@ fn top_tab(s: &State, i: usize, width: Option<f32>) -> El {
         .radius(4.0)
         .center()
         .hover(color(p().line2))
-        .label(format!("Close {title}"))
+        .label(crate::t!("chrome.close-named", name = title))
         .on_press(move |s: &mut State, tx: &mut rune::Tx| {
             // The button is hidden until the pointer is on it; a press it never showed for
             // picks the tab instead.

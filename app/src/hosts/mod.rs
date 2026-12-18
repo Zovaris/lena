@@ -28,10 +28,10 @@ pub enum Kind {
 impl Kind {
     pub fn label(self) -> &'static str {
         match self {
-            Kind::Saved => "saved",
-            Kind::Config => "ssh config",
-            Kind::Tailscale => "tailscale",
-            Kind::Recent => "recent",
+            Kind::Saved => crate::t!("hosts.kind.saved"),
+            Kind::Config => crate::t!("hosts.kind.config"),
+            Kind::Tailscale => crate::t!("hosts.kind.tailscale"),
+            Kind::Recent => crate::t!("hosts.kind.recent"),
         }
     }
 }
@@ -117,16 +117,16 @@ impl Draft {
     /// The entry the form describes, or why it cannot be saved.
     pub fn entry(&self) -> Result<Entry, String> {
         let word = |e: &TextEdit| Some(e.text.trim().to_string()).filter(|s| !s.is_empty());
-        let name = word(&self.name).ok_or("A host needs a name.")?;
+        let name = word(&self.name).ok_or(crate::t!("hosts.error.no-name"))?;
         if name.contains(char::is_whitespace) || name.contains(['*', '?', '!', '"']) {
-            return Err("The name cannot have spaces, quotes or patterns.".into());
+            return Err(crate::t!("hosts.error.bad-name").into());
         }
         let port = match word(&self.port) {
             Some(p) => Some(
                 p.parse::<u16>()
                     .ok()
                     .filter(|p| *p > 0)
-                    .ok_or("The port is a number from 1 to 65535.")?,
+                    .ok_or(crate::t!("hosts.error.port"))?,
             ),
             None => None,
         };
@@ -137,7 +137,7 @@ impl Draft {
             .flatten()
             .any(|v| v.contains(char::is_whitespace))
         {
-            return Err("The address and user cannot have spaces.".into());
+            return Err(crate::t!("hosts.error.spaces").into());
         }
         Ok(Entry {
             alias: name,
@@ -255,7 +255,7 @@ impl Hosts {
         };
         let editing = self.draft.editing.clone();
         if editing.as_deref() != Some(entry.alias.as_str()) && self.saved.iter().any(|e| e.alias == entry.alias) {
-            self.draft.error = Some(format!("A saved host is already called {}.", entry.alias));
+            self.draft.error = Some(crate::t!("hosts.error.taken", name = entry.alias));
             return false;
         }
         match editing.and_then(|name| self.saved.iter().position(|e| e.alias == name)) {

@@ -40,21 +40,21 @@ impl Op {
     /// What the toast says when it worked.
     pub fn done(&self) -> String {
         match self {
-            Op::Stage(p) => format!("Staged {}", files(p)),
-            Op::Unstage(p) => format!("Unstaged {}", files(p)),
+            Op::Stage(p) => crate::t!("git.done.staged", what = files(p)),
+            Op::Unstage(p) => crate::t!("git.done.unstaged", what = files(p)),
             Op::Apply {
                 cached: true,
                 way: Way::Forward,
                 ..
-            } => "Staged the selection".into(),
-            Op::Apply { cached: true, .. } => "Unstaged the selection".into(),
-            Op::Apply { .. } => "Discarded the selection".into(),
-            Op::StageNew { .. } => "Staged the selection".into(),
-            Op::Discard { path, .. } => format!("Discarded {path}"),
-            Op::Commit { amend: true, .. } => "Amended the last commit".into(),
-            Op::Commit { .. } => "Committed".into(),
-            Op::Push => "Pushed".into(),
-            Op::Pull => "Pulled".into(),
+            } => crate::t!("git.done.staged-selection").into(),
+            Op::Apply { cached: true, .. } => crate::t!("git.done.unstaged-selection").into(),
+            Op::Apply { .. } => crate::t!("git.done.discarded-selection").into(),
+            Op::StageNew { .. } => crate::t!("git.done.staged-selection").into(),
+            Op::Discard { path, .. } => crate::t!("git.done.discarded", path = path),
+            Op::Commit { amend: true, .. } => crate::t!("git.done.amended").into(),
+            Op::Commit { .. } => crate::t!("git.done.committed").into(),
+            Op::Push => crate::t!("git.done.pushed").into(),
+            Op::Pull => crate::t!("git.done.pulled").into(),
         }
     }
 
@@ -67,7 +67,7 @@ impl Op {
 fn files(paths: &[String]) -> String {
     match paths {
         [one] => one.clone(),
-        many => format!("{} files", many.len()),
+        many => crate::tn!("git.done.files", many.len()),
     }
 }
 
@@ -89,7 +89,7 @@ pub fn run(root: &Path, args: &[&str]) -> Result<String, String> {
 }
 
 fn output(cmd: &mut Command) -> Result<String, String> {
-    let out = cmd.output().map_err(|e| format!("cannot run git: {e}"))?;
+    let out = cmd.output().map_err(|e| crate::t!("git.error.cannot-run", error = e))?;
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {
@@ -109,7 +109,7 @@ pub(super) fn message(stderr: &[u8], stdout: &[u8]) -> String {
         .filter(|l| !l.is_empty() && !l.starts_with("hint:"))
         .find(|l| l.starts_with("error") || l.starts_with("fatal") || l.starts_with('!'))
         .or_else(|| all.lines().map(str::trim).rfind(|l| !l.is_empty()))
-        .unwrap_or("git failed")
+        .unwrap_or(crate::t!("git.error.failed"))
         .to_string()
 }
 

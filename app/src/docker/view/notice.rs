@@ -34,7 +34,7 @@ pub(super) fn centered(block: El) -> El {
 pub(super) fn command(key: &str, cmd: &str, run: Option<(&str, bool)>) -> El {
     let copy = {
         let cmd = cmd.to_string();
-        button(format!("{key}-copy"), "Copy", None, false)
+        button(format!("{key}-copy"), crate::t!("docker.notice.copy"), None, false)
             .on_press(move |_: &mut State, tx: &mut rune::Tx| tx.copy(cmd.clone()))
     };
     let mut r = row()
@@ -69,9 +69,8 @@ pub(super) fn command(key: &str, cmd: &str, run: Option<(&str, bool)>) -> El {
 pub(super) fn missing() -> El {
     let mut block = notice(
         &icons::CONTAINER,
-        "Docker is not installed",
-        "This panel lists containers through the docker program, and none is installed. Any of these \
-         brings an engine and the docker command; install one and the list appears.",
+        crate::t!("docker.missing.title"),
+        crate::t!("docker.missing.body"),
     );
     for r in Runtime::INSTALL {
         block = block.child(
@@ -90,7 +89,7 @@ pub(super) fn missing() -> El {
                 .child(command(
                     &format!("docker-install-{}", r.name()),
                     r.install(),
-                    Some(("Run in new pane", false)),
+                    Some((crate::t!("docker.notice.run"), false)),
                 )),
         );
     }
@@ -99,14 +98,12 @@ pub(super) fn missing() -> El {
 
 pub(super) fn stopped(runtime: Option<Runtime>, host: &str) -> El {
     let at = if host.is_empty() {
-        "the docker socket".to_string()
+        crate::t!("docker.stopped.socket").to_string()
     } else {
         host.trim_start_matches("unix://").to_string()
     };
-    let body = format!(
-        "Nothing answers at {at}. Start the engine and the list appears by itself; this panel asks again every 5 seconds."
-    );
-    let mut block = notice(&TRIANGLE_ALERT, "Docker is installed but not running", &body);
+    let body = crate::t!("docker.stopped.body", at = at);
+    let mut block = notice(&TRIANGLE_ALERT, crate::t!("docker.stopped.title"), &body);
     match runtime {
         Some(r) => {
             block = block
@@ -124,7 +121,7 @@ pub(super) fn stopped(runtime: Option<Runtime>, host: &str) -> El {
                         .child(
                             button(
                                 "docker-start-engine".into(),
-                                &format!("Start {}", r.name()),
+                                &crate::t!("docker.stopped.start", name = r.name()),
                                 Some("⏎"),
                                 true,
                             )
@@ -135,12 +132,12 @@ pub(super) fn stopped(runtime: Option<Runtime>, host: &str) -> El {
         }
         None => {
             block = block
-                .child(label("No engine was found to start. Install one:", 12.0, p().dim).pt(6.0))
+                .child(label(crate::t!("docker.stopped.no-engine"), 12.0, p().dim).pt(6.0))
                 .children(Runtime::INSTALL.into_iter().map(|r| {
                     command(
                         &format!("docker-install-{}", r.name()),
                         r.install(),
-                        Some(("Run in new pane", false)),
+                        Some((crate::t!("docker.notice.run"), false)),
                     )
                 }))
                 .child(row().pt(6.0).child(check_again()));
@@ -150,20 +147,26 @@ pub(super) fn stopped(runtime: Option<Runtime>, host: &str) -> El {
 }
 
 pub(super) fn check_again() -> El {
-    button("docker-check".into(), "Check again", Some("r"), false).on_press(|s: &mut State| s.docker.check_again())
+    button(
+        "docker-check".into(),
+        crate::t!("docker.notice.check-again"),
+        Some("r"),
+        false,
+    )
+    .on_press(|s: &mut State| s.docker.check_again())
 }
 
 pub(super) fn empty() -> El {
     centered(
         notice(
             &icons::CONTAINER,
-            "No containers",
-            "The engine runs, with no containers yet. Start some with docker run or docker compose up and they appear here.",
+            crate::t!("docker.empty.title"),
+            crate::t!("docker.empty.body"),
         )
         .child(row().pt(6.0).child(check_again())),
     )
 }
 
 pub(super) fn checking() -> El {
-    centered(rune::col().child(label("Asking docker…", 12.0, p().faint)))
+    centered(rune::col().child(label(crate::t!("docker.checking"), 12.0, p().faint)))
 }

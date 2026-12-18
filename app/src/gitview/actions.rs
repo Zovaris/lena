@@ -152,7 +152,7 @@ impl View {
             // intent to add first, so a line or a hunk of it can be staged.
             Section::Untracked if lines.is_some() || diff.hunks.len() > 1 => {
                 let Some(patch) = git::patch(diff, hunk, lines.as_deref(), Way::Forward) else {
-                    self.say("Nothing to stage on this line", false);
+                    self.say(crate::t!("git.say.nothing-to-stage"), false);
                     return;
                 };
                 Op::StageNew {
@@ -168,7 +168,7 @@ impl View {
                     Way::Forward
                 };
                 let Some(patch) = git::patch(diff, hunk, lines.as_deref(), way) else {
-                    self.say("Nothing to stage on this line", false);
+                    self.say(crate::t!("git.say.nothing-to-stage"), false);
                     return;
                 };
                 Op::Apply {
@@ -195,7 +195,7 @@ impl View {
 
     pub(super) fn ask_discard(&mut self, file: &File, diff: Option<&Diff>, lines: Option<(usize, Option<Vec<usize>>)>) {
         if file.section == Section::Staged {
-            self.say("Unstage it first to discard it", false);
+            self.say(crate::t!("git.say.unstage-first"), false);
             return;
         }
         let untracked = file.section == Section::Untracked;
@@ -206,11 +206,11 @@ impl View {
                     return;
                 };
                 Confirm {
-                    question: format!(
-                        "Discard the {} in {}?",
-                        if lines.is_some() { "selected lines" } else { "hunk" },
-                        file.path
-                    ),
+                    question: if lines.is_some() {
+                        crate::t!("git.confirm.discard-lines", path = file.path)
+                    } else {
+                        crate::t!("git.confirm.discard-hunk", path = file.path)
+                    },
                     what: Confirmed::Git(Op::Apply {
                         patch,
                         cached: false,
@@ -220,9 +220,9 @@ impl View {
             }
             _ => Confirm {
                 question: if untracked {
-                    format!("Delete {}?", file.path)
+                    crate::t!("git.confirm.delete", path = file.path)
                 } else {
-                    format!("Discard all changes to {}?", file.path)
+                    crate::t!("git.confirm.discard-all", path = file.path)
                 },
                 what: Confirmed::Git(Op::Discard {
                     path: file.path.clone(),
@@ -260,12 +260,12 @@ impl View {
         let commit = self.commit.take().unwrap_or_else(|| std::mem::take(&mut self.draft));
         let staged = self.status.count(Section::Staged) > 0;
         if !commit.amend && !staged {
-            self.say("Nothing staged to commit", false);
+            self.say(crate::t!("git.say.nothing-staged"), false);
             self.commit = Some(commit);
             return;
         }
         if !commit.amend && commit.message().trim().is_empty() {
-            self.say("Write a commit message first", false);
+            self.say(crate::t!("git.say.write-message"), false);
             self.commit = Some(commit);
             return;
         }
@@ -395,7 +395,7 @@ impl View {
     pub fn checkout_pr(&mut self) {
         let Some(d) = self.detail.as_deref() else { return };
         if self.status.branch.as_deref() == Some(d.head.as_str()) {
-            self.say("This branch is already checked out", false);
+            self.say(crate::t!("git.say.already-checked-out"), false);
             return;
         }
         let n = d.number;
@@ -416,7 +416,8 @@ impl View {
             return;
         }
         self.confirm = Some(Confirm {
-            question: format!("Merge #{} into {}?", d.number, d.base),
+            question: crate::t!("git.confirm.merge", number = d.number, base = d.base),
+
             what: Confirmed::Pr(Act::Merge(d.number)),
         });
     }
