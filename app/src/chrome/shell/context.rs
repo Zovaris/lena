@@ -287,7 +287,7 @@ fn needs_you(a: &Activity) -> Option<El> {
                     term.text(bytes.into());
                 }
             })
-            .child(crate::chrome::keycap(cap))
+            .child(crate::chrome::controls::shortcut(cap))
             .child(text(name).font(ui(12.0, 400.0)).color(color(p().dim)))
     };
     Some(

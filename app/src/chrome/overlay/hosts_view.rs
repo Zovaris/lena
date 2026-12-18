@@ -2,81 +2,13 @@
 //! and every host the connect picker (⇧⌘H) lists, with where it comes from. Only saved hosts
 //! can be edited or removed; `~/.ssh/config` is read, never written.
 
-use rune::{El, Icon, TextEdit, el, icon, row, text, text_input};
+use rune::{El, el, icon, row, text};
 
 use crate::State;
-use crate::chrome::settings_view::{group, hint};
+use crate::chrome::form::{button, field, group, hint, label, row_button};
 use crate::chrome::{icons, mono, ui};
 use crate::hosts::{Host, Kind};
 use crate::theme::{color, p};
-
-/// A one-line text field bound to `lens`; Return runs `submit`.
-pub(super) fn field(
-    key: &'static str,
-    placeholder: &'static str,
-    edit: &TextEdit,
-    lens: fn(&mut State) -> &mut TextEdit,
-    submit: fn(&mut State),
-) -> El {
-    boxed(
-        key,
-        text_input(edit, ui(12.5, 400.0))
-            .key(format!("{key}-input"))
-            .single_line()
-            .grow(1.0)
-            .color(color(p().fg))
-            .placeholder(placeholder, color(p().faint))
-            .label(placeholder)
-            .on_edit(lens)
-            .on_submit(move |s: &mut State, _: &mut rune::Tx| submit(s)),
-    )
-}
-
-/// A field's frame.
-pub(super) fn boxed(key: &'static str, input: El) -> El {
-    row()
-        .key(key)
-        .h(30.0)
-        .px(8.0)
-        .radius(6.0)
-        .center_y()
-        .border(1.0, color(p().line))
-        .focus_within_ring(1.0, 0.0, color(p().accent))
-        .child(input)
-}
-
-/// A button with a word on it.
-pub(super) fn button(key: &'static str, name: &'static str, primary: bool, press: fn(&mut State)) -> El {
-    let b = el()
-        .key(key)
-        .h(30.0)
-        .px(12.0)
-        .radius(6.0)
-        .center()
-        .role("button")
-        .label(name)
-        .on_press(press)
-        .child(text(name).font(ui(12.5, 500.0)).color(color(p().fg)));
-    if primary {
-        b.fill(color(p().hover)).border(1.0, color(p().accent))
-    } else {
-        b.border(1.0, color(p().line)).hover(color(p().hover))
-    }
-}
-
-/// A small square button with an icon, for a row.
-pub(super) fn row_button(key: String, name: &'static str, glyph: &'static Icon) -> El {
-    el().key(key)
-        .w(24.0)
-        .h(24.0)
-        .radius(5.0)
-        .center()
-        .hover(color(p().hover))
-        .role("button")
-        .label(name)
-        .help(name)
-        .child(icon(glyph, 12.5).color(color(p().faint)))
-}
 
 pub fn section(s: &State) -> El {
     let d = &s.hosts.draft;
@@ -151,7 +83,7 @@ pub fn section(s: &State) -> El {
                 .child(
                     row()
                         .w_full()
-                        .child(crate::chrome::settings_view::label("Hosts").grow(1.0))
+                        .child(label("Hosts").grow(1.0))
                         .child(hint("⇧⌘H connects")),
                 )
                 .child(list),

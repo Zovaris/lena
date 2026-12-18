@@ -1,4 +1,6 @@
-//! Shared drawing primitives: controls, icons and text styles.
+//! Shared drawing primitives: text styles, controls, settings form pieces and icons.
 
 pub mod controls;
+pub mod form;
 pub mod icons;
+pub mod text;

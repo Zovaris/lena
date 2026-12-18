@@ -15,7 +15,8 @@ use crate::chrome::Surface;
 use rune::{Cx, El, PopupItem, PopupMenu, Tx, el, icon, row, text};
 
 use crate::State;
-use crate::chrome::{LIGHTS_W, TOP, activity_mark, hover_preview, icon_button, icons, kind_icon, label, mono, ui};
+use crate::chrome::controls::icon_button;
+use crate::chrome::{LIGHTS_W, TOP, activity_mark, hover_preview, icons, kind_icon, label, mono, ui};
 use crate::theme::{color, p};
 
 const TAB_H: f32 = 26.0;

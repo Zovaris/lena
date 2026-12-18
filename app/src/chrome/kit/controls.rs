@@ -258,3 +258,35 @@ pub fn command(key: impl Into<String>, cmd: &str, copy: El) -> El {
         )
         .child(copy)
 }
+
+/// A keyboard shortcut drawn as a filled keycap: a size up from [`keycap`] and filled, for the
+/// sidebar, the help, the settings, the context panel and the password hint.
+pub fn shortcut(keys: impl Into<String>) -> El {
+    el().px(5.0)
+        .min_w(18.0)
+        .h(16.0)
+        .center()
+        .radius(4.0)
+        .fill(color(p().hover))
+        .border(1.0, color(p().line2))
+        .child(text(keys.into()).font(mono(11.0, 400.0)).color(color(p().dim)))
+}
+
+/// A 28-point square button holding a 15-point icon.
+pub fn icon_button(key: &'static str, label: &'static str, glyph: &'static Icon) -> El {
+    el().key(key)
+        .w(28.0)
+        .h(28.0)
+        .radius(6.0)
+        .center()
+        .hover(color(p().hover))
+        .no_window_drag()
+        .label(label)
+        .help(label)
+        .child(icon(glyph, 15.0).color(color(p().faint)).icon_stroke_scale(0.875))
+}
+
+/// Every row icon sits in the same 16-point box, so glyphs of different shapes line up.
+pub fn icon_box(glyph: El) -> El {
+    el().w(16.0).h(16.0).center().child(glyph)
+}

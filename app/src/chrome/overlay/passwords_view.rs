@@ -6,9 +6,9 @@ use rune::{Align, El, Side, el, icon, row, secret_input, text};
 
 use crate::State;
 use crate::actions::Action;
-use crate::chrome::hosts_view::{boxed, button, field, row_button};
-use crate::chrome::settings_view::{group, hint, label};
-use crate::chrome::{icons, keycap, ui};
+use crate::chrome::controls::shortcut;
+use crate::chrome::form::{boxed, button, field, group, hint, label, row_button};
+use crate::chrome::{icons, ui};
 use crate::panes::Pane;
 use crate::passwords::Entry;
 use crate::theme::{cell_h, cell_w, color, p};
@@ -163,7 +163,7 @@ pub fn hint_view(origin: (f32, f32), cursor: (u16, u16)) -> El {
                 .font(ui(11.5, 400.0))
                 .color(color(p().dim)),
         )
-        .child(keycap("⇧⌘K"))
+        .child(shortcut("⇧⌘K"))
 }
 
 /// [`hint_view`] for the focused pane, when it is at a password prompt.

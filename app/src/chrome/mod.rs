@@ -9,15 +9,18 @@ mod kit;
 mod overlay;
 mod shell;
 
-pub use kit::{controls, icons};
+pub use kit::{controls, form, icons};
 pub use overlay::{help, hosts_view, passwords_view, settings_view};
 pub use shell::{caption, context, place, sidebar, statusbar, tabbar};
 
-use rune::{Cx, El, Family, Icon, TextStyle, Titlebar, el, icon, text};
+pub(crate) use kit::text::{mono, ui};
+
+use rune::{Cx, El, Titlebar, el, icon, text};
 
 use crate::State;
 use crate::tab::Tab;
 use crate::theme::{color, p};
+use controls::{icon_box, icon_button};
 
 /// Height of the sidebar's top strip, and of the tab row with the sidebar closed: the window
 /// buttons sit in its middle either way, so they never move.
@@ -35,8 +38,6 @@ const LIGHTS: (f32, f32) = (14.0, (TOP - 14.0) / 2.0);
 /// What the tab row keeps clear at its start for the window buttons.
 pub const LIGHTS_W: f32 = 80.0;
 /// The interface font; the terminal keeps JetBrains Mono.
-const UI_FAMILY: &str = "System Font, .SF NS, Helvetica Neue";
-
 pub fn titlebar() -> Titlebar {
     Titlebar::new(TOP).traffic_lights(LIGHTS.0, LIGHTS.1)
 }
@@ -186,28 +187,6 @@ pub fn on_open_settings(s: &mut State) {
     s.open_settings();
 }
 
-pub(crate) fn ui(size: f32, weight: f32) -> TextStyle {
-    TextStyle::new(size, weight).family(Family::Named(UI_FAMILY))
-}
-
-pub(crate) fn mono(size: f32, weight: f32) -> TextStyle {
-    TextStyle::new(size, weight).family(Family::Mono)
-}
-
-/// A 28-point square button holding a 15-point icon.
-fn icon_button(key: &'static str, label: &'static str, glyph: &'static Icon) -> El {
-    el().key(key)
-        .w(28.0)
-        .h(28.0)
-        .radius(6.0)
-        .center()
-        .hover(color(p().hover))
-        .no_window_drag()
-        .label(label)
-        .help(label)
-        .child(icon(glyph, 15.0).color(color(p().faint)).icon_stroke_scale(0.875))
-}
-
 /// The button that opens or closes the sidebar.
 fn toggle_sidebar() -> El {
     icon_button("toggle-sidebar", "Toggle sidebar (⌘B)", &icons::PANEL_LEFT)
@@ -262,11 +241,6 @@ pub fn kind(tab: &crate::panes::Pane) -> Kind {
         Some(p) if DOCKER.contains(&p) => Kind::Docker,
         _ => Kind::Shell,
     }
-}
-
-/// Every row icon sits in the same 16-point box, so glyphs of different shapes line up.
-pub(crate) fn icon_box(glyph: El) -> El {
-    el().w(16.0).h(16.0).center().child(glyph)
 }
 
 /// The tab's (or a pane's) icon in its box: in the SSH color on a remote host, else `fg` on the
@@ -429,23 +403,6 @@ pub fn hover_card(s: &State) -> Option<El> {
             .children(waiting)
             .children(screen),
     )
-}
-
-/// A keyboard shortcut drawn as a small keycap.
-fn keycap(keys: &'static str) -> El {
-    keycap_text(keys.to_string())
-}
-
-/// [`keycap`] for a label built at run time.
-fn keycap_text(keys: String) -> El {
-    el().px(5.0)
-        .min_w(18.0)
-        .h(16.0)
-        .center()
-        .radius(4.0)
-        .fill(color(p().hover))
-        .border(1.0, color(p().line2))
-        .child(text(keys).font(mono(11.0, 400.0)).color(color(p().dim)))
 }
 
 #[cfg(test)]

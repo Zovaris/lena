@@ -7,7 +7,9 @@ use rune::{El, Icon, el, icon, row, text};
 
 use crate::State;
 use crate::actions::Action;
-use crate::chrome::{icons, keycap_text, mono, ui};
+use crate::chrome::controls::shortcut;
+use crate::chrome::form::{group, hint, label};
+use crate::chrome::{icons, mono, ui};
 use crate::settings::{Layout, Tint};
 use crate::theme::{Font, Rgb, Theme, color, p};
 
@@ -226,14 +228,6 @@ pub fn view(s: &State) -> Option<El> {
     )
 }
 
-pub(super) fn label(t: &str) -> El {
-    text(t.to_string()).font(ui(12.0, 600.0)).color(color(p().dim))
-}
-
-pub(super) fn hint(t: &str) -> El {
-    text(t.to_string()).font(ui(12.0, 400.0)).color(color(p().faint))
-}
-
 /// A choice among several: filled with a ring while chosen.
 fn chip(key: String, body: El, on: bool) -> El {
     let c = row()
@@ -279,11 +273,6 @@ fn stepper(key: &'static str, value: String, down: fn(&mut State), up: fn(&mut S
                 .child(text(value).font(mono(12.0, 400.0)).color(color(p().fg))),
         )
         .child(button(format!("{key}-up"), &icons::PLUS, "Increase", up))
-}
-
-/// A group of settings under a small heading.
-pub(super) fn group(name: &str, body: El) -> El {
-    rune::col().w_full().pt(18.0).gap(8.0).child(label(name)).child(body)
 }
 
 fn layout(s: &State) -> El {
@@ -763,7 +752,7 @@ fn switch_with(
                 .child(text(name).font(ui(13.0, 400.0)).color(color(p().fg)))
                 .children(about.map(|a| text(a).font(ui(12.0, 400.0)).color(color(p().faint)).max_lines(2))),
         )
-        .children(cap.map(keycap_text))
+        .children(cap.map(shortcut))
         .child(track(on))
 }
 

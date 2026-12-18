@@ -8,9 +8,8 @@ use crate::chrome::Surface;
 use rune::{El, el, icon, row, text, text_input};
 
 use crate::State;
-use crate::chrome::{
-    SIDEBAR_W, TOP, activity_mark, hover_preview, icon_box, icons, keycap, kind_icon, label, mono, ui,
-};
+use crate::chrome::controls::{icon_box, icon_button, shortcut};
+use crate::chrome::{SIDEBAR_W, TOP, activity_mark, hover_preview, icons, kind_icon, label, mono, ui};
 use crate::groups::{GroupId, Origin};
 use crate::panes::Pane;
 use crate::tab::Tab;
@@ -65,7 +64,7 @@ pub fn view(s: &State) -> El {
         .on_press(|s: &mut State| s.open_tab())
         .child(icon_box(icon(&icons::PLUS, 14.0).color(color(p().faint))))
         .child(text("New tab").font(ui(13.0, 400.0)).color(color(p().faint)).grow(1.0))
-        .child(keycap("⌘T"));
+        .child(shortcut("⌘T"));
     rune::col()
         .key("sidebar")
         .w(SIDEBAR_W)
@@ -99,7 +98,7 @@ pub fn view(s: &State) -> El {
 fn footer() -> El {
     use crate::actions::Action;
     let run = |key, label, glyph, action: Action| {
-        crate::chrome::icon_button(key, label, glyph).on_press(move |s: &mut State, tx: &mut rune::Tx| {
+        icon_button(key, label, glyph).on_press(move |s: &mut State, tx: &mut rune::Tx| {
             crate::intent::Intents::act(s, action, tx);
         })
     };
@@ -125,10 +124,7 @@ fn footer() -> El {
             &icons::KEYBOARD,
             Action::Help,
         ))
-        .child(
-            crate::chrome::icon_button("settings", "Settings (⌘,)", &icons::SETTINGS)
-                .on_press(crate::chrome::on_open_settings),
-        )
+        .child(icon_button("settings", "Settings (⌘,)", &icons::SETTINGS).on_press(crate::chrome::on_open_settings))
 }
 
 /// The branch (and worktree) of the group's repository, as one of its tabs last saw it.
