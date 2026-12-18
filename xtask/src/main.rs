@@ -52,6 +52,10 @@ const SCENES: &[Scene] = &[
         at: 2.5,
     },
     Scene { name: "ssh", at: 2.5 },
+    Scene {
+        name: "groups",
+        at: 2.5,
+    },
     Scene { name: "hover", at: 2.5 },
     Scene { name: "focus", at: 2.5 },
     Scene {
