@@ -1,4 +1,7 @@
 use super::*;
+use crate::selection::{self, Selection};
+use crate::theme::p;
+use crate::vt::{self, PlainRow, Viewport};
 
 #[test]
 fn rotate_moves_each_pane_one_place_and_skips_the_hidden_drawer() {
