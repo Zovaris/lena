@@ -10,8 +10,9 @@ use crate::activity::{Activity, Notice};
 use crate::copymode::CopyMode;
 use crate::find;
 use crate::links::{self, Link};
+use crate::paths::home;
 use crate::selection;
-use crate::tab::{Shaped, grid_row, home};
+use crate::tab::{Shaped, grid_row};
 use crate::theme::{Rgb, cell_h, p};
 use crate::vt::{Scroll, WheelInput};
 

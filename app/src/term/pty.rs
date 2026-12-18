@@ -52,7 +52,7 @@ pub fn spawn(
     };
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
-    if let Some(dir) = start_dir(cwd, crate::tab::home()) {
+    if let Some(dir) = start_dir(cwd, crate::paths::home()) {
         cmd.cwd(dir);
     }
     let mut child = pty.slave.spawn_command(cmd).map_err(std::io::Error::other)?;

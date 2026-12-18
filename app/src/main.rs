@@ -26,6 +26,7 @@ mod mux;
 mod notify;
 mod panes;
 mod passwords;
+mod paths;
 mod picker;
 mod pr;
 mod probe;

@@ -1,5 +1,9 @@
 use super::*;
+use std::rc::Rc;
+
 use crate::probe::Place;
+use crate::selection;
+use crate::vt::PlainRow;
 
 fn tab(place: Place) -> Tab {
     let mut tab = Tab::new(Vec::new(), Some(PathBuf::from("/tmp/start")), (10, 2));

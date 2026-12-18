@@ -12,7 +12,7 @@ use crate::actions::{ACTIONS, Action};
 use crate::chrome::icons;
 use crate::fuzzy;
 use crate::intent::Intents;
-use crate::tab::{home, tilde};
+use crate::paths::{home, tilde};
 use crate::theme::{color, p};
 
 /// Width of the list.
