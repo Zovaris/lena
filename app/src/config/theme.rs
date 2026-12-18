@@ -461,7 +461,7 @@ const INITIAL: [AtomicU32; 8] = [
     AtomicU32::new(0),
     AtomicU32::new(DEFAULT_SIZE.to_bits()),
     AtomicU32::new(1.0f32.to_bits()),
-    AtomicU32::new(CAPTION_H.to_bits()),
+    AtomicU32::new(0),
     AtomicU32::new(0),
     AtomicU32::new(0),
     AtomicU32::new(1),

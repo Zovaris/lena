@@ -7,12 +7,12 @@ use rune::{El, Icon, el, icon, row, text};
 
 use crate::State;
 use crate::actions::Action;
-use crate::chrome::controls::keycap;
+use crate::chrome::controls::{CONTROL_H, keycap};
 use crate::chrome::form::{group, hint, label};
 use crate::chrome::{ask, icons, intent, mono, ui};
 use crate::intent::{Intent, Switch};
 use crate::settings::{Layout, Tint};
-use crate::theme::{Appearance, Font, Rgb, Theme, color, p};
+use crate::theme::{color, p};
 
 pub const W: f32 = 920.0;
 const H: f32 = 680.0;
@@ -176,7 +176,7 @@ pub fn view(s: &State) -> Option<El> {
         .child(close_button.mr(-12.0));
     let body = match s.section {
         Section::Layout => layout(s),
-        Section::Appearance => appearance(s),
+        Section::Appearance => super::appearance_view::view(s),
         Section::Terminal => terminal(s),
         Section::StatusBar => status_bar(s),
         Section::Shortcuts => shortcuts(),
@@ -234,30 +234,12 @@ pub fn view(s: &State) -> Option<El> {
     )
 }
 
-/// A choice among several: filled with a ring while chosen.
-fn chip(key: String, body: El, on: bool) -> El {
-    let c = row()
-        .key(key)
-        .h(32.0)
-        .px(11.0)
-        .gap(8.0)
-        .radius(6.0)
-        .center_y()
-        .a11y_selected(on)
-        .child(body);
-    if on {
-        c.fill(color(p().hover)).border(1.0, color(p().accent))
-    } else {
-        c.border(1.0, color(p().line2)).hover(color(p().hover))
-    }
-}
-
 /// A number with buttons to step it down and up.
-fn stepper(key: &'static str, value: String, down: Intent, up: Intent) -> El {
+pub(super) fn stepper(key: &'static str, value: String, down: Intent, up: Intent) -> El {
     let button = |k: String, glyph: &'static Icon, name: &'static str, f: Intent| {
         el().key(k)
             .w(28.0)
-            .h(26.0)
+            .h(CONTROL_H - 2.0)
             .radius(5.0)
             .center()
             .hover(color(p().hover))
@@ -267,7 +249,7 @@ fn stepper(key: &'static str, value: String, down: Intent, up: Intent) -> El {
     };
     row()
         .key(key)
-        .h(28.0)
+        .h(CONTROL_H)
         .gap(2.0)
         .radius(6.0)
         .center_y()
@@ -444,113 +426,6 @@ fn window(s: &State) -> Option<El> {
     Some(group(crate::t!("settings.group.window"), body))
 }
 
-/// A theme's swatch: its background with its text, red and blue.
-fn swatch(t: Theme) -> El {
-    let pal = t.palette(crate::theme::light());
-    let dot = |c: Rgb| el().w(10.0).h(10.0).radius(5.0).fill(color(c));
-    row()
-        .w(54.0)
-        .h(18.0)
-        .px(5.0)
-        .gap(4.0)
-        .radius(4.0)
-        .center_y()
-        .fill(color(pal.bg))
-        .border(1.0, color(pal.line2))
-        .child(dot(pal.fg))
-        .child(dot(pal.ansi[1]))
-        .child(dot(pal.accent))
-}
-
-/// Theme, font and size, ligatures, and the opacity of a translucent window.
-fn appearance(s: &State) -> El {
-    let themes = row().w_full().gap(8.0).children(Theme::ALL.into_iter().map(|t| {
-        let on = s.settings.theme == t;
-        chip(
-            format!("theme-{}", t.key()),
-            row()
-                .gap(8.0)
-                .center_y()
-                .child(swatch(t))
-                .child(text(t.label()).font(ui(13.0, 400.0)).color(color(p().fg))),
-            on,
-        )
-        .label(t.label())
-        .on_press(ask(Intent::SetTheme(t)))
-    }));
-    let modes = row().gap(8.0).children(Appearance::ALL.into_iter().map(|a| {
-        let on = s.settings.appearance == a;
-        chip(
-            format!("appearance-{}", a.key()),
-            text(a.label()).font(ui(13.0, 400.0)).color(color(p().fg)),
-            on,
-        )
-        .label(a.label())
-        .on_press(ask(Intent::SetAppearance(a)))
-    }));
-    let languages = row().gap(8.0).children(crate::i18n::Language::ALL.into_iter().map(|l| {
-        let on = s.settings.language == l;
-        chip(
-            format!("language-{}", l.key()),
-            text(l.label()).font(ui(13.0, 400.0)).color(color(p().fg)),
-            on,
-        )
-        .label(l.label())
-        .on_press(ask(Intent::SetLanguage(l)))
-    }));
-    let fonts = row().gap(8.0).children(Font::ALL.into_iter().map(|f| {
-        let on = s.settings.font == f;
-        chip(
-            format!("font-{}", f.key()),
-            text(f.label())
-                .font(
-                    rune::TextStyle::new(12.5, if on { 600.0 } else { 400.0 }).family(rune::Family::Named(match f {
-                        Font::JetBrainsMono => "JetBrains Mono",
-                        Font::Menlo => "Menlo",
-                        Font::SfMono => "SF Mono, Menlo",
-                    })),
-                )
-                .color(color(p().fg)),
-            on,
-        )
-        .label(f.label())
-        .on_press(ask(Intent::SetFont(f)))
-    }));
-    let size = crate::t!("settings.font-size", size = s.settings.font_size.round() as u32);
-    let family = row()
-        .w_full()
-        .gap(8.0)
-        .center_y()
-        .child(fonts)
-        .child(el().grow(1.0))
-        .child(stepper(
-            "font-size",
-            size,
-            Intent::StepFontSize(-1),
-            Intent::StepFontSize(1),
-        ));
-    rune::col()
-        .w_full()
-        .child(group(crate::t!("settings.group.mode"), modes))
-        .child(group(crate::t!("settings.group.language"), languages))
-        .child(group(crate::t!("settings.group.theme"), themes))
-        .child(group(crate::t!("settings.group.font"), family))
-        .child(
-            rune::col()
-                .w_full()
-                .pt(12.0)
-                .child(hint(crate::t!("settings.font-size.hint")))
-                .child(el().h(8.0))
-                .child(switch(
-                    "ligatures".into(),
-                    crate::t!("settings.ligatures"),
-                    Some(crate::t!("settings.ligatures.about")),
-                    s.settings.ligatures,
-                    ask(Intent::Flip(Switch::Ligatures)),
-                )),
-        )
-}
-
 fn terminal(s: &State) -> El {
     let rows = s.settings.scrollback;
     rune::col()
@@ -707,7 +582,7 @@ fn status_bar(s: &State) -> El {
 const PREVIEW_W: f32 = W - NAV_W - 56.0 - 18.0 - 16.0;
 
 /// A switch's track and knob, on or off.
-fn track(on: bool) -> El {
+pub(super) fn track(on: bool) -> El {
     let knob = el()
         .w(14.0)
         .h(14.0)

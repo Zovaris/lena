@@ -38,7 +38,7 @@ pub fn view(pane: &Pane) -> Vec<El> {
             out.push(
                 rune::el()
                     .key(format!("block-mark-{}-{}", pane.id, b.id))
-                    .absolute(2.0, mark_y)
+                    .absolute(MARK_X, mark_y)
                     .size(2.0, mark_h)
                     .radius(1.0)
                     .fill(mark_color(b, lit))
@@ -75,6 +75,10 @@ pub fn view(pane: &Pane) -> Vec<El> {
     }
     out
 }
+
+/// Where a block's tick sits: in the middle of the pane's left padding, clear of the window's
+/// edge and of the first column.
+const MARK_X: f32 = (PAD_X - 2.0) / 2.0;
 
 /// The tick at a block's prompt row, in pane points; `None` when the prompt row is off screen.
 fn mark_rect(b: &Shown) -> Option<(f32, f32)> {

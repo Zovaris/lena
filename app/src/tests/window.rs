@@ -10,19 +10,28 @@ fn the_grid_fits_between_the_bars() {
     assert!((grid[2] - f32::from(cols) * cell_w()).abs() < 0.01);
     assert_eq!(grid[3], f32::from(rows) * cell_h());
     assert!(rt.presented("titlebar").is_none(), "no title bar");
-    let caption = rect(&rt, "caption-0");
-    assert_eq!(
-        caption[3],
-        chrome::TOP,
-        "the caption is level with the sidebar's top strip"
-    );
-    assert_eq!(caption[1], 0.0, "the caption is the window's title bar");
-    assert!(
-        grid[1] < chrome::TOP + chrome::PAD_Y + 1.0,
-        "the terminal starts under it"
-    );
+    assert!(rt.presented("caption-0").is_none(), "captions are off by default");
+    assert_eq!(grid[1], chrome::PAD_Y, "the terminal starts at its padding");
     assert!(grid[0] >= rect(&rt, "sidebar")[2]);
     assert!(grid[1] + grid[3] <= rect(&rt, "statusbar")[1]);
+}
+
+#[test]
+fn a_lone_pane_has_no_caption_under_the_tab_row() {
+    let rt = frame(|s| {
+        chrome_scene(s);
+        s.settings.pane_captions = true;
+    });
+    let caption = rect(&rt, "caption-0");
+    assert_eq!(caption[1], 0.0, "beside the sidebar the caption is the title band");
+    assert_eq!(caption[3], chrome::TOP);
+    let rt = frame(|s| {
+        chrome_scene(s);
+        s.settings.pane_captions = true;
+        s.sidebar = false;
+    });
+    assert!(rt.presented("caption-0").is_none(), "the tab row already names it");
+    assert_eq!(rect(&rt, "grid-0")[1], chrome::TOP + chrome::PAD_Y);
 }
 
 #[test]

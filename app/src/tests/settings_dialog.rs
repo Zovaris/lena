@@ -23,7 +23,9 @@ fn every_settings_section_fits_inside_the_dialog() {
 
 #[test]
 fn the_settings_open_from_the_gear_apply_live_and_close_on_escape() {
-    let mut rt = frame(chrome_scene);
+    let mut state = init();
+    chrome_scene(&mut state);
+    let mut rt = frame_sized(state, (1200.0, 1200.0));
     rt.click("settings");
     rt.frame(0.1);
     assert!(rt.state.modal);
