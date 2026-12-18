@@ -8,7 +8,6 @@
 pub mod caption;
 pub mod context;
 pub mod controls;
-mod elision;
 pub mod help;
 pub mod hosts;
 pub mod icons;

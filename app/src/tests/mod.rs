@@ -4,6 +4,7 @@ mod git_view;
 mod mouse;
 mod overlays;
 mod settings_dialog;
+mod source_lints;
 mod splits;
 mod tabs;
 mod window;
