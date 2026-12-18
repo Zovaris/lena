@@ -63,6 +63,7 @@ pub struct TextSpan {
 }
 
 /// Rows changed since the last batch, for a screen of `cols` × `rows`.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Batch {
     pub cols: u16,
     pub rows: u16,
@@ -182,7 +183,10 @@ pub struct WheelInput {
     pub y: f32,
 }
 
-enum ToVt {
+/// What a [`Handle`] asks of its terminal, in this process or, through [`crate::mux`], in the
+/// session server.
+#[derive(Debug)]
+pub(crate) enum ToVt {
     /// Columns, rows and the display's pixels per point.
     Resize(u16, u16, f32),
     Key(KeyInput),
@@ -200,6 +204,12 @@ enum ToVt {
     /// Type the command of block `id` (the last finished one when `None`) at the prompt again
     /// and run it.
     Rerun(Option<u64>),
+    /// End the session: the terminal thread returns and the child is killed.
+    Kill,
+    /// What the PTY read; it shares the channel with the requests so either wakes the thread.
+    Output(Vec<u8>),
+    /// The PTY closed: the child exited.
+    Eof,
 }
 
 /// The UI side of a running terminal.
@@ -219,9 +229,55 @@ pub struct Handle {
     scrollable: Arc<AtomicBool>,
     /// The shell's process id.
     pub pid: Option<u32>,
+    /// The session this handle is attached to, when the terminal runs in the session server.
+    pub session: Option<u64>,
+    /// Set by [`Handle::detach`]: dropping the handle then leaves a server session running.
+    detached: Arc<AtomicBool>,
+}
+
+/// The shared parts a [`Handle`] is made of, for a terminal that runs elsewhere.
+pub(crate) struct Parts {
+    pub batches: Receiver<Batch>,
+    pub control: Sender<ToVt>,
+    pub exited: Arc<AtomicBool>,
+    pub last_output: Arc<Mutex<Option<Instant>>>,
+    pub mouse_tracking: Arc<AtomicBool>,
+    pub scrollable: Arc<AtomicBool>,
+    pub pid: Option<u32>,
+    pub session: u64,
+}
+
+impl Drop for Handle {
+    /// Ends the terminal: a local one, or a server session unless the handle was detached.
+    fn drop(&mut self) {
+        if self.session.is_none() || !self.detached.load(Ordering::Acquire) {
+            let _ = self.control.send(ToVt::Kill);
+        }
+    }
 }
 
 impl Handle {
+    /// A handle on a terminal that runs in the session server.
+    pub(crate) fn from_parts(parts: Parts) -> Self {
+        Handle {
+            batches: parts.batches,
+            control: parts.control,
+            ready: Arc::new(AtomicBool::new(true)),
+            exited: parts.exited,
+            last_output: parts.last_output,
+            mouse_tracking: parts.mouse_tracking,
+            scrollable: parts.scrollable,
+            pid: parts.pid,
+            session: Some(parts.session),
+            detached: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    /// Leaves a server session running when this handle drops; no effect on a local terminal.
+    pub fn detach(&self) {
+        self.detached.store(true, Ordering::Release);
+    }
+
     pub fn try_recv(&self) -> Option<Batch> {
         let batch = self.batches.try_recv().ok();
         if batch.is_some() {
@@ -291,6 +347,11 @@ impl Handle {
     /// Applies the current palette and sends every row again.
     pub fn repaint(&self) {
         let _ = self.control.send(ToVt::Repaint);
+    }
+
+    /// Sends a request as it is, for the session server, which forwards its clients' requests.
+    pub(crate) fn send(&self, msg: ToVt) {
+        let _ = self.control.send(msg);
     }
 
     /// The command line or the output of block `id`, the last finished one when `None`. Waits
@@ -372,18 +433,21 @@ pub fn spawn(
         mouse_tracking: mouse_tracking.clone(),
         scrollable: scrollable.clone(),
         pid: child.process_id(),
+        session: None,
+        detached: Arc::new(AtomicBool::new(false)),
     };
 
     let master = pty.master;
     let mut reader = master.try_clone_reader().map_err(std::io::Error::other)?;
-    let (bytes_tx, bytes_rx) = channel::<Vec<u8>>();
+    let output = handle.control.clone();
     std::thread::Builder::new().name("pty-reader".into()).spawn(move || {
         let mut buf = vec![0; 1 << 16];
         while let Ok(n) = reader.read(&mut buf) {
-            if n == 0 || bytes_tx.send(buf[..n].to_vec()).is_err() {
+            if n == 0 || output.send(ToVt::Output(buf[..n].to_vec())).is_err() {
                 break;
             }
         }
+        let _ = output.send(ToVt::Eof);
     })?;
     std::thread::Builder::new().name("terminal".into()).spawn(move || {
         let shared = Shared {
@@ -394,7 +458,7 @@ pub fn spawn(
             mouse_tracking,
             scrollable,
         };
-        if let Err(e) = run(master, (cols, rows, scrollback), &bytes_rx, &control_rx, &shared) {
+        if let Err(e) = run(master, (cols, rows, scrollback), &control_rx, &shared) {
             eprintln!("terminal: {e}");
         }
         let _ = child.kill();
@@ -431,7 +495,6 @@ struct Shared {
 fn run(
     master: Box<dyn MasterPty + Send>,
     (cols, rows, scrollback): (u16, u16, usize),
-    bytes: &Receiver<Vec<u8>>,
     control: &Receiver<ToVt>,
     shared: &Shared,
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -445,46 +508,20 @@ fn run(
     let mut osc = OscScanner::default();
     let mut signals = Vec::new();
     while !eof {
-        match bytes.recv_timeout(PARSE_BUDGET) {
-            Ok(b) => {
-                screen.write(&b, &mut osc, &mut signals);
-                let start = Instant::now();
-                while start.elapsed() < PARSE_BUDGET {
-                    match bytes.try_recv() {
-                        Ok(b) => screen.write(&b, &mut osc, &mut signals),
-                        Err(_) => break,
-                    }
-                }
-                *shared.last_output.lock().unwrap() = Some(Instant::now());
-                let tracking = screen.term.is_mouse_tracking().unwrap_or(false);
-                shared.mouse_tracking.store(tracking, Ordering::Release);
-                let primary = screen.term.active_screen().is_ok_and(|s| s == Buffer::Primary);
-                shared.scrollable.store(primary && !tracking, Ordering::Release);
-                screen.feed();
-                screen.sync_lines();
-                dirty = true;
-            }
-            Err(RecvTimeoutError::Disconnected) => eof = true,
-            Err(RecvTimeoutError::Timeout) => {}
-        }
-        for event in screen.term.events() {
-            use ghostty_vt::terminal::Event;
-            match event {
-                Event::PtyWrite(reply) => writer.write_all(&reply)?,
-                Event::Bell => signals.push(Signal::Bell),
-                Event::TitleChanged(title) => signals.push(Signal::Title(title)),
-                Event::DesktopNotification { title, body } => signals.push(Signal::Notify { title, body }),
-                _ => {}
-            }
-        }
-        dirty |= !signals.is_empty();
-        loop {
-            let msg = match control.try_recv() {
-                Ok(msg) => msg,
-                Err(TryRecvError::Empty) => break,
-                Err(TryRecvError::Disconnected) => return Ok(()),
-            };
+        let mut output = false;
+        let mut next = match control.recv_timeout(PARSE_BUDGET) {
+            Ok(msg) => Some(msg),
+            Err(RecvTimeoutError::Disconnected) => return Ok(()),
+            Err(RecvTimeoutError::Timeout) => None,
+        };
+        let start = Instant::now();
+        while let Some(msg) = next.take() {
             match msg {
+                ToVt::Output(b) => {
+                    screen.write(&b, &mut osc, &mut signals);
+                    output = true;
+                }
+                ToVt::Eof => eof = true,
                 ToVt::Resize(c, r, s) => {
                     scale = s;
                     let (cell_w, cell_h) = cell_px(scale);
@@ -537,12 +574,42 @@ fn run(
                         writer.write_all(format!("\x15{command}\r").as_bytes())?;
                     }
                 }
+                ToVt::Kill => return Ok(()),
                 ToVt::Mouse(input) => writer.write_all(&report(&mut mice, &screen.term, &input, scale)?)?,
                 ToVt::Wheel(input) => {
                     writer.write_all(&wheel(&mut mice, &mut encoder, &screen.term, &input, scale)?)?;
                 }
             }
+            // Take what else is queued, within the parse budget, before publishing.
+            if start.elapsed() < PARSE_BUDGET {
+                next = match control.try_recv() {
+                    Ok(msg) => Some(msg),
+                    Err(TryRecvError::Empty) => None,
+                    Err(TryRecvError::Disconnected) => return Ok(()),
+                };
+            }
         }
+        if output {
+            *shared.last_output.lock().unwrap() = Some(Instant::now());
+            let tracking = screen.term.is_mouse_tracking().unwrap_or(false);
+            shared.mouse_tracking.store(tracking, Ordering::Release);
+            let primary = screen.term.active_screen().is_ok_and(|s| s == Buffer::Primary);
+            shared.scrollable.store(primary && !tracking, Ordering::Release);
+            screen.feed();
+            screen.sync_lines();
+            dirty = true;
+        }
+        for event in screen.term.events() {
+            use ghostty_vt::terminal::Event;
+            match event {
+                Event::PtyWrite(reply) => writer.write_all(&reply)?,
+                Event::Bell => signals.push(Signal::Bell),
+                Event::TitleChanged(title) => signals.push(Signal::Title(title)),
+                Event::DesktopNotification { title, body } => signals.push(Signal::Notify { title, body }),
+                _ => {}
+            }
+        }
+        dirty |= !signals.is_empty();
         writer.flush()?;
         dirty |= screen.search_step()?;
         if (dirty || eof) && shared.ready.swap(false, Ordering::AcqRel) {
