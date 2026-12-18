@@ -1,6 +1,7 @@
 //! Everything the app does from the keyboard, as one table: each action with its title and its
 //! shortcut. Key presses are matched against it and the command palette lists it, so a
-//! shortcut and its palette entry never disagree.
+//! shortcut and its palette entry never disagree. `keybind` lines in the config change the
+//! shortcuts on top of it (see `keymap.rs`).
 
 use rune::{Key, KeyEvent};
 
@@ -110,7 +111,43 @@ pub struct Chord {
     pub ctrl: bool,
 }
 
+/// The platform a chord is for. Shortcuts are written with the primary modifier, which is
+/// Cmd on macOS and Ctrl+Shift elsewhere (where Ctrl alone belongs to the shell).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Platform {
+    Mac,
+    Other,
+}
+
+impl Platform {
+    /// The platform this build runs on.
+    pub const CURRENT: Platform = if cfg!(target_os = "macos") {
+        Platform::Mac
+    } else {
+        Platform::Other
+    };
+}
+
 impl Chord {
+    /// `key` with the primary modifier of `platform`.
+    pub const fn primary_on(platform: Platform, key: K) -> Self {
+        match platform {
+            Platform::Mac => Chord::cmd(key),
+            Platform::Other => Chord {
+                key,
+                cmd: false,
+                shift: true,
+                alt: false,
+                ctrl: true,
+            },
+        }
+    }
+
+    /// `key` with the primary modifier of this build's platform.
+    const fn primary(key: K) -> Self {
+        Chord::primary_on(Platform::CURRENT, key)
+    }
+
     const fn cmd(key: K) -> Self {
         Chord {
             key,
@@ -222,22 +259,27 @@ impl Chord {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Entry {
     pub action: Action,
+    /// Its stable snake_case name, as `keybind` lines in the config name it.
+    pub id: &'static str,
     pub title: &'static str,
+    /// Its default shortcut; [`crate::keymap::chord`] gives the one in effect.
     pub chord: Option<Chord>,
 }
 
-const fn entry(action: Action, title: &'static str, chord: Chord) -> Entry {
+const fn entry(action: Action, id: &'static str, title: &'static str, chord: Chord) -> Entry {
     Entry {
         action,
+        id,
         title,
         chord: Some(chord),
     }
 }
 
-/// An action only the palette runs.
-const fn unbound(action: Action, title: &'static str) -> Entry {
+/// An action only the palette runs, unless the config binds it.
+const fn unbound(action: Action, id: &'static str, title: &'static str) -> Entry {
     Entry {
         action,
+        id,
         title,
         chord: None,
     }
@@ -248,97 +290,305 @@ use K::{Backspace, Char, Down, End, Enter, Home, Left, PageDown, PageUp, Right, 
 
 /// Every action, in the order the palette lists them with an empty query.
 pub const ACTIONS: &[Entry] = &[
-    entry(A::Palette, "Command palette", Chord::cmd(Char('p')).shift()),
-    entry(A::Projects, "Open project", Chord::cmd(Char('p'))),
-    entry(A::NewTab, "New tab", Chord::cmd(Char('t'))),
-    entry(A::NewGroup, "New tab in new group", Chord::cmd(Char('t')).shift()),
-    unbound(A::MoveToGroup, "Move tab to group…"),
-    unbound(A::RenameGroup, "Rename group"),
-    unbound(A::CloseGroup, "Close group"),
-    entry(A::Connect, "Connect to host", Chord::cmd(Char('h')).shift()),
-    entry(A::ClosePane, "Close pane", Chord::cmd(Char('w'))),
-    entry(A::NextTab, "Next tab", Chord::cmd(Char(']')).shift()),
-    entry(A::PrevTab, "Previous tab", Chord::cmd(Char('[')).shift()),
-    entry(A::MoveTab(-1), "Move tab left", Chord::shift_key(PageUp).ctrl()),
-    entry(A::MoveTab(1), "Move tab right", Chord::shift_key(PageDown).ctrl()),
-    entry(A::GoToTab(0), "Go to tab 1", Chord::cmd(Char('1'))),
-    entry(A::GoToTab(1), "Go to tab 2", Chord::cmd(Char('2'))),
-    entry(A::GoToTab(2), "Go to tab 3", Chord::cmd(Char('3'))),
-    entry(A::GoToTab(3), "Go to tab 4", Chord::cmd(Char('4'))),
-    entry(A::GoToTab(4), "Go to tab 5", Chord::cmd(Char('5'))),
-    entry(A::GoToTab(5), "Go to tab 6", Chord::cmd(Char('6'))),
-    entry(A::GoToTab(6), "Go to tab 7", Chord::cmd(Char('7'))),
-    entry(A::GoToTab(7), "Go to tab 8", Chord::cmd(Char('8'))),
-    entry(A::LastTab, "Go to last tab", Chord::cmd(Char('9'))),
-    entry(A::Split(Split::Right), "Split right", Chord::cmd(Char('d'))),
-    entry(A::Split(Split::Down), "Split down", Chord::cmd(Char('d')).shift()),
-    entry(A::Drawer, "Toggle drawer", Chord::cmd(Char('j'))),
-    entry(A::Zoom, "Zoom pane", Chord::cmd(Enter).shift()),
-    unbound(A::RotatePanes, "Rotate panes"),
-    entry(A::Focus(Dir::Left), "Focus pane left", Chord::cmd(Left).alt()),
-    entry(A::Focus(Dir::Right), "Focus pane right", Chord::cmd(Right).alt()),
-    entry(A::Focus(Dir::Up), "Focus pane above", Chord::cmd(Up).alt()),
-    entry(A::Focus(Dir::Down), "Focus pane below", Chord::cmd(Down).alt()),
-    entry(A::Resize(Dir::Left), "Move divider left", Chord::cmd(Left).ctrl()),
-    entry(A::Resize(Dir::Right), "Move divider right", Chord::cmd(Right).ctrl()),
-    entry(A::Resize(Dir::Up), "Move divider up", Chord::cmd(Up).ctrl()),
-    entry(A::Resize(Dir::Down), "Move divider down", Chord::cmd(Down).ctrl()),
-    entry(A::Tool(Tool::GitView), "Toggle git view", Chord::cmd(Char('l')).shift()),
-    unbound(A::Tool(Tool::Git), "Open lazygit"),
-    unbound(A::Tool(Tool::Diff), "Review diff"),
-    unbound(A::Tool(Tool::PullRequests), "Pull requests"),
+    entry(
+        A::Palette,
+        "command_palette",
+        "Command palette",
+        Chord::primary(Char('p')).shift(),
+    ),
+    entry(A::Projects, "open_project", "Open project", Chord::primary(Char('p'))),
+    entry(A::NewTab, "new_tab", "New tab", Chord::primary(Char('t'))),
+    entry(
+        A::NewGroup,
+        "new_tab_in_new_group",
+        "New tab in new group",
+        Chord::primary(Char('t')).shift(),
+    ),
+    unbound(A::MoveToGroup, "move_tab_to_group", "Move tab to group…"),
+    unbound(A::RenameGroup, "rename_group", "Rename group"),
+    unbound(A::CloseGroup, "close_group", "Close group"),
+    entry(
+        A::Connect,
+        "connect_to_host",
+        "Connect to host",
+        Chord::primary(Char('h')).shift(),
+    ),
+    entry(A::ClosePane, "close_pane", "Close pane", Chord::primary(Char('w'))),
+    entry(A::NextTab, "next_tab", "Next tab", Chord::primary(Char(']')).shift()),
+    entry(
+        A::PrevTab,
+        "previous_tab",
+        "Previous tab",
+        Chord::primary(Char('[')).shift(),
+    ),
+    entry(
+        A::MoveTab(-1),
+        "move_tab_left",
+        "Move tab left",
+        Chord::shift_key(PageUp).ctrl(),
+    ),
+    entry(
+        A::MoveTab(1),
+        "move_tab_right",
+        "Move tab right",
+        Chord::shift_key(PageDown).ctrl(),
+    ),
+    entry(A::GoToTab(0), "go_to_tab_1", "Go to tab 1", Chord::primary(Char('1'))),
+    entry(A::GoToTab(1), "go_to_tab_2", "Go to tab 2", Chord::primary(Char('2'))),
+    entry(A::GoToTab(2), "go_to_tab_3", "Go to tab 3", Chord::primary(Char('3'))),
+    entry(A::GoToTab(3), "go_to_tab_4", "Go to tab 4", Chord::primary(Char('4'))),
+    entry(A::GoToTab(4), "go_to_tab_5", "Go to tab 5", Chord::primary(Char('5'))),
+    entry(A::GoToTab(5), "go_to_tab_6", "Go to tab 6", Chord::primary(Char('6'))),
+    entry(A::GoToTab(6), "go_to_tab_7", "Go to tab 7", Chord::primary(Char('7'))),
+    entry(A::GoToTab(7), "go_to_tab_8", "Go to tab 8", Chord::primary(Char('8'))),
+    entry(
+        A::LastTab,
+        "go_to_last_tab",
+        "Go to last tab",
+        Chord::primary(Char('9')),
+    ),
+    entry(
+        A::Split(Split::Right),
+        "split_right",
+        "Split right",
+        Chord::primary(Char('d')),
+    ),
+    entry(
+        A::Split(Split::Down),
+        "split_down",
+        "Split down",
+        Chord::primary(Char('d')).shift(),
+    ),
+    entry(A::Drawer, "toggle_drawer", "Toggle drawer", Chord::primary(Char('j'))),
+    entry(A::Zoom, "zoom_pane", "Zoom pane", Chord::primary(Enter).shift()),
+    unbound(A::RotatePanes, "rotate_panes", "Rotate panes"),
+    entry(
+        A::Focus(Dir::Left),
+        "focus_pane_left",
+        "Focus pane left",
+        Chord::primary(Left).alt(),
+    ),
+    entry(
+        A::Focus(Dir::Right),
+        "focus_pane_right",
+        "Focus pane right",
+        Chord::primary(Right).alt(),
+    ),
+    entry(
+        A::Focus(Dir::Up),
+        "focus_pane_above",
+        "Focus pane above",
+        Chord::primary(Up).alt(),
+    ),
+    entry(
+        A::Focus(Dir::Down),
+        "focus_pane_below",
+        "Focus pane below",
+        Chord::primary(Down).alt(),
+    ),
+    entry(
+        A::Resize(Dir::Left),
+        "move_divider_left",
+        "Move divider left",
+        Chord::primary(Left).ctrl(),
+    ),
+    entry(
+        A::Resize(Dir::Right),
+        "move_divider_right",
+        "Move divider right",
+        Chord::primary(Right).ctrl(),
+    ),
+    entry(
+        A::Resize(Dir::Up),
+        "move_divider_up",
+        "Move divider up",
+        Chord::primary(Up).ctrl(),
+    ),
+    entry(
+        A::Resize(Dir::Down),
+        "move_divider_down",
+        "Move divider down",
+        Chord::primary(Down).ctrl(),
+    ),
+    entry(
+        A::Tool(Tool::GitView),
+        "toggle_git_view",
+        "Toggle git view",
+        Chord::primary(Char('l')).shift(),
+    ),
+    unbound(A::Tool(Tool::Git), "open_lazygit", "Open lazygit"),
+    unbound(A::Tool(Tool::Diff), "review_diff", "Review diff"),
+    unbound(A::Tool(Tool::PullRequests), "pull_requests", "Pull requests"),
     entry(
         A::Tool(Tool::Docker),
+        "toggle_docker_panel",
         "Toggle docker panel",
-        Chord::cmd(Char('o')).shift(),
+        Chord::primary(Char('o')).shift(),
     ),
     entry(
         A::Tool(Tool::System),
+        "toggle_system_panel",
         "Toggle system panel",
-        Chord::cmd(Char('m')).shift(),
+        Chord::primary(Char('m')).shift(),
     ),
-    unbound(A::Tool(Tool::Btop), "Open btop"),
-    entry(A::ToggleSidebar, "Toggle sidebar", Chord::cmd(Char('b'))),
-    entry(A::ContextPanel, "Toggle context panel", Chord::cmd(Char('b')).shift()),
-    entry(A::StatusBar, "Toggle status bar", Chord::cmd(Char('j')).shift()),
-    entry(A::FocusMode, "Toggle terminal only", Chord::cmd(Char('.'))),
-    entry(A::Settings, "Settings", Chord::cmd(Char(','))),
-    entry(A::Help, "Keyboard shortcuts and help", Chord::cmd(Char('/'))),
-    unbound(A::CheckUpdates, "Check for updates"),
-    unbound(A::Sessions, "Sessions"),
-    unbound(A::DetachTab, "Detach tab"),
-    entry(A::Find, "Find", Chord::cmd(Char('f'))),
-    entry(A::FindNext, "Find next", Chord::cmd(Char('g'))),
-    entry(A::FindPrev, "Find previous", Chord::cmd(Char('g')).shift()),
-    entry(A::Copy, "Copy", Chord::cmd(Char('c'))),
-    entry(A::Paste, "Paste", Chord::cmd(Char('v'))),
-    entry(A::PastePassword, "Paste password", Chord::cmd(Char('k')).shift()),
-    entry(A::CopyMode, "Copy mode", Chord::cmd(Char('c')).shift()),
-    entry(A::QuickSelect, "Quick select", Chord::cmd(Char(' ')).shift()),
-    entry(A::ScrollPage(-1), "Scroll up a page", Chord::shift_key(PageUp)),
-    entry(A::ScrollPage(1), "Scroll down a page", Chord::shift_key(PageDown)),
-    entry(A::ScrollToEdge(false), "Scroll to top", Chord::cmd(Home)),
-    entry(A::ScrollToEdge(true), "Scroll to bottom", Chord::cmd(End)),
-    entry(A::PrevPrompt, "Scroll to previous prompt", Chord::cmd(Up)),
-    entry(A::NextPrompt, "Scroll to next prompt", Chord::cmd(Down)),
-    entry(A::CopyOutput, "Copy last command output", Chord::cmd(Char('u')).shift()),
-    entry(A::CopyCommand, "Copy last command", Chord::cmd(Char('y')).shift()),
-    entry(A::Rerun, "Re-run last command", Chord::cmd(Char('r')).shift()),
-    entry(A::PrevFailed, "Jump to previous failed command", Chord::cmd(Up).shift()),
-    entry(A::NextFailed, "Jump to next failed command", Chord::cmd(Down).shift()),
-    entry(A::Clear, "Clear screen and scrollback", Chord::cmd(Char('k'))),
-    entry(A::Send("\x01"), "Go to start of line", Chord::cmd(Left)),
-    entry(A::Send("\x05"), "Go to end of line", Chord::cmd(Right)),
+    unbound(A::Tool(Tool::Btop), "open_btop", "Open btop"),
+    entry(
+        A::ToggleSidebar,
+        "toggle_sidebar",
+        "Toggle sidebar",
+        Chord::primary(Char('b')),
+    ),
+    entry(
+        A::ContextPanel,
+        "toggle_context_panel",
+        "Toggle context panel",
+        Chord::primary(Char('b')).shift(),
+    ),
+    entry(
+        A::StatusBar,
+        "toggle_status_bar",
+        "Toggle status bar",
+        Chord::primary(Char('j')).shift(),
+    ),
+    entry(
+        A::FocusMode,
+        "toggle_terminal_only",
+        "Toggle terminal only",
+        Chord::primary(Char('.')),
+    ),
+    entry(A::Settings, "settings", "Settings", Chord::primary(Char(','))),
+    entry(
+        A::Help,
+        "help",
+        "Keyboard shortcuts and help",
+        Chord::primary(Char('/')),
+    ),
+    unbound(A::CheckUpdates, "check_for_updates", "Check for updates"),
+    unbound(A::Sessions, "sessions", "Sessions"),
+    unbound(A::DetachTab, "detach_tab", "Detach tab"),
+    entry(A::Find, "find", "Find", Chord::primary(Char('f'))),
+    entry(A::FindNext, "find_next", "Find next", Chord::primary(Char('g'))),
+    entry(
+        A::FindPrev,
+        "find_previous",
+        "Find previous",
+        Chord::primary(Char('g')).shift(),
+    ),
+    entry(A::Copy, "copy", "Copy", Chord::primary(Char('c'))),
+    entry(A::Paste, "paste", "Paste", Chord::primary(Char('v'))),
+    entry(
+        A::PastePassword,
+        "paste_password",
+        "Paste password",
+        Chord::primary(Char('k')).shift(),
+    ),
+    entry(A::CopyMode, "copy_mode", "Copy mode", Chord::primary(Char('c')).shift()),
+    entry(
+        A::QuickSelect,
+        "quick_select",
+        "Quick select",
+        Chord::primary(Char(' ')).shift(),
+    ),
+    entry(
+        A::ScrollPage(-1),
+        "scroll_page_up",
+        "Scroll up a page",
+        Chord::shift_key(PageUp),
+    ),
+    entry(
+        A::ScrollPage(1),
+        "scroll_page_down",
+        "Scroll down a page",
+        Chord::shift_key(PageDown),
+    ),
+    entry(
+        A::ScrollToEdge(false),
+        "scroll_to_top",
+        "Scroll to top",
+        Chord::primary(Home),
+    ),
+    entry(
+        A::ScrollToEdge(true),
+        "scroll_to_bottom",
+        "Scroll to bottom",
+        Chord::primary(End),
+    ),
+    entry(
+        A::PrevPrompt,
+        "scroll_to_previous_prompt",
+        "Scroll to previous prompt",
+        Chord::primary(Up),
+    ),
+    entry(
+        A::NextPrompt,
+        "scroll_to_next_prompt",
+        "Scroll to next prompt",
+        Chord::primary(Down),
+    ),
+    entry(
+        A::CopyOutput,
+        "copy_last_command_output",
+        "Copy last command output",
+        Chord::primary(Char('u')).shift(),
+    ),
+    entry(
+        A::CopyCommand,
+        "copy_last_command",
+        "Copy last command",
+        Chord::primary(Char('y')).shift(),
+    ),
+    entry(
+        A::Rerun,
+        "rerun_last_command",
+        "Re-run last command",
+        Chord::primary(Char('r')).shift(),
+    ),
+    entry(
+        A::PrevFailed,
+        "previous_failed_command",
+        "Jump to previous failed command",
+        Chord::primary(Up).shift(),
+    ),
+    entry(
+        A::NextFailed,
+        "next_failed_command",
+        "Jump to next failed command",
+        Chord::primary(Down).shift(),
+    ),
+    entry(
+        A::Clear,
+        "clear_screen",
+        "Clear screen and scrollback",
+        Chord::primary(Char('k')),
+    ),
+    entry(
+        A::Send("\x01"),
+        "line_start",
+        "Go to start of line",
+        Chord::primary(Left),
+    ),
+    entry(A::Send("\x05"), "line_end", "Go to end of line", Chord::primary(Right)),
     entry(
         A::Send("\x1b[1;2H"),
+        "select_to_line_start",
         "Select to start of line",
-        Chord::cmd(Left).shift(),
+        Chord::primary(Left).shift(),
     ),
-    entry(A::Send("\x1b[1;2F"), "Select to end of line", Chord::cmd(Right).shift()),
-    entry(A::Send("\x1bb"), "Go back one word", Chord::opt(Left)),
-    entry(A::Send("\x1bf"), "Go forward one word", Chord::opt(Right)),
-    entry(A::Send("\x15"), "Delete line", Chord::cmd(Backspace)),
-    entry(A::Send("\x1f"), "Undo", Chord::cmd(Char('z'))),
+    entry(
+        A::Send("\x1b[1;2F"),
+        "select_to_line_end",
+        "Select to end of line",
+        Chord::primary(Right).shift(),
+    ),
+    entry(A::Send("\x1bb"), "word_back", "Go back one word", Chord::opt(Left)),
+    entry(
+        A::Send("\x1bf"),
+        "word_forward",
+        "Go forward one word",
+        Chord::opt(Right),
+    ),
+    entry(A::Send("\x15"), "delete_line", "Delete line", Chord::primary(Backspace)),
+    entry(A::Send("\x1f"), "undo", "Undo", Chord::primary(Char('z'))),
 ];
 
 /// A group of actions, as the help overlay lists them.
@@ -419,10 +669,9 @@ pub fn category(action: Action) -> Category {
     }
 }
 
-/// The action a key press is the shortcut for, if any.
+/// The action a key press is the shortcut for, if any, with the config's bindings in effect.
 pub fn of(ev: &KeyEvent) -> Option<Action> {
-    let chord = Chord::of(ev)?;
-    ACTIONS.iter().find(|e| e.chord == Some(chord)).map(|e| e.action)
+    crate::keymap::action(Chord::of(ev)?)
 }
 
 #[cfg(test)]
@@ -623,6 +872,18 @@ mod tests {
         for c in ['+', '=', '-', '0'] {
             assert_eq!(cmd(Key::Command(c)), None, "⌘{c}");
         }
+    }
+
+    #[test]
+    fn the_primary_modifier_follows_the_platform() {
+        let mac = Chord::primary_on(Platform::Mac, Char('t'));
+        let other = Chord::primary_on(Platform::Other, Char('t'));
+        assert_eq!((mac.cmd, mac.ctrl, mac.shift), (true, false, false));
+        assert_eq!((other.cmd, other.ctrl, other.shift), (false, true, true));
+        assert_eq!(
+            Chord::primary(Char('t')),
+            Chord::primary_on(Platform::CURRENT, Char('t'))
+        );
     }
 
     #[test]

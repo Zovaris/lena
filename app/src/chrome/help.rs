@@ -217,7 +217,7 @@ pub(super) fn group(prefix: &str, c: Category, rows: Vec<&'static Entry>) -> El 
                         .grow(1.0)
                         .shrink(),
                 )
-                .child(e.chord.map_or_else(
+                .child(crate::keymap::chord(e).map_or_else(
                     || {
                         text(NO_SHORTCUT)
                             .key(format!(

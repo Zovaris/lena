@@ -17,6 +17,7 @@ mod gitview;
 mod groups;
 mod gutter;
 mod hosts;
+mod keymap;
 mod keys;
 mod links;
 mod mux;
@@ -563,6 +564,9 @@ pub struct State {
     vault: passwords::Vault,
     /// The tab groups.
     groups: groups::Groups,
+    /// A message shown at the bottom of the window until it expires, such as a keybinding that
+    /// took over a default shortcut.
+    notice: Option<(String, std::time::Instant)>,
 }
 
 impl State {
@@ -1007,6 +1011,7 @@ fn init() -> State {
         vault: passwords::Vault::default(),
         ending: false,
         groups: groups::Groups::default(),
+        notice: None,
     };
     s.groups.sync(&mut s.tabs);
     s
@@ -1026,6 +1031,18 @@ fn setup(s: &mut State, wake: Waker) {
         }
     }
     apply(&s.settings);
+    if s.probing {
+        let conflicts = keymap::install(&s.settings.keybinds);
+        for c in &conflicts {
+            eprintln!("lena: keybind: {}", c.message());
+        }
+        s.notice = match conflicts.as_slice() {
+            [] => None,
+            [one] => Some(one.message()),
+            [first, rest @ ..] => Some(format!("{} (and {} more; see the log)", first.message(), rest.len())),
+        }
+        .map(|m| (m, std::time::Instant::now()));
+    }
     if s.probing && s.settings.persist_sessions && mux::enable() {
         restore(s);
     }
@@ -1109,6 +1126,10 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
         changed = true;
     }
     changed |= track(s);
+    if s.notice.as_ref().is_some_and(|(_, at)| at.elapsed() > NOTICE_FOR) {
+        s.notice = None;
+        changed = true;
+    }
     changed |= groups::poll(s) | s.groups.sync(&mut s.tabs);
     changed |= chrome::help::poll(s);
     changed |= sysmon::poll(s);
@@ -1528,6 +1549,38 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         )
         .children(chrome::settings::view(s))
         .children(chrome::help::view(s))
+        .children(notice(s, cx.window_size()))
+}
+
+/// How long a notice stays.
+const NOTICE_FOR: Duration = Duration::from_secs(8);
+
+/// The notice at the bottom of the window, if any; a click dismisses it.
+fn notice(s: &State, (w, h): (f32, f32)) -> Option<El> {
+    let (message, _) = s.notice.as_ref()?;
+    let card_w = (w - 24.0).clamp(0.0, 520.0);
+    Some(
+        rune::row()
+            .key("notice")
+            .absolute((w - card_w) / 2.0, h - 56.0)
+            .w(card_w)
+            .min_h(32.0)
+            .px(12.0)
+            .py(8.0)
+            .radius(8.0)
+            .center_y()
+            .fill(color(p().bar))
+            .border(1.0, color(p().line))
+            .role("status")
+            .on_press(|s: &mut State, _: &mut Tx| s.notice = None)
+            .child(
+                rune::text(message.clone())
+                    .font(chrome::ui(12.0, 400.0))
+                    .color(color(p().fg))
+                    .max_lines(2)
+                    .shrink(),
+            ),
+    )
 }
 
 /// A blur of the desktop behind the window while it is translucent, as WezTerm's
@@ -1756,6 +1809,14 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_notice_shows_until_it_expires() {
+        let mut state = init();
+        state.notice = Some(("⌘D was Split right".into(), std::time::Instant::now()));
+        assert!(frame_with(state).presented("notice").is_some());
+        assert!(frame(|_| {}).presented("notice").is_none());
     }
 
     #[test]

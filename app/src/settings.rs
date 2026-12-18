@@ -33,9 +33,12 @@
 //! - `persist-sessions = on` keeps shells in a session server so they outlive the window:
 //!   quitting detaches and the next launch restores the tabs and splits attached to them (see
 //!   `docs/multiplexer.md`). Off by default for now; read at launch.
+//! - `keybind = <chord> = <action>` binds a shortcut, `keybind = <chord> = none` frees one; one
+//!   line per binding, read at launch (see `docs/keybindings.md` and `keymap.rs`).
 
 use std::path::{Path, PathBuf};
 
+use crate::keymap::{self, Keybind};
 use crate::theme::{self, Font, Rgb, Theme};
 
 /// Rows of history a tab keeps unless the config says otherwise.
@@ -216,6 +219,8 @@ pub struct Settings {
     pub shell_integration: bool,
     /// Whether shells run in the session server and outlive the window.
     pub persist_sessions: bool,
+    /// The `keybind` lines, in order.
+    pub keybinds: Vec<Keybind>,
 }
 
 impl Default for Settings {
@@ -239,6 +244,7 @@ impl Default for Settings {
             scrollback: DEFAULT_SCROLLBACK,
             shell_integration: true,
             persist_sessions: false,
+            keybinds: Vec::new(),
         }
     }
 }
@@ -291,6 +297,10 @@ impl Settings {
                 ("show-ip", v) => on_off(v, &mut s.show_ip, &mut bad),
                 ("shell-integration", v) => on_off(v, &mut s.shell_integration, &mut bad),
                 ("persist-sessions", v) => on_off(v, &mut s.persist_sessions, &mut bad),
+                ("keybind", v) => match keymap::parse_line(v) {
+                    Ok(bind) => s.keybinds.push(bind),
+                    Err(e) => warn(n + 1, &e),
+                },
                 ("context-panel", v) => match flag(v) {
                     Some(on) => context_panel = Some(on),
                     None => bad("`on` or `off`"),
@@ -631,6 +641,15 @@ mod tests {
         assert!(s.status_items.shows(Item::TailscaleIp) && s.status_items.shows(Item::Cpu));
         assert_eq!(s.value("status-git").as_deref(), Some("off"));
         assert_eq!(s.value("status-clock").as_deref(), Some("on"));
+    }
+
+    #[test]
+    fn keybind_lines_collect_in_order() {
+        let (s, warned) =
+            parse("keybind = cmd+e = split_right\nkeybind = cmd+k = none\nkeybind = cmd+e = brew\nkeybind = nope");
+        assert_eq!(warned, vec![3, 4]);
+        assert_eq!(s.keybinds.len(), 2);
+        assert_eq!(s.keybinds[1].action, None);
     }
 
     #[test]

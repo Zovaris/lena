@@ -5,8 +5,9 @@
 
 use rune::{El, Icon, el, icon, row, text};
 
-use super::{icons, keycap, mono, ui};
+use super::{icons, keycap_text, mono, ui};
 use crate::State;
+use crate::actions::Action;
 use crate::settings::{Layout, Tint};
 use crate::theme::{Font, Rgb, Theme, color, p};
 
@@ -347,7 +348,7 @@ fn layout(s: &State) -> El {
     let show = rune::col()
         .w_full()
         .child(switch_cap(
-            "⌘B",
+            Action::ToggleSidebar,
             "sidebar".into(),
             "Sidebar",
             Some("When hidden, tabs move to the top row"),
@@ -355,7 +356,7 @@ fn layout(s: &State) -> El {
             |s: &mut State| s.sidebar = !s.sidebar,
         ))
         .child(switch_cap(
-            "⇧⌘J",
+            Action::StatusBar,
             "status-bar".into(),
             "Status bar",
             None,
@@ -376,7 +377,7 @@ fn layout(s: &State) -> El {
             },
         ))
         .child(switch_cap(
-            "⇧⌘B",
+            Action::ContextPanel,
             "context-panel".into(),
             "Context panel",
             Some("Git, Docker, system and network for the focused tab"),
@@ -611,23 +612,28 @@ fn switch(
     switch_with(key, name, about, None, on, flip)
 }
 
-/// [`switch`] with its shortcut's key cap left of the switch.
+/// [`switch`] with the key cap of `action`'s shortcut, as bound now, left of the switch.
 fn switch_cap(
-    cap: &'static str,
+    action: Action,
     key: String,
     name: &'static str,
     about: Option<&'static str>,
     on: bool,
     flip: impl Fn(&mut State) + 'static,
 ) -> El {
-    switch_with(key, name, about, Some(cap), on, flip)
+    let cap = crate::actions::ACTIONS
+        .iter()
+        .find(|e| e.action == action)
+        .and_then(crate::keymap::chord)
+        .map(|c| c.label());
+    switch_with(key, name, about, cap, on, flip)
 }
 
 fn switch_with(
     key: String,
     name: &'static str,
     about: Option<&'static str>,
-    cap: Option<&'static str>,
+    cap: Option<String>,
     on: bool,
     flip: impl Fn(&mut State) + 'static,
 ) -> El {
@@ -665,7 +671,7 @@ fn switch_with(
                 .child(text(name).font(ui(13.0, 400.0)).color(color(p().fg)))
                 .children(about.map(|a| text(a).font(ui(12.0, 400.0)).color(color(p().faint)).max_lines(2))),
         )
-        .children(cap.map(keycap))
+        .children(cap.map(keycap_text))
         .child(track)
 }
 

@@ -123,7 +123,7 @@ impl Picker {
             .filter(|e| e.action != Action::Palette)
             .map(|e| Item {
                 title: e.title.into(),
-                detail: e.chord.map(|c| c.label()).unwrap_or_default(),
+                detail: crate::keymap::chord(e).map(|c| c.label()).unwrap_or_default(),
                 pick: Pick::Run(e.action),
                 source: None,
                 online: None,
