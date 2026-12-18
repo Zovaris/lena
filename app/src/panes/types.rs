@@ -6,9 +6,9 @@ pub type PaneId = u32;
 /// Thickness in points of the line between two panes.
 pub const DIVIDER: f32 = 1.0;
 /// Space between a pane's sides and its grid.
-pub const PAD_X: f32 = crate::chrome::PAD_X;
+pub const PAD_X: f32 = 14.0;
 /// Space between a pane's caption (or top edge) and its grid, and under the grid.
-pub const PAD_Y: f32 = crate::chrome::PAD_Y;
+pub const PAD_Y: f32 = 10.0;
 /// How far one resize step moves a divider, as a share of the split.
 pub const STEP: f32 = 0.05;
 /// The smallest share of a split either side keeps.

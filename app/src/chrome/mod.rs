@@ -27,10 +27,8 @@ use controls::{icon_box, icon_button};
 pub const TOP: f32 = 38.0;
 /// Height of the status bar.
 pub const BOTTOM: f32 = 26.0;
-/// Room left of and right of the terminal grid.
-pub const PAD_X: f32 = 14.0;
-/// Room above and below the terminal grid.
-pub const PAD_Y: f32 = 10.0;
+/// Room around the terminal grid; defined with the panes, which lay it out.
+pub use crate::panes::{PAD_X, PAD_Y};
 /// Width of the sidebar, its right hairline included.
 pub const SIDEBAR_W: f32 = 232.0;
 /// Where the close button's top-left sits, centring the 14 pt buttons in the top row.
