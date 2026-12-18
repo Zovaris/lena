@@ -9,10 +9,9 @@
 - Tests: a test module over ~150 lines lives in a sibling `tests.rs` (`#[cfg(test)] mod tests;`); the window-level tests that drive `State` through the scenes live in `app/src/tests/`.
 - UI text: every string the chrome shows goes through `t!("key")` / `t!("key", name = value)` / `tn!("key", count)` (`app/src/i18n/`), with its English in `app/locales/app/en.json` and the other languages beside it; a key missing from `en.json` fails the build, and `cargo test i18n` checks that every locale has every key with the same `{{placeholders}}` and that no literal UI text slips into the chrome. Terminal content, commands, chords, config keys and product names stay untranslated. Adding a language: see [docs/i18n.md](docs/i18n.md).
 - Settings: `~/.config/lena/config`, one `key = value` per line; see `app/src/config/settings/mod.rs`.
-- Reference comparison: `scripts/reference/capture.sh` captures WezTerm screenshots into `references/`; `cargo xtask compare` reports how far the app is from them.
 - Benchmark: `cargo xtask bench` prints p50/p99 frame cost for a 200×60 screen of dense emoji and CJK against the 120 Hz budget (8.33 ms).
 - App bundle: `cargo xtask bundle` builds and ad-hoc signs `target/release/Lena.app`; `cargo xtask install` also copies it to `~/Applications`. See [docs/packaging.md](docs/packaging.md).
-- Release: `cargo xtask release [--publish]` builds the universal zip, `checksums.txt` and the Homebrew cask (`packaging/homebrew/lena.rb`) into `target/dist/`; the tag workflow is `.github/workflows/release.yml`.
+- Release: `cargo xtask release [--publish]` builds the universal zip, `checksums.txt` and the Homebrew cask (`lena.rb`, its template embedded in `xtask/src/release.rs`) into `target/dist/`; the tag workflow is `.github/workflows/release.yml`.
 
 ## Code map
 
@@ -37,4 +36,4 @@
 - `bench.rs`: the headless frame-time benchmark.
 - `scenes/` and `tests/`: snapshot scenes (tooling only) and window-level tests.
 
-`xtask/src/`: `snapshot`, `compare`, `bench`, `bundle`, `release` (zip, checksums, cask) and the `scenes` list the snapshots render.
+`xtask/src/`: `snapshot`, `bench`, `bundle`, `release` (zip, checksums, cask) and the `scenes` list the snapshots render.

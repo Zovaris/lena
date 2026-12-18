@@ -226,7 +226,7 @@ pub(crate) const SCENES: &[Scene] = &[
     },
 ];
 
-/// Full-screen apps, recorded into `snapshots/apps/` and compared with `references/`.
+/// Full-screen apps, recorded into `snapshots/apps/`, not compared.
 pub(crate) const APPS: &[Scene] = &[
     Scene { name: "vim", at: 4.0 },
     Scene { name: "btop", at: 4.0 },
@@ -240,7 +240,7 @@ pub(crate) const APPS: &[Scene] = &[
     },
 ];
 
-/// Window size in points for app scenes: 100×30 cells, as the reference screenshots, plus the
+/// Window size in points for app scenes: 100×30 cells, plus the
 /// tab bar, the status bar and the padding around the grid.
 pub(crate) const APP_SIZE: &str = "812x554";
 /// The git view's scenes are drawn wide enough for its file column beside a side-by-side diff.
