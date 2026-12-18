@@ -13,6 +13,7 @@ mod chrome;
 mod copymode;
 mod find;
 mod fuzzy;
+mod gitview;
 mod gutter;
 mod keys;
 mod links;
@@ -142,6 +143,7 @@ const SCENES: &[Scene] = &[
         s.help = Some(chrome::help::Help::default());
         s.update = update::Status::NoReleases;
     }),
+    ("git-view", git_view_scene),
     ("palette", |s| {
         scene(s, PROMPT);
         s.picker = Some(Picker::palette());
@@ -358,6 +360,16 @@ fn pull_request_scene(s: &mut State) {
             checks: pr::Checks::Failing,
         });
     }
+}
+
+/// The chrome scene with the native git view zoomed over the first tab, on a fixed status and
+/// diff, the cursor on a changed line.
+fn git_view_scene(s: &mut State) {
+    chrome_scene(s);
+    s.open_tool(Tool::GitView, Split::Right);
+    let tab = &mut s.tabs[s.active];
+    tab.layout.zoomed = true;
+    tab.focused_mut().git = Some(Box::new(gitview::sample()));
 }
 
 /// The chrome scene with the active tab on SSH and a low battery.
@@ -965,6 +977,9 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return perform(s, action, tx);
     }
     let tab = s.tabs[s.active].focused_mut();
+    if let Some(git) = &mut tab.git {
+        return git.on_key(ev);
+    }
     match (&tab.term, keys::input(ev, tx.key_base())) {
         (Some(term), Some(input)) => {
             term.key(input);
@@ -1029,6 +1044,8 @@ fn perform(s: &mut State, action: Action, tx: &mut Tx) -> bool {
                 let tab = s.tabs[s.active].focused_mut();
                 if tab.find.is_some() {
                     find::type_text(tab, content.text());
+                } else if let Some(git) = &mut tab.git {
+                    git.type_text(content.text());
                 } else if let Some(term) = &tab.term
                     && !content.text().is_empty()
                 {
@@ -1052,6 +1069,8 @@ fn on_ime(s: &mut State, ev: &Ime, _: &mut Tx) -> bool {
                 picker.type_text(text);
             } else if tab.find.is_some() {
                 find::type_text(tab, text);
+            } else if let Some(git) = &mut tab.git {
+                git.type_text(text);
             } else if let Some(term) = &tab.term {
                 term.text(text.clone());
             }
@@ -1169,6 +1188,10 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         let Some(pane) = tab.pane(id) else { continue };
         let dim = (dim && id != focus).then_some(surface);
         body = body.child(match pane.kind {
+            panes::PaneKind::Tool(Tool::GitView) => match &pane.git {
+                Some(git) => gitview::view(git, id, rect, dim),
+                None => pane_view(pane, rect, dim),
+            },
             panes::PaneKind::Tool(tool) if tool.native() => sysmon::view::view(&s.monitor, id, rect, dim),
             _ => pane_view(pane, rect, dim),
         });
@@ -2074,12 +2097,51 @@ mod tests {
     }
 
     #[test]
+    fn the_git_view_draws_natively_and_a_click_picks_a_file() {
+        let mut rt = frame(git_view_scene);
+        assert!(
+            rt.state.tabs[rt.state.active].focused().term.is_none(),
+            "no terminal behind it"
+        );
+        for key in [
+            "git-header",
+            "git-pr",
+            "git-title-staged",
+            "git-diff-head",
+            "git-footer",
+        ] {
+            assert!(rt.presented(key).is_some(), "{key}");
+        }
+        let [x, y, w, h] = rect(&rt, "git-file-0");
+        rt.pointer_down(x + w / 2.0, y + h / 2.0);
+        rt.pointer_up(x + w / 2.0, y + h / 2.0);
+        rt.frame(0.1);
+        let git = rt.state.tabs[rt.state.active].focused().git.as_ref().unwrap();
+        assert_eq!((git.sel, git.focus), (0, gitview::Focus::Files));
+    }
+
+    #[test]
+    fn cmd_shift_l_opens_the_git_view_and_lazygit_stays_in_the_palette() {
+        assert_eq!(
+            actions::ACTIONS
+                .iter()
+                .find(|e| e.action == Action::Tool(Tool::GitView))
+                .and_then(|e| e.chord)
+                .map(|c| c.label()),
+            Some("⇧⌘L".into())
+        );
+        let mut s = init();
+        s.run(Action::Tool(Tool::GitView));
+        assert_eq!(s.tabs[0].focused().kind, panes::PaneKind::Tool(Tool::GitView));
+    }
+
+    #[test]
     fn a_tool_panel_toggles() {
         let mut s = init();
         s.open_tool(Tool::Git, Split::Right);
         let tab = &s.tabs[0];
         assert_eq!((tab.panes(), tab.focused().kind), (2, panes::PaneKind::Tool(Tool::Git)));
-        assert_eq!(tab.title(), "git");
+        assert_eq!(tab.title(), "lazygit");
         s.open_tool(Tool::System, Split::Down);
         assert_eq!(s.tabs[0].panes(), 3);
         s.open_tool(Tool::Git, Split::Right);

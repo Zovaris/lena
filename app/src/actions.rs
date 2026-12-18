@@ -228,7 +228,8 @@ pub const ACTIONS: &[Entry] = &[
     entry(A::Resize(Dir::Right), "Move divider right", Chord::cmd(Right).ctrl()),
     entry(A::Resize(Dir::Up), "Move divider up", Chord::cmd(Up).ctrl()),
     entry(A::Resize(Dir::Down), "Move divider down", Chord::cmd(Down).ctrl()),
-    entry(A::Tool(Tool::Git), "Toggle git panel", Chord::cmd(Char('l')).shift()),
+    entry(A::Tool(Tool::GitView), "Toggle git view", Chord::cmd(Char('l')).shift()),
+    unbound(A::Tool(Tool::Git), "Open lazygit"),
     unbound(A::Tool(Tool::Diff), "Review diff"),
     unbound(A::Tool(Tool::PullRequests), "Pull requests"),
     entry(
@@ -397,7 +398,7 @@ mod tests {
         assert_eq!(press(Key::Left, true, false, true, false), Some(A::Focus(Dir::Left)));
         assert_eq!(press(Key::Up, true, false, false, true), Some(A::Resize(Dir::Up)));
         assert_eq!(press(Key::Enter, true, true, false, false), Some(A::Zoom));
-        assert_eq!(cmd(Key::Command('L')), Some(A::Tool(Tool::Git)));
+        assert_eq!(cmd(Key::Command('L')), Some(A::Tool(Tool::GitView)));
         assert_eq!(cmd(Key::Command('O')), Some(A::Tool(Tool::Docker)));
         assert_eq!(cmd(Key::Command('M')), Some(A::Tool(Tool::System)));
         assert_eq!(cmd(Key::Command('G')), Some(A::FindPrev));
@@ -466,7 +467,11 @@ mod tests {
 
     #[test]
     fn the_git_tools_are_in_the_palette_without_a_shortcut() {
-        for (tool, title) in [(Tool::Diff, "Review diff"), (Tool::PullRequests, "Pull requests")] {
+        for (tool, title) in [
+            (Tool::Git, "Open lazygit"),
+            (Tool::Diff, "Review diff"),
+            (Tool::PullRequests, "Pull requests"),
+        ] {
             let e = ACTIONS.iter().find(|e| e.action == A::Tool(tool)).unwrap();
             assert_eq!((e.title, e.chord), (title, None));
         }

@@ -69,6 +69,9 @@ impl Dir {
 /// A tool panel: an existing TUI run in a pane instead of a shell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Tool {
+    /// The native git view (see [`crate::gitview`]), drawn by the app rather than a TUI.
+    GitView,
+    /// lazygit.
     Git,
     /// The working tree's changes in `hunk`.
     Diff,
@@ -92,6 +95,7 @@ impl Tool {
     /// The script that runs the tool, saying how to install it and waiting when it is not.
     fn script(self) -> String {
         match self {
+            Tool::GitView => String::new(),
             Tool::Git => format!(
                 "command -v lazygit >/dev/null 2>&1 && exec lazygit; {}",
                 missing("lazygit", "brew install lazygit")
@@ -126,7 +130,8 @@ impl Tool {
 
     pub fn name(self) -> &'static str {
         match self {
-            Tool::Git => "git",
+            Tool::GitView => "git",
+            Tool::Git => "lazygit",
             Tool::Diff => "diff",
             Tool::PullRequests => "pull requests",
             Tool::Docker => "docker",
@@ -137,12 +142,12 @@ impl Tool {
 
     /// Whether the app draws the tool itself, so its pane runs no terminal.
     pub fn native(self) -> bool {
-        self == Tool::System
+        matches!(self, Tool::System | Tool::GitView)
     }
 
     /// Whether the tool works on a repository, and so starts at its top folder.
     pub fn in_repo(self) -> bool {
-        matches!(self, Tool::Git | Tool::Diff | Tool::PullRequests)
+        matches!(self, Tool::GitView | Tool::Git | Tool::Diff | Tool::PullRequests)
     }
 }
 
@@ -583,6 +588,8 @@ pub struct Pane {
     pub block_hover: Option<u64>,
     /// Wheel travel in points not yet turned into whole rows.
     wheel: f32,
+    /// The git view, in a pane that shows it instead of a terminal.
+    pub git: Option<Box<crate::gitview::View>>,
     /// What the pane is doing, for the tab list and notifications.
     tracker: Tracker,
 }
@@ -624,12 +631,18 @@ impl Pane {
             block: None,
             block_hover: None,
             wheel: 0.0,
+            git: None,
             tracker: Tracker::default(),
         }
     }
 
     /// Starts the shell at the size last requested.
     pub fn start(&mut self, wake: Waker) {
+        if self.kind == PaneKind::Tool(Tool::GitView) && self.git.is_none() {
+            let root = self.start_in.clone().unwrap_or_else(|| PathBuf::from("."));
+            self.git = Some(Box::new(crate::gitview::View::start(root, wake)));
+            return;
+        }
         if matches!(self.kind, PaneKind::Tool(tool) if tool.native()) {
             return;
         }
@@ -642,7 +655,7 @@ impl Pane {
 
     /// Takes the rows the terminal thread published; true when any changed.
     pub fn pump(&mut self) -> bool {
-        let mut changed = false;
+        let mut changed = self.git.as_mut().is_some_and(|g| g.pump());
         while let Some(batch) = self.term.as_ref().and_then(Handle::try_recv) {
             self.apply(batch);
             changed = true;
