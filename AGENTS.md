@@ -11,3 +11,27 @@
 - Reference comparison: `scripts/reference/capture.sh` captures WezTerm screenshots into `references/`; `cargo xtask compare` reports how far the app is from them.
 - Benchmark: `cargo xtask bench` prints p50/p99 frame cost for a 200×60 screen of dense emoji and CJK against the 120 Hz budget (8.33 ms).
 - App bundle: `cargo xtask bundle` builds and ad-hoc signs `target/release/Lena.app`; `cargo xtask install` also copies it to `~/Applications`. See [docs/packaging.md](docs/packaging.md).
+
+## Code map
+
+`app/src/` (the `lena` binary); config, input and service modules keep their old crate-root paths through re-exports in `main.rs`.
+- `main.rs`: entry point, module list and the crate-root re-exports.
+- `app/`: the window's `State`, action dispatch (`perform`), input routing, polling, the root view and the tab-group commands.
+- `intent.rs`: what the chrome and pickers ask the app for.
+- `config/`: `settings/` (the config file), `theme`, `actions/` (the `ACTIONS` table, chords, categories) and `keymap` (`keybind` lines).
+- `input/`: key encoding, selection, quick select, copy mode, find, links and fuzzy matching.
+- `blocks/`: OSC 133 command blocks and the `gutter` that draws their marks.
+- `term/` (`vt` is its old path): the terminal thread, screen, PTY and key encoding.
+- `tab.rs` and `panes/`: a tab's split-pane tree, its layout and the panes.
+- `groups/`: the tab-group model.
+- `picker/`: the fuzzy pickers (projects, palette, hosts, passwords, sessions, groups).
+- `chrome/`: the window chrome (sidebar, tab bar, status bar, overlays, dialogs).
+- `gitview/`, `docker/`, `sysmon/`: the native panels.
+- `hosts/`, `passwords/`: SSH hosts and Keychain-backed passwords.
+- `mux/`: the session server that keeps shells alive between windows.
+- `services/`: background services (activity, bundle, notify, pr, probe, shell, update).
+- `paths.rs`: home folder and `~` helpers.
+- `bench.rs`: the headless frame-time benchmark.
+- `scenes/` and `tests/`: snapshot scenes (tooling only) and window-level tests.
+
+`xtask/src/`: `snapshot`, `compare`, `bench`, `bundle` and the `scenes` list the snapshots render.
