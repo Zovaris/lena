@@ -270,7 +270,7 @@ pub fn with_tailnet(sections: &mut Vec<Section>, tailnet: Option<&Tailnet>) {
 /// scroll with the wheel when the window is too short for all of them.
 pub fn view(s: &State) -> El {
     let tab = &s.tabs[s.active];
-    let mut sections = sections(&tab.place, tab.activity(), &s.system, s.settings.show_ip);
+    let mut sections = sections(&super::place::of(tab), tab.activity(), &s.system, s.settings.show_ip);
     with_tailnet(&mut sections, s.hosts.tailnet.as_ref());
     let close = icon_button("context-close", "Hide context panel (⌘⇧B)", &icons::PANEL_RIGHT).on_press(toggle);
     let header = row()

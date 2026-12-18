@@ -11,6 +11,7 @@ pub mod help;
 pub mod hosts;
 pub mod icons;
 pub mod passwords;
+pub mod place;
 pub mod settings;
 pub mod sidebar;
 pub mod statusbar;

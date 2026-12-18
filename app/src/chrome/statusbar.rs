@@ -20,7 +20,7 @@ use crate::theme::{Rgb, backdrop, color, p};
 pub(super) const LOW_BATTERY: u8 = 20;
 
 pub fn view(s: &State) -> El {
-    let place = &s.tabs[s.active].place;
+    let place = &*super::place::of(&s.tabs[s.active]);
     let system = &s.system;
     let local = place.ssh.is_none();
     let ssh = place
