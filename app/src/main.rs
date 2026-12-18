@@ -1116,6 +1116,15 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         find::on_key(tab, ev);
         return true;
     }
+    // The commit box keeps the editing keys a field has, ⌘ ones included.
+    if let Some(git) = tab.git.as_deref_mut()
+        && let Some(copy) = git.commit_key(ev)
+    {
+        if let Some(text) = copy {
+            tx.copy(text);
+        }
+        return true;
+    }
     if let Some(action) = actions::of(ev) {
         return perform(s, action, tx);
     }

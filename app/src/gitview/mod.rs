@@ -12,7 +12,7 @@ use std::cell::Cell;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use rune::{Key, KeyEvent, Waker};
+use rune::{Key, KeyEvent, TextEdit, Waker};
 
 pub use view::view;
 
@@ -49,12 +49,30 @@ pub struct Pair {
     pub header: bool,
 }
 
-/// The commit message being written.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// The commit message being written: Rune's text model, so the caret, selection, word moves
+/// and deletes, undo and paste behave as in any macOS field.
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Commit {
-    pub message: String,
+    pub edit: TextEdit,
     pub amend: bool,
 }
+
+impl Commit {
+    pub fn message(&self) -> &str {
+        &self.edit.text
+    }
+
+    /// Puts `text` in the box with the caret at its end.
+    fn set(&mut self, text: String) {
+        self.edit.replace_text(text);
+        self.edit.set_caret(self.edit.text.len());
+    }
+}
+
+/// How long a commit's first line should be: it reads best within the first, and tools cut it
+/// past the second.
+pub const SUBJECT_SOFT: usize = 50;
+pub const SUBJECT_HARD: usize = 72;
 
 /// A change waiting for "y" before it throws work away.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -472,13 +490,13 @@ impl View {
             self.commit = Some(commit);
             return;
         }
-        if !commit.amend && commit.message.trim().is_empty() {
+        if !commit.amend && commit.message().trim().is_empty() {
             self.say("Write a commit message first", false);
             self.commit = Some(commit);
             return;
         }
         self.act(Op::Commit {
-            message: commit.message.trim().to_string(),
+            message: commit.message().trim().to_string(),
             amend: commit.amend,
         });
     }
@@ -488,17 +506,16 @@ impl View {
         let last = self.last.clone();
         let Some(commit) = &mut self.commit else { return };
         commit.amend = !commit.amend;
-        if commit.amend && commit.message.is_empty() {
-            commit.message = last;
+        if commit.amend && commit.message().is_empty() {
+            commit.set(last);
         }
     }
 
-    /// Text pasted or composed while the commit box is open.
+    /// Text pasted or composed while the commit box is open, in place of the selection.
     pub fn type_text(&mut self, text: &str) {
         if let Some(commit) = &mut self.commit {
-            commit
-                .message
-                .extend(text.chars().filter(|c| *c == '\n' || !c.is_control()));
+            let clean: String = text.chars().filter(|c| *c == '\n' || !c.is_control()).collect();
+            commit.edit.insert(&clean);
         }
     }
 
@@ -554,7 +571,7 @@ impl View {
         self.follow.set(true);
         self.files_follow.set(true);
         if self.commit.is_some() {
-            return self.on_commit_key(ev);
+            return self.commit_key(ev).is_some();
         }
         if let Some(confirm) = self.confirm.take() {
             if matches!(&ev.key, Key::Enter) || matches!(&ev.key, Key::Text(t) if t == "y") {
@@ -639,28 +656,33 @@ impl View {
         true
     }
 
-    fn on_commit_key(&mut self, ev: &KeyEvent) -> bool {
-        let Some(commit) = &mut self.commit else { return false };
+    /// A key in the commit box: Return commits, ⇧Return or ⌥Return starts a new line, Tab
+    /// toggles amend, Escape closes it, and the rest edit the text as a macOS field does
+    /// (arrows with ⌥ by word and ⌘ to the line's ends, ⇧ to select, ⌥⌫ and ⌘⌫, ⌘A, ⌘Z, ⌘C
+    /// and ⌘X). `None` when the box is closed or the key is another ⌘ shortcut; else what to
+    /// copy, if anything.
+    pub fn commit_key(&mut self, ev: &KeyEvent) -> Option<Option<String>> {
+        let commit = self.commit.as_mut()?;
+        if ev.mods.cmd && !editing_shortcut(ev) {
+            return None;
+        }
         match &ev.key {
             Key::Escape => self.commit = None,
-            Key::Enter if ev.mods.shift || ev.mods.alt => commit.message.push('\n'),
+            Key::Enter if ev.mods.shift || ev.mods.alt => commit.edit.insert("\n"),
             Key::Enter => self.send_commit(),
             Key::Tab => self.toggle_amend(),
-            Key::Backspace if ev.mods.alt || ev.mods.ctrl => {
-                let keep = commit
-                    .message
-                    .trim_end()
-                    .rfind(char::is_whitespace)
-                    .map_or(0, |i| i + 1);
-                commit.message.truncate(keep);
-            }
-            Key::Backspace => {
-                commit.message.pop();
-            }
-            Key::Text(t) if !ev.mods.ctrl => self.type_text(&t.clone()),
-            _ => {}
+            _ => return Some(commit.edit.key(ev, None).copy),
         }
-        true
+        Some(None)
+    }
+}
+
+/// The ⌘ keys a text field keeps for itself rather than passing on as app shortcuts.
+fn editing_shortcut(ev: &KeyEvent) -> bool {
+    match &ev.key {
+        Key::Left | Key::Right | Key::Up | Key::Down | Key::Backspace | Key::Delete => true,
+        Key::Command(c) => matches!(c.to_ascii_lowercase(), 'a' | 'c' | 'x' | 'z'),
+        _ => false,
     }
 }
 
@@ -875,7 +897,7 @@ mod tests {
         for t in ["f", "i", "x"] {
             v.on_key(&text(t));
         }
-        assert_eq!(v.commit.as_ref().unwrap().message, "fix");
+        assert_eq!(v.commit.as_ref().unwrap().message(), "fix");
         v.on_key(&key(Key::Tab));
         assert!(v.commit.as_ref().unwrap().amend);
         v.on_key(&key(Key::Escape));
@@ -886,13 +908,61 @@ mod tests {
         assert!(!v.help);
     }
 
+    fn with(k: Key, f: impl FnOnce(&mut Mods)) -> KeyEvent {
+        let mut mods = Mods::default();
+        f(&mut mods);
+        KeyEvent { key: k, mods }
+    }
+
+    #[test]
+    fn the_commit_box_edits_like_a_field() {
+        let mut v = sample();
+        v.on_key(&text("c"));
+        v.type_text("fix: the parser");
+        let message = |v: &View| v.commit.as_ref().unwrap().message().to_string();
+        let send = |v: &mut View, ev: KeyEvent| v.commit_key(&ev).expect("the box takes it");
+        // ⌥← by word, then type in the middle.
+        send(&mut v, with(Key::Left, |m| m.alt = true));
+        send(&mut v, text("new "));
+        assert_eq!(message(&v), "fix: the new parser");
+        // ⌥⌫ deletes the word before the caret.
+        send(&mut v, with(Key::Backspace, |m| m.alt = true));
+        assert_eq!(message(&v), "fix: the parser");
+        // ⌘← to the start, ⇧⌥→ selects a word, typing replaces it.
+        send(&mut v, with(Key::Left, |m| m.cmd = true));
+        send(
+            &mut v,
+            with(Key::Right, |m| {
+                m.alt = true;
+                m.shift = true;
+            }),
+        );
+        send(&mut v, text("feat"));
+        assert_eq!(message(&v), "feat: the parser");
+        // ⌘A then ⌘C copies all; Delete forward removes a character.
+        send(&mut v, with(Key::Command('a'), |m| m.cmd = true));
+        let copied = send(&mut v, with(Key::Command('c'), |m| m.cmd = true));
+        assert_eq!(copied.as_deref(), Some("feat: the parser"));
+        send(&mut v, key(Key::Home));
+        send(&mut v, key(Key::Delete));
+        assert_eq!(message(&v), "eat: the parser");
+        // Pasted text replaces the selection.
+        send(&mut v, with(Key::Command('a'), |m| m.cmd = true));
+        v.type_text("docs: x");
+        assert_eq!(message(&v), "docs: x");
+        // ⇧Return starts a body; other ⌘ shortcuts pass on.
+        send(&mut v, with(Key::Enter, |m| m.shift = true));
+        assert_eq!(message(&v), "docs: x\n");
+        assert_eq!(v.commit_key(&with(Key::Command('t'), |m| m.cmd = true)), None);
+    }
+
     #[test]
     fn amending_with_no_message_starts_from_the_last_one() {
         let mut v = sample();
         v.on_key(&text("A"));
         let c = v.commit.as_ref().unwrap();
         assert!(c.amend);
-        assert_eq!(c.message, v.last);
+        assert_eq!(c.message(), v.last);
     }
 
     #[test]

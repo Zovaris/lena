@@ -6,12 +6,13 @@
 use rune::{El, Icon, Tx, WheelEvent, el, icon, row, text};
 
 use super::git::{File, Kind, Line, Section};
-use super::{Focus, Pair, Row, View};
+use super::{Commit, Focus, Pair, Row, SUBJECT_HARD, SUBJECT_SOFT, View};
 use crate::State;
 use crate::chrome::{icons, mono, ui};
 use crate::panes::{PaneId, Rect};
 use crate::pr::{Checks, State as PrState};
 use crate::theme::{Rgb, color, p};
+use rune::TextEdit;
 
 const HEADER: f32 = 30.0;
 const FOOTER: f32 = 28.0;
@@ -47,7 +48,7 @@ fn red() -> Rgb {
 /// The view of pane `id` at `rect` in the body, dimmed with `dim` while another pane has focus.
 pub fn view(v: &View, id: PaneId, rect: Rect, dim: Option<Rgb>) -> El {
     let [x, y, w, h] = rect;
-    let foot = if v.commit.is_some() { COMMIT } else { FOOTER };
+    let foot = v.commit.as_ref().map_or(FOOTER, commit_h);
     let body_h = (h - HEADER - foot).max(0.0);
     let files_w = (w * 0.36).clamp(150.0, 320.0).min(w);
     let diff_w = (w - files_w - 1.0).max(0.0);
@@ -625,7 +626,7 @@ fn paint(el: El, tint: Option<Rgb>, lit: bool, focused: bool) -> El {
 /// The last commit and the main keys, or the commit box while it is open.
 fn footer(v: &View, id: PaneId, w: f32) -> El {
     if let Some(c) = &v.commit {
-        return commit_box(&c.message, c.amend, v.status.count(Section::Staged), id, w);
+        return commit_box(c, v.status.count(Section::Staged), id, w);
     }
     let last = if v.last.is_empty() {
         "No commits yet".to_string()
@@ -672,21 +673,105 @@ fn keycap(k: &str) -> El {
         .child(text(k.to_string()).font(mono(10.0, 400.0)).color(color(p().faint)))
 }
 
-fn commit_box(message: &str, amend: bool, staged: usize, id: PaneId, w: f32) -> El {
-    let body = if message.is_empty() {
-        text(if amend {
-            "Keep the last message"
-        } else {
-            "Commit message"
-        })
-        .font(ui(12.5, 400.0))
-        .color(color(p().faint))
+/// The commit box's height: room for one line of message, and more as it grows.
+fn commit_h(c: &Commit) -> f32 {
+    let lines = c.message().split('\n').count().clamp(1, MESSAGE_LINES);
+    COMMIT + 17.0 * (lines - 1) as f32
+}
+
+/// Lines of the message the box shows at once, the caret's among them.
+const MESSAGE_LINES: usize = 3;
+/// Width of one character of the message's text, about: enough to keep the caret in sight.
+const MESSAGE_CHAR_W: f32 = 6.6;
+
+/// The lines of `edit` in sight, each as its text with the selection marked and the caret
+/// drawn where it is. A line too long for `w` keeps its end before the caret in sight.
+fn message_lines(edit: &TextEdit, w: f32) -> El {
+    let text = edit.text.as_str();
+    let (a, b) = edit.range();
+    let caret = edit.focus.min(text.len());
+    let mut starts = vec![0];
+    starts.extend(text.match_indices('\n').map(|(i, _)| i + 1));
+    let caret_line = starts.iter().rposition(|&s| s <= caret).unwrap_or(0);
+    let first = caret_line
+        .saturating_sub(MESSAGE_LINES - 1)
+        .min(starts.len().saturating_sub(MESSAGE_LINES));
+    let fit = ((w / MESSAGE_CHAR_W) as usize).max(8);
+    let piece = |s: &str, ink: Rgb| text_el(s, ink);
+    let mut col = rune::col().w_full().gap(1.0);
+    for (n, &start) in starts.iter().enumerate().skip(first).take(MESSAGE_LINES) {
+        let end = starts.get(n + 1).map_or(text.len(), |&next| next - 1);
+        let clip = |i: usize| i.clamp(start, end);
+        let (sa, sb) = (clip(a), clip(b));
+        let mut from = start;
+        if n == caret_line {
+            let before = text[start..caret].chars().count();
+            if before > fit {
+                from = text[start..caret]
+                    .char_indices()
+                    .nth(before - fit)
+                    .map_or(caret, |(i, _)| start + i);
+            }
+        }
+        let mut line = row()
+            .key(format!("git-commit-line-{n}"))
+            .w_full()
+            .h(16.0)
+            .center_y()
+            .clip_rounded(0.0);
+        if from > start {
+            line = line.child(piece("…", p().faint));
+        }
+        let cursor = || el().key("git-commit-caret").size(1.0, 15.0).fill(color(p().fg));
+        let sel_from = sa.max(from);
+        line = line.child(piece(&text[from..sel_from.max(from)], p().fg));
+        if n == caret_line && caret == sel_from {
+            line = line.child(cursor());
+        }
+        if sb > sel_from {
+            line = line.child(
+                el().fill(color(p().selection))
+                    .child(piece(&text[sel_from..sb], p().fg)),
+            );
+        }
+        if n == caret_line && caret == sb && sb != sel_from {
+            line = line.child(cursor());
+        }
+        line = line.child(piece(&text[sb.max(from)..end], p().fg));
+        col = col.child(line);
+    }
+    col
+}
+
+fn text_el(s: &str, ink: Rgb) -> El {
+    text(s.to_string()).font(ui(12.5, 400.0)).color(color(ink)).max_lines(1)
+}
+
+/// How long the first line is against the length it should keep to: faint within 50
+/// characters, then against 72, and in the warning color past it.
+fn subject_hint(message: &str) -> (String, Rgb) {
+    let n = message.lines().next().unwrap_or("").chars().count();
+    let limit = if n <= SUBJECT_SOFT { SUBJECT_SOFT } else { SUBJECT_HARD };
+    let ink = if n > SUBJECT_HARD { p().warn } else { p().faint };
+    (format!("{n}/{limit}"), ink)
+}
+
+fn commit_box(c: &Commit, staged: usize, id: PaneId, w: f32) -> El {
+    let amend = c.amend;
+    let body = if c.message().is_empty() {
+        row()
+            .child(el().key("git-commit-caret").size(1.0, 15.0).fill(color(p().fg)))
+            .child(
+                text(if amend {
+                    "Keep the last message"
+                } else {
+                    "Commit message"
+                })
+                .font(ui(12.5, 400.0))
+                .color(color(p().faint)),
+            )
     } else {
-        text(message.to_string())
-            .font(ui(12.5, 400.0))
-            .color(color(p().fg))
-            .max_lines(3)
-            .elide_head()
+        message_lines(&c.edit, w - 40.0)
     };
     let field = row()
         .key("git-commit-field")
@@ -694,13 +779,11 @@ fn commit_box(message: &str, amend: bool, staged: usize, id: PaneId, w: f32) -> 
         .min_h(30.0)
         .px(8.0)
         .py(6.0)
-        .gap(1.0)
         .radius(6.0)
         .border(1.0, color(p().accent).alpha(0.7))
         .role("textbox")
         .label("Commit message")
-        .child(body.shrink())
-        .child(el().size(1.0, 15.0).fill(color(p().fg)));
+        .child(body.shrink().grow(1.0));
     let check = if amend { &icons::SQUARE_CHECK } else { &icons::SQUARE };
     let amend_toggle = row()
         .key("git-amend")
@@ -727,7 +810,7 @@ fn commit_box(message: &str, amend: bool, staged: usize, id: PaneId, w: f32) -> 
     rune::col()
         .key("git-commit")
         .w(w)
-        .h(COMMIT)
+        .h(commit_h(c))
         .px(10.0)
         .py(8.0)
         .gap(6.0)
@@ -741,6 +824,12 @@ fn commit_box(message: &str, amend: bool, staged: usize, id: PaneId, w: f32) -> 
                 .center_y()
                 .child(amend_toggle)
                 .child(label(what, 11.0, p().faint))
+                .children((!c.message().is_empty()).then(|| {
+                    let (hint, ink) = subject_hint(c.message());
+                    code(hint, ink)
+                        .key("git-commit-length")
+                        .help("First line length: aim for 50, at most 72")
+                }))
                 .child(el().grow(1.0))
                 .child(hints(&[("↩", "commit"), ("⇥", "amend"), ("esc", "cancel")])),
         )
@@ -864,6 +953,13 @@ fn help(id: PaneId, w: f32, h: f32) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_subject_hint_counts_against_50_then_72() {
+        assert_eq!(subject_hint("fix: a bug\n\nlong body").0, "10/50");
+        assert_eq!(subject_hint(&"x".repeat(60)).0, "60/72");
+        assert_eq!(subject_hint(&"x".repeat(80)), ("80/72".to_string(), p().warn));
+    }
 
     #[test]
     fn the_list_keeps_the_selection_in_sight() {
