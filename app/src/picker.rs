@@ -31,6 +31,8 @@ pub enum Kind {
     Palette,
     Hosts,
     Passwords,
+    /// The detached shells in the session server.
+    Sessions,
 }
 
 /// What picking an item does.
@@ -46,6 +48,10 @@ pub enum Pick {
     },
     /// Paste the password with this label.
     Password(String),
+    /// Open the server session in a new tab.
+    Attach(u64),
+    /// End the server session.
+    Kill(u64),
 }
 
 /// One line of a picker: what it is called, what it shows on the right, and what picking it
@@ -157,6 +163,24 @@ impl Picker {
         Picker::new(Kind::Passwords, items)
     }
 
+    /// The server's detached sessions, newest first: the title and the folder each started in.
+    /// Return opens one in a new tab, ⌘⌫ ends it.
+    pub fn sessions(list: Vec<crate::mux::proto::Info>) -> Self {
+        let mut list: Vec<_> = list.into_iter().filter(|s| !s.attached).collect();
+        list.sort_by_key(|s| std::cmp::Reverse(s.id));
+        let items = list
+            .into_iter()
+            .map(|s| Item {
+                title: s.title,
+                detail: s.cwd.map(|c| tilde(Path::new(&c))).unwrap_or_default(),
+                pick: Pick::Attach(s.id),
+                source: None,
+                online: None,
+            })
+            .collect();
+        Picker::new(Kind::Sessions, items)
+    }
+
     /// The items that match the query, best first.
     pub fn matches(&self) -> Vec<&Item> {
         fuzzy::filter(&self.query, &self.items, |i| i.title.as_str())
@@ -190,6 +214,13 @@ impl Picker {
                     0
                 } else {
                     self.selected + 1
+                }
+            }
+            Key::Backspace if ev.mods.cmd && self.kind == Kind::Sessions => {
+                if let Some(Pick::Attach(id)) = self.matches().get(self.selected).map(|i| i.pick.clone()) {
+                    self.items.retain(|i| i.pick != Pick::Attach(id));
+                    self.selected = self.selected.min(self.matches().len().saturating_sub(1));
+                    return Response::Pick(Pick::Kill(id));
                 }
             }
             Key::Backspace if ev.mods.cmd || ev.mods.alt => {
@@ -268,6 +299,7 @@ pub fn view(picker: &Picker, size: (f32, f32), left: f32) -> [El; 2] {
         Kind::Palette => ("Run a command", &icons::SEARCH),
         Kind::Hosts => ("Connect to a host", &icons::SERVER),
         Kind::Passwords => ("Paste a password", &icons::KEY_ROUND),
+        Kind::Sessions => ("Open a detached session  ·  ⌘⌫ ends it", &icons::SQUARE_TERMINAL),
     };
     let query = if picker.query.is_empty() {
         text(placeholder).font(ui(14.0, 400.0)).color(color(p().faint))
@@ -306,6 +338,7 @@ pub fn view(picker: &Picker, size: (f32, f32), left: f32) -> [El; 2] {
                     Kind::Projects => format!("No folders in {}", tilde(&codes_dir())),
                     Kind::Hosts => "No hosts yet: add one in Settings, Hosts".into(),
                     Kind::Passwords => "No passwords yet: add one in Settings, Passwords".into(),
+                    Kind::Sessions => "No detached sessions".into(),
                     Kind::Palette => "No matches".into(),
                 })
                 .font(ui(13.0, 400.0))
@@ -335,7 +368,7 @@ fn footer(kind: Kind) -> Option<El> {
     let hint = match kind {
         Kind::Hosts => "↩ opens a tab   ⌘↩ opens a split",
         Kind::Passwords => "↩ pastes it into the focused pane; it is never shown",
-        Kind::Projects | Kind::Palette => return None,
+        Kind::Projects | Kind::Palette | Kind::Sessions => return None,
     };
     Some(
         row()
@@ -366,7 +399,7 @@ fn line(i: usize, item: &Item, selected: bool, kind: Kind, glyph: &'static Icon)
         }
     });
     let detail = match kind {
-        Kind::Projects | Kind::Hosts | Kind::Passwords => text(item.detail.as_str())
+        Kind::Projects | Kind::Hosts | Kind::Passwords | Kind::Sessions => text(item.detail.as_str())
             .font(ui(12.0, 400.0))
             .color(color(p().faint))
             .max_lines(1)

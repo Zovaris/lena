@@ -21,6 +21,9 @@
 //!   applies to tabs opened after it.
 //! - `shell-integration = off` starts zsh untouched, without the prompt and command marks the
 //!   app injects through `ZDOTDIR`; on by default. A change applies to panes opened after it.
+//! - `persist-sessions = on` keeps shells in a session server so they outlive the window:
+//!   quitting detaches and the next launch restores the tabs and splits attached to them (see
+//!   `docs/multiplexer.md`). Off by default for now; read at launch.
 
 use std::path::{Path, PathBuf};
 
@@ -97,6 +100,8 @@ pub struct Settings {
     pub scrollback: usize,
     /// Whether a login zsh starts with the app's prompt and command marks.
     pub shell_integration: bool,
+    /// Whether shells run in the session server and outlive the window.
+    pub persist_sessions: bool,
 }
 
 impl Default for Settings {
@@ -115,6 +120,7 @@ impl Default for Settings {
             ssh_tint: Tint::Theme,
             scrollback: DEFAULT_SCROLLBACK,
             shell_integration: true,
+            persist_sessions: false,
         }
     }
 }
@@ -163,6 +169,7 @@ impl Settings {
                 ("group-tabs", v) => on_off(v, &mut s.group_tabs, &mut bad),
                 ("show-ip", v) => on_off(v, &mut s.show_ip, &mut bad),
                 ("shell-integration", v) => on_off(v, &mut s.shell_integration, &mut bad),
+                ("persist-sessions", v) => on_off(v, &mut s.persist_sessions, &mut bad),
                 ("context-panel", v) => match flag(v) {
                     Some(on) => context_panel = Some(on),
                     None => bad("`on` or `off`"),
@@ -221,6 +228,7 @@ impl Settings {
             "show-ip" => on(self.show_ip),
             "context-panel" => on(self.context_panel),
             "shell-integration" => on(self.shell_integration),
+            "persist-sessions" => on(self.persist_sessions),
             "opacity" => trim(self.opacity),
             _ => return None,
         })
@@ -304,6 +312,16 @@ mod tests {
         assert_eq!(parse("# plain\nssh-tint = off").0.ssh_tint, Tint::Off);
         assert_eq!(parse("ssh-tint = theme").0.ssh_tint, Tint::Theme);
         assert_eq!(parse("").0, Settings::default());
+    }
+
+    #[test]
+    fn sessions_persist_only_when_asked() {
+        assert!(!parse("").0.persist_sessions);
+        assert!(parse("persist-sessions = on").0.persist_sessions);
+        assert_eq!(
+            parse("persist-sessions = on").0.value("persist-sessions").as_deref(),
+            Some("on")
+        );
     }
 
     #[test]

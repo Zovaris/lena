@@ -18,6 +18,7 @@ mod gutter;
 mod hosts;
 mod keys;
 mod links;
+mod mux;
 mod notify;
 mod panes;
 mod passwords;
@@ -484,6 +485,9 @@ fn sh(script: &str) -> Vec<String> {
 
 pub struct State {
     settings: Settings,
+    /// Set when the last tab closed on purpose, so quitting ends its shells rather than
+    /// detaching from them.
+    ending: bool,
     tabs: Vec<Tab>,
     active: usize,
     system: System,
@@ -633,6 +637,20 @@ impl State {
         self.watch();
     }
 
+    /// Opens a tab after the active one attached to server session `id`, and switches to it.
+    fn attach_tab(&mut self, id: u64) {
+        let mut tab = Tab::new(Vec::new(), None, self.tabs[self.active].requested.get());
+        tab.scrollback = self.settings.scrollback;
+        tab.panes[0].session = Some(id);
+        if let Some(wake) = &self.wake {
+            tab.start(wake.clone());
+        }
+        self.active += 1;
+        self.tabs.insert(self.active, tab);
+        self.hovered = None;
+        self.watch();
+    }
+
     /// Closes tab `i`, ending its shell; false when it is the last one, which leaves the window
     /// with nothing to show.
     fn close(&mut self, i: usize) -> bool {
@@ -660,6 +678,7 @@ impl State {
     /// [`Self::close`], quitting after the last tab.
     pub fn close_or_quit(&mut self, i: usize, tx: &mut Tx) {
         if !self.close(i) {
+            self.ending = true;
             tx.quit();
         }
     }
@@ -690,6 +709,7 @@ impl State {
                     return if self.close(self.active) {
                         Outcome::Done
                     } else {
+                        self.ending = true;
                         Outcome::Quit
                     };
                 }
@@ -713,6 +733,32 @@ impl State {
                 chrome::help::toggle(self);
             }
             Action::CheckUpdates => chrome::help::check_updates(self),
+            Action::Sessions => {
+                let Some(socket) = mux::active() else {
+                    return Outcome::Unhandled;
+                };
+                self.modal = false;
+                self.help = None;
+                self.picker = match mux::client::list(socket) {
+                    Ok(list) => Some(Picker::sessions(list)),
+                    Err(e) => {
+                        eprintln!("terminal: cannot list the sessions: {e}");
+                        None
+                    }
+                };
+            }
+            Action::DetachTab => {
+                if mux::active().is_none() {
+                    return Outcome::Unhandled;
+                }
+                if n == 1 {
+                    return Outcome::Quit;
+                }
+                for term in tab.panes.iter().filter_map(|p| p.term.as_ref()) {
+                    term.detach();
+                }
+                self.close(self.active);
+            }
             Action::Find => find::open(tab.focused_mut()),
             Action::FindNext => find::step(tab.focused(), false),
             Action::FindPrev => find::step(tab.focused(), true),
@@ -755,7 +801,7 @@ impl State {
                         picker::Kind::Projects => Picker::projects(),
                         picker::Kind::Hosts => Picker::hosts(&self.hosts),
                         picker::Kind::Passwords => Picker::passwords(&self.vault, host.as_deref()),
-                        picker::Kind::Palette => Picker::palette(),
+                        picker::Kind::Palette | picker::Kind::Sessions => Picker::palette(),
                     }),
                 };
             }
@@ -872,6 +918,7 @@ fn init() -> State {
         check: None,
         hosts: hosts::Hosts::default(),
         vault: passwords::Vault::default(),
+        ending: false,
     }
 }
 
@@ -885,6 +932,9 @@ fn setup(s: &mut State, wake: Waker) {
         }
     }
     apply(&s.settings);
+    if s.probing && s.settings.persist_sessions && mux::enable() {
+        restore(s);
+    }
     for tab in &mut s.tabs {
         tab.start(wake.clone());
     }
@@ -900,6 +950,39 @@ fn setup(s: &mut State, wake: Waker) {
     }
     s.wake = Some(wake);
     s.watch();
+}
+
+/// Puts back the tabs and splits saved when the app last quit with its shells detached; each
+/// pane attaches to its session when it starts.
+fn restore(s: &mut State) {
+    let Some(saved) = mux::layout::path().and_then(|p| mux::layout::take(&p)) else {
+        return;
+    };
+    let size = s.tabs[0].requested.get();
+    s.active = saved.active;
+    s.tabs = saved.into_tabs(size, s.settings.scrollback);
+}
+
+/// When the window closes: with sessions in the server, saves the layout and detaches from its
+/// shells, unless the last tab closed on purpose, which ends them.
+fn on_close(s: &mut State, _: &mut Tx) {
+    let Some(socket) = mux::active() else { return };
+    let panes = || s.tabs.iter().flat_map(|t| t.panes.iter());
+    if s.ending {
+        for id in panes().filter_map(|p| p.term.as_ref()?.session) {
+            let _ = mux::client::kill(socket, id);
+        }
+        return;
+    }
+    for term in panes().filter_map(|p| p.term.as_ref()) {
+        term.detach();
+    }
+    if let Some(path) = mux::layout::path() {
+        let saved = mux::layout::Saved::of(&s.tabs, s.active);
+        if let Err(e) = mux::layout::save(&path, &saved) {
+            eprintln!("terminal: cannot save the layout: {e}");
+        }
+    }
 }
 
 fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
@@ -1075,10 +1158,20 @@ fn on_picker_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     match picker.on_key(ev) {
         Response::Keep => {}
         Response::Close => s.picker = None,
+        Response::Pick(picker::Pick::Kill(id)) => {
+            // The picker stays open on the rest.
+            if let Some(socket) = mux::active()
+                && let Err(e) = mux::client::kill(socket, id)
+            {
+                eprintln!("terminal: cannot end session {id}: {e}");
+            }
+        }
         Response::Pick(pick) => {
             s.picker = None;
             match pick {
                 picker::Pick::Open(dir) => s.open_tab_in(Some(dir)),
+                picker::Pick::Attach(id) => s.attach_tab(id),
+                picker::Pick::Kill(_) => {}
                 picker::Pick::Run(action) => {
                     perform(s, action, tx);
                 }
@@ -1438,6 +1531,12 @@ fn scrollbar(pane: &Pane, origin: (f32, f32)) -> Option<El> {
 }
 
 fn main() {
+    let mut args = std::env::args().skip(1);
+    if args.next().as_deref() == Some(mux::SUBCOMMAND) {
+        let path = args.next().map_or_else(mux::socket_path, PathBuf::from);
+        mux::server::main(path);
+        return;
+    }
     if std::env::args().any(|a| a == "--bench") {
         bench::run();
         return;
@@ -1456,6 +1555,7 @@ fn main() {
         .titlebar(chrome::titlebar())
         .transparent(true)
         .on_ime(on_ime)
+        .on_close(on_close)
         .settle_ready(Duration::from_secs(5), |s: &State| {
             s.tabs[s.active]
                 .panes

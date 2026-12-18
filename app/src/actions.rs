@@ -27,6 +27,10 @@ pub enum Action {
     Help,
     /// Asks GitHub whether a newer release is out.
     CheckUpdates,
+    /// Lists the detached shells in the session server, to open or end them.
+    Sessions,
+    /// Closes the tab but leaves its shells running in the session server.
+    DetachTab,
     Find,
     FindNext,
     FindPrev,
@@ -254,6 +258,8 @@ pub const ACTIONS: &[Entry] = &[
     entry(A::Settings, "Settings", Chord::cmd(Char(','))),
     entry(A::Help, "Keyboard shortcuts and help", Chord::cmd(Char('/'))),
     unbound(A::CheckUpdates, "Check for updates"),
+    unbound(A::Sessions, "Sessions"),
+    unbound(A::DetachTab, "Detach tab"),
     entry(A::Find, "Find", Chord::cmd(Char('f'))),
     entry(A::FindNext, "Find next", Chord::cmd(Char('g'))),
     entry(A::FindPrev, "Find previous", Chord::cmd(Char('g')).shift()),
@@ -329,7 +335,9 @@ pub fn category(action: Action) -> Category {
     use Category as C;
     match action {
         A::Palette | A::Projects | A::Settings | A::Help | A::CheckUpdates => C::General,
-        A::NewTab | A::Connect | A::NextTab | A::PrevTab | A::GoToTab(_) | A::LastTab => C::Tabs,
+        A::NewTab | A::Connect | A::NextTab | A::PrevTab | A::GoToTab(_) | A::LastTab | A::Sessions | A::DetachTab => {
+            C::Tabs
+        }
         A::ClosePane | A::Split(_) | A::Focus(_) | A::Resize(_) | A::Zoom | A::Drawer | A::Tool(_) => C::Panes,
         A::ToggleSidebar | A::ContextPanel | A::FocusMode => C::Window,
         A::Find | A::FindNext | A::FindPrev => C::Search,
