@@ -53,7 +53,7 @@ name carries over:
 
 ## At run time
 
-`app/src/bundle.rs` finds `Contents/Resources` from the executable's path. Outside a bundle
+`app/src/services/bundle.rs` finds `Contents/Resources` from the executable's path. Outside a bundle
 (`cargo run`, tests, snapshots) nothing changes:
 
 - **Fonts** are read from `Resources/fonts`; if any is missing, the copies compiled into the

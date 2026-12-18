@@ -4,11 +4,9 @@
 //! --snap out.png --scene basics --realtime --settle` renders a scene headless; see `cargo xtask
 //! snapshot`. `cargo run --release -- --bench` measures frame cost; see `bench`.
 mod actions;
-mod activity;
 mod app;
 mod bench;
 mod blocks;
-mod bundle;
 mod chrome;
 mod copymode;
 mod docker;
@@ -23,30 +21,29 @@ mod keymap;
 mod keys;
 mod links;
 mod mux;
-mod notify;
 mod panes;
 mod passwords;
 mod paths;
 mod picker;
-mod pr;
-mod probe;
 mod quick;
 #[cfg(any(test, feature = "tooling"))]
 mod scenes;
 mod selection;
+mod services;
 mod settings;
-mod shell;
 mod sysmon;
 mod tab;
 mod term;
 mod theme;
-mod update;
 mod vt;
 
 use std::path::PathBuf;
 use std::time::Duration;
 
 use rune::{App, AppSpec};
+
+// The background services under their old crate-root paths.
+use services::{activity, bundle, notify, pr, probe, shell, update};
 
 // The rest of the crate and the window tests reach the app's state and handlers from the root.
 pub(crate) use app::*;

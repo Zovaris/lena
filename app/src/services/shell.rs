@@ -13,8 +13,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use portable_pty::CommandBuilder;
 
-const ZSHENV: &str = include_str!("../shell/zsh/.zshenv");
-const SCRIPT: &str = include_str!("../shell/lena.zsh");
+const ZSHENV: &str = include_str!("../../shell/zsh/.zshenv");
+const SCRIPT: &str = include_str!("../../shell/lena.zsh");
 
 /// Writes the scripts under `dir`; the folder to use as `ZDOTDIR` and the script's path.
 pub fn install(dir: &Path) -> std::io::Result<(PathBuf, PathBuf)> {
