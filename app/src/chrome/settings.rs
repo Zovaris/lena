@@ -44,7 +44,7 @@ impl Section {
             Section::Font => "Font",
             Section::Terminal => "Terminal",
             Section::Shortcuts => "Shortcuts",
-            Section::SshHosts => "SSH hosts",
+            Section::SshHosts => "Hosts",
             Section::Passwords => "Passwords",
         }
     }
@@ -56,7 +56,7 @@ impl Section {
             Section::Font => "font",
             Section::Terminal => "terminal",
             Section::Shortcuts => "shortcuts",
-            Section::SshHosts => "ssh-hosts",
+            Section::SshHosts => "hosts",
             Section::Passwords => "passwords",
         }
     }
@@ -152,8 +152,8 @@ pub fn view(s: &State) -> Option<El> {
         Section::Font => font(s),
         Section::Terminal => terminal(s),
         Section::Shortcuts => shortcuts(),
-        Section::SshHosts => soon("Saved SSH hosts to open in a tab with one click."),
-        Section::Passwords => soon("Passwords from the Keychain, typed into a prompt on request."),
+        Section::SshHosts => super::hosts::section(s),
+        Section::Passwords => super::passwords::section(s),
     };
     let content = rune::col()
         .key("settings-content")
@@ -188,11 +188,11 @@ pub fn view(s: &State) -> Option<El> {
     )
 }
 
-fn label(t: &str) -> El {
+pub(super) fn label(t: &str) -> El {
     text(t.to_string()).font(ui(12.0, 500.0)).color(color(p().dim))
 }
 
-fn hint(t: &str) -> El {
+pub(super) fn hint(t: &str) -> El {
     text(t.to_string()).font(ui(11.5, 400.0)).color(color(p().faint))
 }
 
@@ -273,7 +273,7 @@ fn stepper(key: &'static str, value: String, down: fn(&mut State), up: fn(&mut S
         .child(button(format!("{key}-up"), &icons::PLUS, "Increase", up))
 }
 
-fn group(name: &str, body: El) -> El {
+pub(super) fn group(name: &str, body: El) -> El {
     rune::col().w_full().gap(8.0).child(label(name)).child(body)
 }
 
@@ -533,15 +533,6 @@ fn shortcuts() -> El {
                 .map(|(c, rows)| super::help::group("shortcut-group", c, rows)),
         )
         .child(hint("⌘+, ⌘− and ⌘0 make the font bigger, smaller or the default size."))
-}
-
-fn soon(about: &str) -> El {
-    rune::col()
-        .w_full()
-        .gap(6.0)
-        .pt(8.0)
-        .child(text("Coming soon").font(ui(13.0, 500.0)).color(color(p().dim)))
-        .child(hint(about))
 }
 
 #[cfg(test)]

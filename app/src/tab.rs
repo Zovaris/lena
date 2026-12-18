@@ -112,6 +112,11 @@ impl Tab {
         self.add(PaneKind::Shell, Vec::new(), split, wake)
     }
 
+    /// Splits the focused pane, running `argv` in place of a shell, and focuses the new pane.
+    pub fn split_running(&mut self, argv: Vec<String>, split: Split, wake: Option<&Waker>) -> PaneId {
+        self.add(PaneKind::Shell, argv, split, wake)
+    }
+
     /// Opens `tool` in a pane split off the focused one, at the top of the focused pane's
     /// repository for the git tools. A tab keeps one panel per tool: when it already shows
     /// `tool` for the same folder (or the panel has focus), the panel closes; when the focused

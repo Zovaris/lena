@@ -205,3 +205,30 @@ pub static SQUARE_CHECK: Icon = lucide!(
     "square-check",
     r#"<rect width="18" height="18" x="3" y="3" rx="2"/><path d="m9 12 2 2 4-4"/>"#
 );
+pub static HISTORY: Icon = lucide!(
+    "history",
+    r#"<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>"#
+);
+pub static BOOKMARK: Icon = lucide!(
+    "bookmark",
+    r#"<path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/>"#
+);
+pub static PENCIL: Icon = lucide!(
+    "pencil",
+    r#"<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>"#
+);
+pub static TRASH: Icon = lucide!(
+    "trash-2",
+    r#"<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/>"#
+);
+
+/// The icon for where a host comes from: saved in the settings, `~/.ssh/config`, the tailnet,
+/// or a recent connection.
+pub fn host(kind: crate::hosts::Kind) -> &'static Icon {
+    match kind {
+        crate::hosts::Kind::Saved => &BOOKMARK,
+        crate::hosts::Kind::Config => &SERVER,
+        crate::hosts::Kind::Tailscale => &NETWORK,
+        crate::hosts::Kind::Recent => &HISTORY,
+    }
+}

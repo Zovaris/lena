@@ -10,6 +10,7 @@ use rune::{El, Icon, el, icon, row, text};
 use super::{TOP, icon_button, icons, mono, statusbar, ui};
 use crate::State;
 use crate::activity::Activity;
+use crate::hosts::tailscale::Tailnet;
 use crate::probe::{Battery, Place, System, short_command};
 use crate::tab::tilde;
 use crate::theme::{Rgb, backdrop, color, p};
@@ -235,11 +236,42 @@ fn network(system: &System, show: bool) -> Vec<Fact> {
     facts
 }
 
+/// Adds the tailnet to the Network section: its name and state, and how many peers are online.
+pub fn with_tailnet(sections: &mut Vec<Section>, tailnet: Option<&Tailnet>) {
+    let Some(t) = tailnet else { return };
+    let ink = if t.connected() { Ink::Dim } else { Ink::Faint };
+    let name = if t.name.is_empty() {
+        "Tailscale"
+    } else {
+        t.name.as_str()
+    };
+    let mut facts = vec![fact("context-tailnet", &icons::NETWORK, name, ink).note(t.state_label())];
+    if t.connected() {
+        facts.push(
+            fact(
+                "context-peers",
+                &icons::SERVER,
+                format!("{}/{}", t.online(), t.peers.len()),
+                Ink::Dim,
+            )
+            .note("peers online"),
+        );
+    }
+    match sections.iter_mut().find(|s| s.title == "Network") {
+        Some(net) => net.facts.extend(facts),
+        None => sections.push(Section {
+            title: "Network",
+            facts,
+        }),
+    }
+}
+
 /// The panel: a header level with the title bar, then the focused tab's sections, which
 /// scroll with the wheel when the window is too short for all of them.
 pub fn view(s: &State) -> El {
     let tab = &s.tabs[s.active];
-    let sections = sections(&tab.place, tab.activity(), &s.system, s.settings.show_ip);
+    let mut sections = sections(&tab.place, tab.activity(), &s.system, s.settings.show_ip);
+    with_tailnet(&mut sections, s.hosts.tailnet.as_ref());
     let close = icon_button("context-close", "Hide context panel (⌘⇧B)", &icons::PANEL_RIGHT).on_press(toggle);
     let header = row()
         .key("context-header")
@@ -443,5 +475,21 @@ mod tests {
         assert_eq!(values(&secs, "Network"), [statusbar::MASK, statusbar::MASK]);
         let shown = sections(&Place::default(), &Activity::default(), &system(), true);
         assert_eq!(values(&shown, "Network"), ["192.168.1.23", "100.101.7.42"]);
+    }
+
+    #[test]
+    fn the_tailnet_joins_the_network_section_with_its_peers_online() {
+        let mut secs = sections(&Place::default(), &Activity::default(), &system(), true);
+        let mut t = crate::hosts::tailscale::sample();
+        with_tailnet(&mut secs, Some(&t));
+        assert_eq!(
+            values(&secs, "Network"),
+            ["192.168.1.23", "100.101.7.42", "me@example.com", "2/3"]
+        );
+        t.state = "Stopped".into();
+        let mut secs = Vec::new();
+        with_tailnet(&mut secs, Some(&t));
+        assert_eq!(values(&secs, "Network"), ["me@example.com"]);
+        assert_eq!(secs[0].facts[0].note, Some("stopped"));
     }
 }

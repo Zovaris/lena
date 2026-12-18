@@ -1,7 +1,8 @@
 //! The pickers: a fuzzy list over the top of the window. ⌘P lists the project folders in
 //! `$CODES` and opens the chosen one in a new tab; ⌘⇧P, the command palette, lists every action
-//! with its shortcut and runs the chosen one. Typing filters, Up and Down move, Return picks and
-//! Escape closes.
+//! with its shortcut and runs the chosen one; ⌘⇧H lists the hosts and opens an `ssh` tab to the
+//! chosen one (⌘Return: a split), and ⌘⇧K lists the saved passwords and pastes the chosen one.
+//! Typing filters, Up and Down move, Return picks and Escape closes.
 
 use std::path::{Path, PathBuf};
 
@@ -28,6 +29,8 @@ const UI_FAMILY: &str = "System Font, .SF NS, Helvetica Neue";
 pub enum Kind {
     Projects,
     Palette,
+    Hosts,
+    Passwords,
 }
 
 /// What picking an item does.
@@ -36,6 +39,13 @@ pub enum Pick {
     /// Open a new tab in this folder.
     Open(PathBuf),
     Run(Action),
+    /// Run this `ssh` command in a new tab, or in a split beside the focused pane.
+    Connect {
+        argv: Vec<String>,
+        split: bool,
+    },
+    /// Paste the password with this label.
+    Password(String),
 }
 
 /// One line of a picker: what it is called, what it shows on the right, and what picking it
@@ -45,6 +55,10 @@ pub struct Item {
     pub title: String,
     pub detail: String,
     pub pick: Pick,
+    /// Where a host comes from, which picks its icon.
+    pub source: Option<crate::hosts::Kind>,
+    /// Whether the host is online, for Tailscale peers.
+    pub online: Option<bool>,
 }
 
 /// An open picker.
@@ -85,6 +99,8 @@ impl Picker {
                     .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
                 detail: tilde(&dir),
                 pick: Pick::Open(dir),
+                source: None,
+                online: None,
             })
             .collect();
         Picker::new(Kind::Projects, items)
@@ -99,9 +115,46 @@ impl Picker {
                 title: e.title.into(),
                 detail: e.chord.map(|c| c.label()).unwrap_or_default(),
                 pick: Pick::Run(e.action),
+                source: None,
+                online: None,
             })
             .collect();
         Picker::new(Kind::Palette, items)
+    }
+
+    /// Every host, with an icon for where it comes from and whether a Tailscale peer is online.
+    pub fn hosts(hosts: &crate::hosts::Hosts) -> Self {
+        let items = hosts
+            .all()
+            .into_iter()
+            .map(|h| Item {
+                detail: h.detail(),
+                pick: Pick::Connect {
+                    argv: h.argv(),
+                    split: false,
+                },
+                source: Some(h.kind),
+                online: h.online,
+                title: h.name,
+            })
+            .collect();
+        Picker::new(Kind::Hosts, items)
+    }
+
+    /// The saved passwords' labels, those for `host` (the focused pane's) first.
+    pub fn passwords(vault: &crate::passwords::Vault, host: Option<&str>) -> Self {
+        let items = vault
+            .ordered(host)
+            .into_iter()
+            .map(|e| Item {
+                title: e.label.clone(),
+                detail: e.host.clone().unwrap_or_default(),
+                pick: Pick::Password(e.label.clone()),
+                source: None,
+                online: None,
+            })
+            .collect();
+        Picker::new(Kind::Passwords, items)
     }
 
     /// The items that match the query, best first.
@@ -121,7 +174,13 @@ impl Picker {
             Key::Escape => return Response::Close,
             Key::Enter => {
                 return match self.matches().get(self.selected) {
-                    Some(item) => Response::Pick(item.pick.clone()),
+                    Some(item) => Response::Pick(match item.pick.clone() {
+                        Pick::Connect { argv, .. } => Pick::Connect {
+                            argv,
+                            split: ev.mods.cmd,
+                        },
+                        pick => pick,
+                    }),
                     None => Response::Keep,
                 };
             }
@@ -207,6 +266,8 @@ pub fn view(picker: &Picker, size: (f32, f32), left: f32) -> [El; 2] {
     let (placeholder, glyph): (&str, &'static Icon) = match picker.kind {
         Kind::Projects => ("Open a project", &icons::FOLDER),
         Kind::Palette => ("Run a command", &icons::SEARCH),
+        Kind::Hosts => ("Connect to a host", &icons::SERVER),
+        Kind::Passwords => ("Paste a password", &icons::KEY_ROUND),
     };
     let query = if picker.query.is_empty() {
         text(placeholder).font(ui(14.0, 400.0)).color(color(p().faint))
@@ -240,10 +301,12 @@ pub fn view(picker: &Picker, size: (f32, f32), left: f32) -> [El; 2] {
     if matches.is_empty() {
         list = list.child(
             row().h(ROW_H).px(10.0).center_y().child(
-                text(if picker.kind == Kind::Projects && picker.items.is_empty() {
-                    format!("No folders in {}", tilde(&codes_dir()))
-                } else {
-                    "No matches".into()
+                text(match picker.kind {
+                    _ if !picker.items.is_empty() => "No matches".into(),
+                    Kind::Projects => format!("No folders in {}", tilde(&codes_dir())),
+                    Kind::Hosts => "No hosts yet: add one in Settings, Hosts".into(),
+                    Kind::Passwords => "No passwords yet: add one in Settings, Passwords".into(),
+                    Kind::Palette => "No matches".into(),
                 })
                 .font(ui(13.0, 400.0))
                 .color(color(p().faint)),
@@ -262,17 +325,48 @@ pub fn view(picker: &Picker, size: (f32, f32), left: f32) -> [El; 2] {
         .shadow(8.0, 32.0, color([0, 0, 0]).alpha(0.45))
         .clip_rounded(10.0)
         .child(field)
-        .child(list);
+        .child(list)
+        .children(footer(picker.kind));
     [scrim, panel]
 }
 
-/// Line `i` of the list: an icon for projects, the title, and the path or shortcut on the right.
-/// A press picks it.
+/// What Return does, under the hosts and passwords.
+fn footer(kind: Kind) -> Option<El> {
+    let hint = match kind {
+        Kind::Hosts => "↩ opens a tab   ⌘↩ opens a split",
+        Kind::Passwords => "↩ pastes it into the focused pane; it is never shown",
+        Kind::Projects | Kind::Palette => return None,
+    };
+    Some(
+        row()
+            .key("picker-footer")
+            .h(28.0)
+            .px(14.0)
+            .center_y()
+            .border_sides([1.0, 0.0, 0.0, 0.0], color(p().line))
+            .child(text(hint).font(ui(11.5, 400.0)).color(color(p().faint))),
+    )
+}
+
+/// Line `i` of the list: an icon but in the palette, the title (with a dot for an online or
+/// offline peer), and the path, address or shortcut on the right. A press picks it.
 fn line(i: usize, item: &Item, selected: bool, kind: Kind, glyph: &'static Icon) -> El {
     let ink = if selected { p().fg } else { p().dim };
-    let lead = (kind == Kind::Projects).then(|| icon(glyph, 14.0).color(color(p().faint)).icon_stroke_scale(0.875));
+    let lead = (kind != Kind::Palette).then(|| {
+        icon(item.source.map_or(glyph, icons::host), 14.0)
+            .color(color(p().faint))
+            .icon_stroke_scale(0.875)
+    });
+    let online = item.online.map(|on| {
+        let dot = el().key(format!("picker-online-{i}")).size(6.0, 6.0).radius(3.0);
+        if on {
+            dot.fill(color(p().dim)).label("online")
+        } else {
+            dot.border(1.0, color(p().faint)).label("offline")
+        }
+    });
     let detail = match kind {
-        Kind::Projects => text(item.detail.as_str())
+        Kind::Projects | Kind::Hosts | Kind::Passwords => text(item.detail.as_str())
             .font(ui(12.0, 400.0))
             .color(color(p().faint))
             .max_lines(1)
@@ -295,6 +389,7 @@ fn line(i: usize, item: &Item, selected: bool, kind: Kind, glyph: &'static Icon)
                 .color(color(ink))
                 .max_lines(1),
         )
+        .children(online)
         .child(el().grow(1.0))
         .child(detail)
         .on_press(move |s: &mut State, tx: &mut rune::Tx| {

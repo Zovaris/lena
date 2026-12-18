@@ -15,10 +15,12 @@ mod find;
 mod fuzzy;
 mod gitview;
 mod gutter;
+mod hosts;
 mod keys;
 mod links;
 mod notify;
 mod panes;
+mod passwords;
 mod picker;
 mod pr;
 mod probe;
@@ -144,6 +146,23 @@ const SCENES: &[Scene] = &[
         s.update = update::Status::NoReleases;
     }),
     ("git-view", git_view_scene),
+    ("hosts", hosts_scene),
+    ("hosts-settings", |s| {
+        chrome_scene(s);
+        s.hosts = hosts::sample();
+        s.modal = true;
+        s.section = chrome::settings::Section::SshHosts;
+    }),
+    ("passwords", |s| {
+        chrome_scene(s);
+        s.vault = passwords::sample();
+        s.modal = true;
+        s.section = chrome::settings::Section::Passwords;
+    }),
+    ("password-prompt", |s| {
+        scene(s, SUDO);
+        s.vault = passwords::sample();
+    }),
     ("palette", |s| {
         scene(s, PROMPT);
         s.picker = Some(Picker::palette());
@@ -372,6 +391,16 @@ fn git_view_scene(s: &mut State) {
     tab.focused_mut().git = Some(Box::new(gitview::sample()));
 }
 
+/// The connect picker over the Full layout, with hosts from every source and the tailnet in
+/// the context panel.
+fn hosts_scene(s: &mut State) {
+    chrome_scene(s);
+    s.settings.layout = settings::Layout::Full;
+    s.settings.context_panel = true;
+    s.hosts = hosts::sample();
+    s.picker = Some(Picker::hosts(&s.hosts));
+}
+
 /// The chrome scene with the active tab on SSH and a low battery.
 fn ssh_scene(s: &mut State) {
     chrome_scene(s);
@@ -396,6 +425,10 @@ exec cat"#;
 
 /// A remote prompt, then `cat` to stay open.
 const REMOTE: &str = r#"printf 'Last login: Tue Dec 15 09:12:44 2026 from 10.0.4.1\r\n\033[31mdeploy@web-1\033[0m:\033[34m~\033[0m$ uptime\r\n 14:32:07 up 41 days,  3:02,  1 user,  load average: 0.08, 0.11, 0.09\r\n\033[31mdeploy@web-1\033[0m:\033[34m~\033[0m$ '
+exec cat"#;
+
+/// `sudo` asking for a password; the scene's saved passwords offer one.
+const SUDO: &str = r#"printf '\033[1m$\033[0m sudo softwareupdate -l\r\n[sudo] password for me: '
 exec cat"#;
 
 /// An inactive tab that prints one line and waits.
@@ -486,6 +519,10 @@ pub struct State {
     /// The last update check's answer, and the check while it runs.
     update: update::Status,
     check: Option<update::Check>,
+    /// The hosts to connect to, and the Tailscale status.
+    hosts: hosts::Hosts,
+    /// The saved passwords' labels; their secrets stay in the Keychain.
+    vault: passwords::Vault,
 }
 
 impl State {
@@ -576,7 +613,16 @@ impl State {
     /// Opens a tab after the active one in `here` (the app's folder when `None`) and switches
     /// to it.
     fn open_tab_in(&mut self, here: Option<PathBuf>) {
-        let mut tab = Tab::new(Vec::new(), here, self.tabs[self.active].requested.get());
+        self.open_tab_with(Vec::new(), here);
+    }
+
+    /// Opens a tab after the active one running `argv` (an `ssh` command, say) and switches to it.
+    fn open_tab_running(&mut self, argv: Vec<String>) {
+        self.open_tab_with(argv, None);
+    }
+
+    fn open_tab_with(&mut self, argv: Vec<String>, here: Option<PathBuf>) {
+        let mut tab = Tab::new(argv, here, self.tabs[self.active].requested.get());
         tab.scrollback = self.settings.scrollback;
         if let Some(wake) = &self.wake {
             tab.start(wake.clone());
@@ -693,18 +739,24 @@ impl State {
                 self.watch();
             }
             Action::Tool(tool) => self.open_tool(tool, Split::Right),
-            Action::Projects | Action::Palette => {
-                let kind = if action == Action::Projects {
-                    picker::Kind::Projects
-                } else {
-                    picker::Kind::Palette
+            Action::Projects | Action::Palette | Action::Connect | Action::PastePassword => {
+                let host = tab.place.ssh.clone();
+                let kind = match action {
+                    Action::Projects => picker::Kind::Projects,
+                    Action::Connect => picker::Kind::Hosts,
+                    Action::PastePassword => picker::Kind::Passwords,
+                    _ => picker::Kind::Palette,
                 };
                 self.modal = false;
                 self.help = None;
                 self.picker = match &self.picker {
                     Some(p) if p.kind == kind => None,
-                    _ if kind == picker::Kind::Projects => Some(Picker::projects()),
-                    _ => Some(Picker::palette()),
+                    _ => Some(match kind {
+                        picker::Kind::Projects => Picker::projects(),
+                        picker::Kind::Hosts => Picker::hosts(&self.hosts),
+                        picker::Kind::Passwords => Picker::passwords(&self.vault, host.as_deref()),
+                        picker::Kind::Palette => Picker::palette(),
+                    }),
                 };
             }
             Action::CopyMode => {
@@ -818,6 +870,8 @@ fn init() -> State {
         monitor: sysmon::Monitor::default(),
         update: update::Status::default(),
         check: None,
+        hosts: hosts::Hosts::default(),
+        vault: passwords::Vault::default(),
     }
 }
 
@@ -840,6 +894,8 @@ fn setup(s: &mut State, wake: Waker) {
             Err(e) => eprintln!("terminal: cannot start the status probe: {e}"),
         }
         notify::listen(wake.clone());
+        s.hosts = hosts::Hosts::load(wake.clone());
+        s.vault = passwords::Vault::load();
         s.channels.push(Box::new(notify::System));
     }
     s.wake = Some(wake);
@@ -861,6 +917,9 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
     if let Some(report) = s.probe.as_ref().and_then(Probe::latest) {
         for pane in s.tabs.iter_mut().flat_map(|t| t.panes.iter_mut()) {
             if let Some(place) = pane.pid().and_then(|pid| report.places.get(&pid)) {
+                if let Some(host) = place.ssh.as_deref().filter(|_| place.ssh != pane.place.ssh) {
+                    s.hosts.remember(host);
+                }
                 pane.place = place.clone();
             }
         }
@@ -870,6 +929,7 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
     changed |= track(s);
     changed |= chrome::help::poll(s);
     changed |= sysmon::poll(s);
+    changed |= s.hosts.poll();
     let title = s.tabs[s.active].title();
     if title != s.title {
         tx.set_title(title.clone());
@@ -1006,7 +1066,9 @@ fn window_shortcut(s: &mut State, c: char, tx: &mut Tx) -> Option<bool> {
 /// A key while a picker is open: ⌘P and ⌘⇧P switch or close it, any other key stays in it.
 /// Picking a project opens it in a new tab; picking an action closes the picker and runs it.
 fn on_picker_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if let Some(action @ (Action::Projects | Action::Palette)) = actions::of(ev) {
+    if let Some(action @ (Action::Projects | Action::Palette | Action::Connect | Action::PastePassword)) =
+        actions::of(ev)
+    {
         return perform(s, action, tx);
     }
     let Some(picker) = &mut s.picker else { return false };
@@ -1020,6 +1082,12 @@ fn on_picker_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 picker::Pick::Run(action) => {
                     perform(s, action, tx);
                 }
+                picker::Pick::Connect { argv, split: false } => s.open_tab_running(argv),
+                picker::Pick::Connect { argv, split: true } => {
+                    s.tabs[s.active].split_running(argv, Split::Right, s.wake.as_ref());
+                    s.watch();
+                }
+                picker::Pick::Password(label) => passwords::paste(s, &label),
             }
         }
     }
@@ -1216,6 +1284,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(find::view(pane, origin, w))
         .children(copymode::view(pane, origin, w))
         .children(quick::view(pane, origin))
+        .children(chrome::passwords::prompt_hint(s, pane, origin))
         .children(bars)
         .children(chrome::hover_card(s))
         .children(

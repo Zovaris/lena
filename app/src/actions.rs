@@ -39,6 +39,10 @@ pub enum Action {
     Tool(Tool),
     Projects,
     Palette,
+    /// Lists the hosts to open an `ssh` tab (or split) to.
+    Connect,
+    /// Lists the saved passwords to paste one into the focused pane.
+    PastePassword,
     Drawer,
     CopyMode,
     QuickSelect,
@@ -204,6 +208,7 @@ pub const ACTIONS: &[Entry] = &[
     entry(A::Palette, "Command palette", Chord::cmd(Char('p')).shift()),
     entry(A::Projects, "Open project", Chord::cmd(Char('p'))),
     entry(A::NewTab, "New tab", Chord::cmd(Char('t'))),
+    entry(A::Connect, "Connect to host", Chord::cmd(Char('h')).shift()),
     entry(A::ClosePane, "Close pane", Chord::cmd(Char('w'))),
     entry(A::NextTab, "Next tab", Chord::cmd(Char(']')).shift()),
     entry(A::PrevTab, "Previous tab", Chord::cmd(Char('[')).shift()),
@@ -254,6 +259,7 @@ pub const ACTIONS: &[Entry] = &[
     entry(A::FindPrev, "Find previous", Chord::cmd(Char('g')).shift()),
     entry(A::Copy, "Copy", Chord::cmd(Char('c'))),
     entry(A::Paste, "Paste", Chord::cmd(Char('v'))),
+    entry(A::PastePassword, "Paste password", Chord::cmd(Char('k')).shift()),
     entry(A::CopyMode, "Copy mode", Chord::cmd(Char('c')).shift()),
     entry(A::QuickSelect, "Quick select", Chord::cmd(Char(' ')).shift()),
     entry(A::PrevPrompt, "Scroll to previous prompt", Chord::cmd(Up)),
@@ -323,11 +329,11 @@ pub fn category(action: Action) -> Category {
     use Category as C;
     match action {
         A::Palette | A::Projects | A::Settings | A::Help | A::CheckUpdates => C::General,
-        A::NewTab | A::NextTab | A::PrevTab | A::GoToTab(_) | A::LastTab => C::Tabs,
+        A::NewTab | A::Connect | A::NextTab | A::PrevTab | A::GoToTab(_) | A::LastTab => C::Tabs,
         A::ClosePane | A::Split(_) | A::Focus(_) | A::Resize(_) | A::Zoom | A::Drawer | A::Tool(_) => C::Panes,
         A::ToggleSidebar | A::ContextPanel | A::FocusMode => C::Window,
         A::Find | A::FindNext | A::FindPrev => C::Search,
-        A::Copy | A::Paste | A::CopyMode | A::QuickSelect => C::Clipboard,
+        A::Copy | A::Paste | A::PastePassword | A::CopyMode | A::QuickSelect => C::Clipboard,
         A::PrevPrompt
         | A::NextPrompt
         | A::CopyOutput
@@ -429,6 +435,8 @@ mod tests {
     fn command_block_shortcuts() {
         assert_eq!(cmd(Key::Command('U')), Some(A::CopyOutput));
         assert_eq!(cmd(Key::Command('Y')), Some(A::CopyCommand));
+        assert_eq!(cmd(Key::Command('H')), Some(A::Connect));
+        assert_eq!(cmd(Key::Command('K')), Some(A::PastePassword));
         assert_eq!(cmd(Key::Command('R')), Some(A::Rerun));
         assert_eq!(press(Key::Up, true, true, false, false), Some(A::PrevFailed));
         assert_eq!(press(Key::Down, true, true, false, false), Some(A::NextFailed));
