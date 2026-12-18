@@ -1,5 +1,5 @@
-//! The command blocks' marks in a pane's left padding: a thin bar beside each command and its
-//! output, red-tinted when it failed, and how long a slow command took at its end. Hovering a
+//! The command blocks' marks in a pane's left padding: a short tick beside each prompt row (not a
+//! line down the whole block), red when the command failed, and how long a slow command took at its end. Hovering a
 //! mark lights its block; a click picks it for the block actions. Only the blocks on screen are
 //! drawn, so the cost does not grow with the scrollback.
 
@@ -34,15 +34,17 @@ pub fn view(pane: &Pane) -> Vec<El> {
                     .inert(),
             );
         }
-        out.push(
-            rune::el()
-                .key(format!("block-mark-{}-{}", pane.id, b.id))
-                .absolute(2.0, y + 1.0)
-                .size(2.0, (h - 2.0).max(1.0))
-                .radius(1.0)
-                .fill(mark_color(b, lit))
-                .inert(),
-        );
+        if let Some((mark_y, mark_h)) = mark_rect(b) {
+            out.push(
+                rune::el()
+                    .key(format!("block-mark-{}-{}", pane.id, b.id))
+                    .absolute(2.0, mark_y)
+                    .size(2.0, mark_h)
+                    .radius(1.0)
+                    .fill(mark_color(b, lit))
+                    .inert(),
+            );
+        }
         let (pane_id, id) = (pane.id, b.id);
         out.push(
             rune::el()
@@ -72,6 +74,11 @@ pub fn view(pane: &Pane) -> Vec<El> {
         }
     }
     out
+}
+
+/// The tick at a block's prompt row, in pane points; `None` when the prompt row is off screen.
+fn mark_rect(b: &Shown) -> Option<(f32, f32)> {
+    (b.top >= 0).then(|| (PAD + b.top as f32 * cell_h() + cell_h() * 0.25, cell_h() * 0.5))
 }
 
 fn mark_color(b: &Shown, lit: bool) -> rune::Color {
@@ -135,5 +142,29 @@ pub fn act(pane: &mut Pane, action: Action) -> Outcome {
             Outcome::Done
         }
         _ => Outcome::Unhandled,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn shown(top: i64, bottom: i64) -> Shown {
+        Shown {
+            id: 1,
+            top,
+            bottom,
+            exit: Some(1),
+            running: false,
+            took: None,
+        }
+    }
+
+    #[test]
+    fn the_mark_is_a_short_tick_at_the_prompt_row_not_a_bar_down_the_block() {
+        let (y, h) = mark_rect(&shown(3, 40)).unwrap();
+        assert!(y >= PAD + 3.0 * cell_h() && y + h <= PAD + 4.0 * cell_h());
+        assert!(h < cell_h());
+        assert_eq!(mark_rect(&shown(-2, 10)), None);
     }
 }
