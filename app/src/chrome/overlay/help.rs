@@ -7,7 +7,7 @@ use rune::{El, Key, KeyEvent, Tx, el, icon, row, text};
 
 use crate::State;
 use crate::actions::{ACTIONS, Category, Entry, category};
-use crate::chrome::controls::shortcut;
+use crate::chrome::controls::keycap;
 use crate::chrome::{icons, mono, ui};
 use crate::fuzzy;
 use crate::theme::{color, p};
@@ -228,7 +228,7 @@ pub(super) fn group(prefix: &str, c: Category, rows: Vec<&'static Entry>) -> El 
                             .font(ui(11.0, 400.0))
                             .color(color(p().faint))
                     },
-                    |c| shortcut(c.label()),
+                    |c| keycap(c.label()),
                 ))
         }))
 }

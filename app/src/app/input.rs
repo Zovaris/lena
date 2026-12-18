@@ -6,7 +6,7 @@ use rune::{Drag, Ime, Key, KeyEvent, Phase, Tx};
 
 use crate::actions::{self, Action};
 use crate::app::*;
-use crate::intent::Intents;
+use crate::intent::{Intent, Intents};
 use crate::panes::{Pane, Split};
 use crate::picker::{Picker, Response};
 use crate::selection::{Point, Selection, Unit};
@@ -259,6 +259,10 @@ fn respond(s: &mut State, response: Response, tx: &mut Tx) {
 impl Intents for State {
     fn act(&mut self, action: Action, tx: &mut Tx) -> bool {
         perform(self, action, tx)
+    }
+
+    fn ask(&mut self, intent: Intent, tx: &mut Tx) {
+        super::ask::ask(self, intent, tx);
     }
 
     fn picker(&mut self) -> &mut Option<Picker> {

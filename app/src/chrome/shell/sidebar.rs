@@ -8,9 +8,11 @@ use crate::chrome::Surface;
 use rune::{El, el, icon, row, text, text_input};
 
 use crate::State;
-use crate::chrome::controls::{icon_box, icon_button, shortcut};
+use crate::chrome::ask;
+use crate::chrome::controls::{icon_box, icon_button, keycap};
 use crate::chrome::{SIDEBAR_W, TOP, activity_mark, hover_preview, icons, kind_icon, label, mono, ui};
 use crate::groups::{GroupId, Origin};
+use crate::intent::{Intent, Intents};
 use crate::panes::Pane;
 use crate::tab::Tab;
 use crate::theme::{color, p};
@@ -64,7 +66,7 @@ pub fn view(s: &State) -> El {
         .on_press(crate::chrome::intent(crate::actions::Action::NewTab))
         .child(icon_box(icon(&icons::PLUS, 14.0).color(color(p().faint))))
         .child(text("New tab").font(ui(13.0, 400.0)).color(color(p().faint)).grow(1.0))
-        .child(shortcut("⌘T"));
+        .child(keycap("⌘T"));
     rune::col()
         .key("sidebar")
         .w(SIDEBAR_W)
@@ -212,7 +214,7 @@ fn group_view(s: &State, at: usize, id: GroupId, tabs: &[usize]) -> El {
         } else {
             format!("Collapse {name}")
         })
-        .on_press(move |s: &mut State| s.groups.toggle(id))
+        .on_press(ask(Intent::ToggleGroup(id)))
         .child(
             icon(
                 if collapsed {
@@ -236,13 +238,13 @@ fn group_view(s: &State, at: usize, id: GroupId, tabs: &[usize]) -> El {
             .color(color(p().fg))
             .label("Group name")
             .on_edit(|s: &mut State| &mut s.groups.renaming.as_mut().expect("renaming").edit)
-            .on_submit(|s: &mut State, _: &mut rune::Tx| s.finish_rename(true)),
+            .on_submit(ask(Intent::FinishRename)),
         None => text(name.clone())
             .key(format!("group-name-{id}"))
             .font(ui(12.0, 600.0))
             .color(color(p().dim))
             .max_lines(1)
-            .on_double_press(move |s: &mut State| s.start_rename(id)),
+            .on_double_press(ask(Intent::StartRename(id))),
     };
     let meta = |glyph: Option<&'static rune::Icon>, label: String, ink| {
         row()
@@ -278,7 +280,7 @@ fn group_view(s: &State, at: usize, id: GroupId, tabs: &[usize]) -> El {
             .hover(color(p().line2))
             .group_opacity(0.0, 1.0)
             .label(format!("Close {name}"))
-            .on_press(move |s: &mut State, tx: &mut rune::Tx| s.ask_close_group(id, tx))
+            .on_press(ask(Intent::CloseGroup(id)))
             .child(icon(&icons::X, 12.0).color(color(p().dim)))
     });
     let header = row()
@@ -289,7 +291,16 @@ fn group_view(s: &State, at: usize, id: GroupId, tabs: &[usize]) -> El {
         .center_y()
         .hover_group()
         .label(name)
-        .on_payload_drop_as(move |s: &mut State, d: &TabDrag, _, _: &mut rune::Tx| s.move_tab(d.0, id, None))
+        .on_payload_drop_as(move |s: &mut State, d: &TabDrag, _, tx: &mut rune::Tx| {
+            s.ask(
+                Intent::MoveTab {
+                    tab: d.0,
+                    to: id,
+                    before: None,
+                },
+                tx,
+            )
+        })
         .child(title)
         .child(chevron)
         .child(el().grow(1.0))
@@ -365,7 +376,7 @@ fn pane_row(s: &State, i: usize, tab: &Tab, id: crate::panes::PaneId, group: Opt
         .center_y()
         .hover(color(p().hover))
         .label(format!("Focus {title}"))
-        .on_press(move |s: &mut State| s.focus_pane(i, id))
+        .on_press(ask(Intent::FocusPane(i, id)))
         .child(
             text(title)
                 .font(ui(12.5, 400.0))
@@ -398,11 +409,7 @@ fn tab_row(s: &State, i: usize, group: Option<Option<&Origin>>) -> El {
             .center_y()
             .hover(color(p().line2))
             .label("Show panes")
-            .on_press(move |s: &mut State| {
-                if let Some(tab) = s.tabs.get_mut(i) {
-                    tab.group.expanded = Some(true);
-                }
-            })
+            .on_press(ask(Intent::ShowPanes(i, true)))
             .child(text(panes.to_string()).font(mono(12.0, 400.0)).color(color(p().faint)))
             .child(icon(&icons::PANEL_LEFT, 12.0).color(color(p().faint)))
     });
@@ -415,11 +422,7 @@ fn tab_row(s: &State, i: usize, group: Option<Option<&Origin>>) -> El {
             .hover(color(p().line2))
             .group_opacity(0.0, 1.0)
             .label("Hide panes")
-            .on_press(move |s: &mut State| {
-                if let Some(tab) = s.tabs.get_mut(i) {
-                    tab.group.expanded = Some(false);
-                }
-            })
+            .on_press(ask(Intent::ShowPanes(i, false)))
             .child(icon(&icons::CHEVRON_DOWN, 12.0).color(color(p().faint)))
     });
     let close = el()
@@ -431,7 +434,7 @@ fn tab_row(s: &State, i: usize, group: Option<Option<&Origin>>) -> El {
         .hover(color(p().line2))
         .group_opacity(0.0, 1.0)
         .label(format!("Close {title}"))
-        .on_press(move |s: &mut State, tx: &mut rune::Tx| s.close_or_quit(i, tx))
+        .on_press(ask(Intent::CloseTab(i)))
         .child(icon(&icons::X, 12.0).color(color(p().dim)));
     let mut tab_row = row()
         .key(format!("tab-{i}"))
@@ -442,17 +445,24 @@ fn tab_row(s: &State, i: usize, group: Option<Option<&Origin>>) -> El {
         .center_y()
         .hover_group()
         .label(title.clone())
-        .on_press(move |s: &mut State| s.active = i)
+        .on_press(ask(Intent::SelectTab(i)))
         .drag_payload(TabDrag(i))
         .drag_preview_label(title.clone())
-        .on_payload_drop_as(move |s: &mut State, d: &TabDrag, _, _: &mut rune::Tx| {
+        .on_payload_drop_as(move |s: &mut State, d: &TabDrag, _, tx: &mut rune::Tx| {
             // Dropped on a tab, it takes that tab's place: before it from below, after it
             // from above.
-            let Some(group) = s.tabs.get(i).map(|t| t.group.id) else {
+            let Some(to) = s.tabs.get(i).map(|t| t.group.id) else {
                 return;
             };
             let before = if d.0 < i { i + 1 } else { i };
-            s.move_tab(d.0, group, Some(before));
+            s.ask(
+                Intent::MoveTab {
+                    tab: d.0,
+                    to,
+                    before: Some(before),
+                },
+                tx,
+            );
         })
         .child(kind_icon(tab, active))
         .child(

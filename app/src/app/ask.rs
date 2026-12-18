@@ -1,0 +1,112 @@
+//! Carries out the [`Intent`]s the chrome emits.
+
+use rune::Tx;
+
+use crate::app::State;
+use crate::intent::{Intent, Switch};
+use crate::settings::Tint;
+
+pub(crate) fn ask(s: &mut State, intent: Intent, tx: &mut Tx) {
+    match intent {
+        Intent::SelectTab(i) => {
+            if i < s.tabs.len() {
+                s.active = i;
+            }
+        }
+        Intent::CloseTab(i) => s.close_or_quit(i, tx),
+        Intent::FocusPane(i, id) => s.focus_pane(i, id),
+        Intent::ZoomPane(id) => {
+            let tab = &mut s.tabs[s.active];
+            tab.layout.focus = id;
+            tab.layout.toggle_zoom();
+        }
+        Intent::ShowPanes(i, open) => {
+            if let Some(tab) = s.tabs.get_mut(i) {
+                tab.group.expanded = Some(open);
+            }
+        }
+        Intent::ToggleGroup(id) => s.groups.toggle(id),
+        Intent::CloseGroup(id) => s.ask_close_group(id, tx),
+        Intent::StartRename(id) => s.start_rename(id),
+        Intent::FinishRename => s.finish_rename(true),
+        Intent::MoveTab { tab, to, before } => s.move_tab(tab, to, before),
+        Intent::SettingsSection(section) => s.section = section,
+        Intent::SetLayout(layout) => s.set_layout(layout),
+        Intent::SetTheme(theme) => {
+            s.settings.theme = theme;
+            s.changed(&["theme"]);
+        }
+        Intent::SetFont(font) => {
+            s.settings.font = font;
+            s.changed(&["font"]);
+        }
+        Intent::StepFontSize(by) => s.step_font_size(f32::from(by)),
+        Intent::Flip(switch) => flip(s, switch),
+        Intent::SaveHost => {
+            s.hosts.save_draft();
+        }
+        Intent::CancelHost => s.hosts.draft = crate::hosts::Draft::default(),
+        Intent::Connect(argv) => {
+            crate::chrome::settings_view::close(s, tx);
+            s.open_tab_running(argv);
+        }
+        Intent::EditHost(name) => s.hosts.edit(&name),
+        Intent::RemoveHost(name) => s.hosts.remove(&name),
+        Intent::SavePassword => {
+            s.vault.save_draft();
+        }
+        Intent::ForgetPassword(label) => {
+            if let Err(e) = s.vault.remove(&label) {
+                eprintln!("lena: cannot remove the password \"{label}\" from the Keychain: {e}");
+            }
+        }
+    }
+}
+
+/// Turns a setting on or off and writes it to the config.
+fn flip(s: &mut State, switch: Switch) {
+    let st = &mut s.settings;
+    let key = match switch {
+        Switch::PaneCaptions => {
+            st.pane_captions = !st.pane_captions;
+            "pane-captions"
+        }
+        Switch::GroupTabs => {
+            st.group_tabs = !st.group_tabs;
+            "group-tabs"
+        }
+        Switch::TranslucentChrome => {
+            st.translucent_chrome = !st.translucent_chrome;
+            "translucent-chrome"
+        }
+        Switch::HideWindowButtons => {
+            st.hide_window_buttons = !st.hide_window_buttons;
+            "hide-window-buttons"
+        }
+        Switch::Ligatures => {
+            st.ligatures = !st.ligatures;
+            "ligatures"
+        }
+        Switch::SshTint => {
+            st.ssh_tint = match st.ssh_tint {
+                Tint::Off => Tint::Theme,
+                _ => Tint::Off,
+            };
+            "ssh-tint"
+        }
+        Switch::ShowIp => {
+            st.show_ip = !st.show_ip;
+            "show-ip"
+        }
+        Switch::ShellIntegration => {
+            st.shell_integration = !st.shell_integration;
+            "shell-integration"
+        }
+        Switch::Item(item) => {
+            let on = st.status_items.shows(item);
+            st.status_items.set(item, !on);
+            item.key()
+        }
+    };
+    s.changed(&[key]);
+}

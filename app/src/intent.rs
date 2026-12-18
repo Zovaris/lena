@@ -1,15 +1,87 @@
 //! What the chrome and the pickers ask the app for. They emit intents through [`Intents`]
-//! instead of calling the app's dispatch, and the app decides how each is carried out.
+//! instead of calling the app's dispatch or changing its state, and the app decides how each is
+//! carried out.
 
 use rune::Tx;
 
 use crate::actions::Action;
+use crate::chrome::settings_view::Section;
+use crate::groups::GroupId;
+use crate::panes::PaneId;
 use crate::picker::{Picker, Response};
+use crate::settings::{Item, Layout};
+use crate::theme::{Font, Theme};
+
+/// A setting the settings page turns on or off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Switch {
+    PaneCaptions,
+    GroupTabs,
+    TranslucentChrome,
+    HideWindowButtons,
+    Ligatures,
+    SshTint,
+    ShowIp,
+    ShellIntegration,
+    /// A part of the status bar.
+    Item(Item),
+}
+
+/// A request from the chrome that no shortcut stands for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Intent {
+    /// Makes the tab at this index the active one.
+    SelectTab(usize),
+    /// Closes the tab at this index, and the window with the last one.
+    CloseTab(usize),
+    /// Makes a tab active and focuses one of its panes.
+    FocusPane(usize, PaneId),
+    /// Focuses a pane of the active tab and zooms it, or unzooms it.
+    ZoomPane(PaneId),
+    /// Lists a tab's panes under it in the sidebar (true) or folds them (false).
+    ShowPanes(usize, bool),
+    /// Collapses or expands a group.
+    ToggleGroup(GroupId),
+    /// Closes a group, asking first when one of its tabs is busy.
+    CloseGroup(GroupId),
+    StartRename(GroupId),
+    /// Ends a rename, keeping the new name.
+    FinishRename,
+    /// Moves a tab into a group, before the tab at this index or at the group's end.
+    MoveTab {
+        tab: usize,
+        to: GroupId,
+        before: Option<usize>,
+    },
+    /// Shows a page of the settings.
+    SettingsSection(Section),
+    SetLayout(Layout),
+    SetTheme(Theme),
+    SetFont(Font),
+    /// Changes the font size by this many points.
+    StepFontSize(i8),
+    Flip(Switch),
+    /// Saves the host being typed in the settings.
+    SaveHost,
+    /// Drops the host being typed.
+    CancelHost,
+    /// Closes the settings and opens a tab running this `ssh` command line.
+    Connect(Vec<String>),
+    /// Loads a saved host into the form.
+    EditHost(String),
+    RemoveHost(String),
+    /// Saves the password being typed to the Keychain.
+    SavePassword,
+    /// Removes a saved password from the Keychain.
+    ForgetPassword(String),
+}
 
 /// The app as the interface sees it.
 pub trait Intents: 'static {
     /// Runs `action` as its shortcut would; false when it did not apply.
     fn act(&mut self, action: Action, tx: &mut Tx) -> bool;
+    /// Does what the chrome asks for.
+    fn ask(&mut self, intent: Intent, tx: &mut Tx);
     /// The open picker, if any.
     fn picker(&mut self) -> &mut Option<Picker>;
     /// Does what a picker's response asks: close it, open what was picked, and so on.

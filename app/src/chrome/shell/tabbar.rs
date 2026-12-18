@@ -15,8 +15,10 @@ use crate::chrome::Surface;
 use rune::{Cx, El, PopupItem, PopupMenu, Tx, el, icon, row, text};
 
 use crate::State;
+use crate::chrome::ask;
 use crate::chrome::controls::icon_button;
 use crate::chrome::{LIGHTS_W, TOP, activity_mark, hover_preview, icons, kind_icon, label, mono, ui};
+use crate::intent::{Intent, Intents};
 use crate::theme::{color, p};
 
 const TAB_H: f32 = 26.0;
@@ -61,11 +63,9 @@ fn open_list(s: &mut State, tx: &mut Tx) {
         PopupItem::new(i.to_string(), title).checked(i == s.active)
     });
     let menu = PopupMenu::new().items(items);
-    tx.popup_menu(menu, "tab-overflow", |s: &mut State, picked, _| {
-        if let Some(i) = picked.and_then(|id| id.parse::<usize>().ok())
-            && i < s.tabs.len()
-        {
-            s.active = i;
+    tx.popup_menu(menu, "tab-overflow", |s: &mut State, picked, tx| {
+        if let Some(i) = picked.and_then(|id| id.parse::<usize>().ok()) {
+            s.ask(Intent::SelectTab(i), tx);
         }
     });
 }
@@ -172,11 +172,12 @@ fn top_tab(s: &State, i: usize, width: Option<f32>) -> El {
         .on_press(move |s: &mut State, tx: &mut rune::Tx| {
             // The button is hidden until the pointer is on it; a press it never showed for
             // picks the tab instead.
-            if s.over_close == Some(i) {
-                s.close_or_quit(i, tx);
+            let intent = if s.over_close == Some(i) {
+                Intent::CloseTab(i)
             } else {
-                s.active = i;
-            }
+                Intent::SelectTab(i)
+            };
+            s.ask(intent, tx);
         })
         .child(icon(&icons::X, 11.0).color(color(p().dim)));
     // No close button at rest: it shows over the end of the title while the pointer is on the
@@ -211,7 +212,7 @@ fn top_tab(s: &State, i: usize, width: Option<f32>) -> El {
         .hover_group()
         .no_window_drag()
         .label(title.clone())
-        .on_press(move |s: &mut State| s.active = i)
+        .on_press(ask(Intent::SelectTab(i)))
         .child(kind_icon(tab, active))
         .child(
             text(title.clone())

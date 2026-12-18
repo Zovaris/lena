@@ -8,6 +8,7 @@ use rune::{El, el, icon, row, text};
 
 use crate::State;
 use crate::chrome::{Kind, icons, kind, mono};
+use crate::intent::{Intent, Intents};
 use crate::panes::{Pane, PaneKind, Rect};
 use crate::tab::tilde;
 use crate::theme::{CAPTION_H, Rgb, color, p};
@@ -78,12 +79,8 @@ pub fn view(pane: &Pane, rect: Rect, at: usize, of: usize, focused: bool) -> El 
         .border_sides([0.0, 0.0, 1.0, 0.0], color(pal.line))
         .clip_rounded(0.0)
         .label(format!("Focus {program}"))
-        .on_press(move |s: &mut State| s.tabs[s.active].layout.focus = id)
-        .on_double_press(move |s: &mut State| {
-            let tab = &mut s.tabs[s.active];
-            tab.layout.focus = id;
-            tab.layout.toggle_zoom();
-        })
+        .on_press(move |s: &mut State, tx: &mut rune::Tx| s.ask(Intent::FocusPane(s.active, id), tx))
+        .on_double_press(crate::chrome::ask(Intent::ZoomPane(id)))
         .child(icon(glyph(k), 13.0).color(color(glyph_ink)).icon_stroke_scale(0.875))
         .child(text(program).font(mono(12.0, 700.0)).color(color(strong)).max_lines(1))
         .children(context.map(|c| {

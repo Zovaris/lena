@@ -6,18 +6,17 @@ use rune::{Align, El, Side, el, icon, row, secret_input, text};
 
 use crate::State;
 use crate::actions::Action;
-use crate::chrome::controls::shortcut;
-use crate::chrome::form::{boxed, button, field, group, hint, label, row_button};
-use crate::chrome::{icons, ui};
+use crate::chrome::controls::button;
+use crate::chrome::controls::keycap;
+use crate::chrome::form::{boxed, field, group, hint, label, row_button};
+use crate::chrome::{ask, icons, ui};
+use crate::intent::Intent;
 use crate::panes::Pane;
 use crate::passwords::Entry;
 use crate::theme::{cell_h, cell_w, color, p};
 
 pub fn section(s: &State) -> El {
     let d = &s.vault.draft;
-    let save = |s: &mut State| {
-        s.vault.save_draft();
-    };
     let secret = boxed(
         "password-secret",
         secret_input(&d.secret, ui(12.5, 400.0))
@@ -27,19 +26,28 @@ pub fn section(s: &State) -> El {
             .placeholder("Password", color(p().faint))
             .label("Password")
             .on_secret_edit(|s: &mut State| &mut s.vault.draft.secret)
-            .on_submit(move |s: &mut State, _: &mut rune::Tx| save(s)),
+            .on_submit(ask(Intent::SavePassword)),
     );
     let inputs = row()
         .w_full()
         .gap(6.0)
-        .child(field("password-label", "Label", &d.label, |s| &mut s.vault.draft.label, save).w(130.0))
+        .child(
+            field(
+                "password-label",
+                "Label",
+                &d.label,
+                |s| &mut s.vault.draft.label,
+                Intent::SavePassword,
+            )
+            .w(130.0),
+        )
         .child(
             field(
                 "password-host",
                 "Host (optional)",
                 &d.host,
                 |s| &mut s.vault.draft.host,
-                save,
+                Intent::SavePassword,
             )
             .w(130.0),
         )
@@ -58,7 +66,12 @@ pub fn section(s: &State) -> El {
                 .grow(1.0)
                 .shrink(),
         })
-        .child(button("password-save", "Save password", true, save));
+        .child(
+            button("password-save", "Save password")
+                .primary()
+                .build()
+                .on_press(ask(Intent::SavePassword)),
+        );
     let list = rune::col()
         .key("password-list")
         .w_full()
@@ -126,13 +139,8 @@ fn line(i: usize, e: &Entry) -> El {
         .child(el().grow(1.0))
         .child(text("••••••••").font(ui(11.0, 400.0)).color(color(p().faint)))
         .child(
-            row_button(format!("password-{i}-remove"), "Forget password", &icons::TRASH).on_press(
-                move |s: &mut State| {
-                    if let Err(e) = s.vault.remove(&forget) {
-                        eprintln!("lena: cannot remove the password \"{forget}\" from the Keychain: {e}");
-                    }
-                },
-            ),
+            row_button(format!("password-{i}-remove"), "Forget password", &icons::TRASH)
+                .on_press(ask(Intent::ForgetPassword(forget))),
         )
 }
 
@@ -161,7 +169,7 @@ pub fn hint_view(origin: (f32, f32), cursor: (u16, u16)) -> El {
                 .font(ui(11.5, 400.0))
                 .color(color(p().dim)),
         )
-        .child(shortcut("⇧⌘K"))
+        .child(keycap("⇧⌘K"))
 }
 
 /// [`hint_view`] for the focused pane, when it is at a password prompt.

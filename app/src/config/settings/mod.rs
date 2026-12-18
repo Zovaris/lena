@@ -31,7 +31,7 @@
 //!   table (default) or a rail beside it.
 //! - `ssh-tint = #3a3034` tints the window while the active tab is on SSH; `off` keeps the
 //!   normal background, `theme` (default) takes the theme's tint.
-//! - `scrollback = 10000` is how many rows of history each tab keeps; `0` keeps none. A change
+//! - `scrollback = 10000` is how many lines of history each pane keeps; `0` keeps none. A change
 //!   applies to tabs opened after it.
 //! - `shell-integration = off` starts zsh untouched, without the prompt and command marks the
 //!   app injects through `ZDOTDIR`; on by default. A change applies to panes opened after it.

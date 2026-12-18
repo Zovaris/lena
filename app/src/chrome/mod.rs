@@ -187,6 +187,13 @@ pub fn intent(action: crate::actions::Action) -> impl Fn(&mut State, &mut rune::
     }
 }
 
+/// A press handler that asks the app for `intent`.
+pub fn ask(intent: crate::intent::Intent) -> impl Fn(&mut State, &mut rune::Tx) + 'static {
+    move |s: &mut State, tx: &mut rune::Tx| {
+        crate::intent::Intents::ask(s, intent.clone(), tx);
+    }
+}
+
 /// The button that opens or closes the sidebar.
 fn toggle_sidebar() -> El {
     icon_button("toggle-sidebar", "Toggle sidebar (⌘B)", &icons::PANEL_LEFT)

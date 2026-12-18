@@ -343,12 +343,7 @@ fn agent(s: &State, now: Instant) -> Option<Part> {
     let el = plain("agent")
         .gap(6.0)
         .label(format!("{said}, go to its tab"))
-        .on_press(move |s: &mut State| {
-            if i < s.tabs.len() {
-                s.active = i;
-                s.tabs[i].layout.focus = id;
-            }
-        })
+        .on_press(crate::chrome::ask(crate::intent::Intent::FocusPane(i, id)))
         .child(el().w(7.0).h(7.0).radius(3.5).fill(color(p().warn)))
         .child(value(&said, p().warn));
     // The dot is about as wide as a character.

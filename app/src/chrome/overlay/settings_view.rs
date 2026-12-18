@@ -7,9 +7,10 @@ use rune::{El, Icon, el, icon, row, text};
 
 use crate::State;
 use crate::actions::Action;
-use crate::chrome::controls::shortcut;
+use crate::chrome::controls::keycap;
 use crate::chrome::form::{group, hint, label};
-use crate::chrome::{icons, mono, ui};
+use crate::chrome::{ask, icons, intent, mono, ui};
+use crate::intent::{Intent, Switch};
 use crate::settings::{Layout, Tint};
 use crate::theme::{Font, Rgb, Theme, color, p};
 
@@ -101,7 +102,7 @@ pub fn view(s: &State) -> Option<El> {
             .center_y()
             .label(section.label())
             .a11y_selected(on)
-            .on_press(move |s: &mut State| s.section = section)
+            .on_press(ask(Intent::SettingsSection(section)))
             .child(
                 icon(section.icon(), 15.0)
                     .color(color(if on { p().fg } else { p().faint }))
@@ -247,8 +248,8 @@ fn chip(key: String, body: El, on: bool) -> El {
 }
 
 /// A number with buttons to step it down and up.
-fn stepper(key: &'static str, value: String, down: fn(&mut State), up: fn(&mut State)) -> El {
-    let button = |k: String, glyph: &'static Icon, name: &'static str, f: fn(&mut State)| {
+fn stepper(key: &'static str, value: String, down: Intent, up: Intent) -> El {
+    let button = |k: String, glyph: &'static Icon, name: &'static str, f: Intent| {
         el().key(k)
             .w(28.0)
             .h(26.0)
@@ -256,7 +257,7 @@ fn stepper(key: &'static str, value: String, down: fn(&mut State), up: fn(&mut S
             .center()
             .hover(color(p().hover))
             .label(name)
-            .on_press(f)
+            .on_press(ask(f))
             .child(icon(glyph, 12.0).color(color(p().dim)))
     };
     row()
@@ -313,7 +314,14 @@ fn layout(s: &State) -> El {
         let title = row()
             .w_full()
             .center_y()
-            .child(text(name).font(ui(13.0, 600.0)).color(color(p().fg)).grow(1.0))
+            .child(
+                text(name)
+                    .font(ui(13.0, 600.0))
+                    .color(color(p().fg))
+                    .max_lines(1)
+                    .shrink()
+                    .grow(1.0),
+            )
             .children(on.then(|| icon(&icons::CHECK, 13.0).color(color(p().accent))));
         let c = rune::col()
             .key(format!("preset-{}", preset.key()))
@@ -324,9 +332,16 @@ fn layout(s: &State) -> El {
             .radius(8.0)
             .a11y_selected(on)
             .label(name)
-            .on_press(move |s: &mut State| s.set_layout(preset))
+            .on_press(ask(Intent::SetLayout(preset)))
             .child(sketch)
-            .child(rune::col().px(2.0).gap(1.0).child(title).child(hint(about)));
+            .child(
+                rune::col()
+                    .w_full()
+                    .px(2.0)
+                    .gap(1.0)
+                    .child(title)
+                    .child(hint(about).w_full().max_lines(2)),
+            );
         if on {
             c.border(1.0, color(p().accent)).fill(color(p().hover))
         } else {
@@ -342,7 +357,7 @@ fn layout(s: &State) -> El {
             "Sidebar",
             Some("When hidden, tabs move to the top row"),
             s.sidebar,
-            |s: &mut State| s.sidebar = !s.sidebar,
+            intent(Action::ToggleSidebar),
         ))
         .child(switch_cap(
             Action::StatusBar,
@@ -350,20 +365,14 @@ fn layout(s: &State) -> El {
             "Status bar",
             None,
             s.settings.status_bar,
-            |s: &mut State| {
-                s.settings.status_bar = !s.settings.status_bar;
-                s.changed(&["status-bar"]);
-            },
+            intent(Action::StatusBar),
         ))
         .child(switch(
             "pane-captions".into(),
             "Pane captions",
             Some("Program, folder and position above every pane"),
             s.settings.pane_captions,
-            |s: &mut State| {
-                s.settings.pane_captions = !s.settings.pane_captions;
-                s.changed(&["pane-captions"]);
-            },
+            ask(Intent::Flip(Switch::PaneCaptions)),
         ))
         .child(switch_cap(
             Action::ContextPanel,
@@ -371,17 +380,14 @@ fn layout(s: &State) -> El {
             "Context panel",
             Some("Git, Docker, system and network for the focused tab"),
             s.settings.context_panel,
-            crate::chrome::context::toggle,
+            intent(Action::ContextPanel),
         ))
         .child(switch(
             "group-tabs".into(),
             "Group tabs by project",
             Some("By repository; tabs outside a repository go to Home"),
             s.settings.group_tabs,
-            |s: &mut State| {
-                s.settings.group_tabs = !s.settings.group_tabs;
-                s.changed(&["group-tabs"]);
-            },
+            ask(Intent::Flip(Switch::GroupTabs)),
         ));
     rune::col()
         .w_full()
@@ -399,20 +405,14 @@ fn window(s: &State) -> Option<El> {
             "Translucent chrome",
             Some("The desktop blurs through the sidebar and the bars"),
             s.settings.translucent_chrome,
-            |s: &mut State| {
-                s.settings.translucent_chrome = !s.settings.translucent_chrome;
-                s.changed(&["translucent-chrome"]);
-            },
+            ask(Intent::Flip(Switch::TranslucentChrome)),
         ))
         .child(switch(
             "hide-window-buttons".into(),
             "Hide window buttons in Terminal only",
             Some("They show when the pointer reaches the top-left corner"),
             s.settings.hide_window_buttons,
-            |s: &mut State| {
-                s.settings.hide_window_buttons = !s.settings.hide_window_buttons;
-                s.changed(&["hide-window-buttons"]);
-            },
+            ask(Intent::Flip(Switch::HideWindowButtons)),
         ));
     Some(group("Window", body))
 }
@@ -449,10 +449,7 @@ fn appearance(s: &State) -> El {
             on,
         )
         .label(t.label())
-        .on_press(move |s: &mut State| {
-            s.settings.theme = t;
-            s.changed(&["theme"]);
-        })
+        .on_press(ask(Intent::SetTheme(t)))
     }));
     let fonts = row().gap(8.0).children(Font::ALL.into_iter().map(|f| {
         let on = s.settings.font == f;
@@ -470,10 +467,7 @@ fn appearance(s: &State) -> El {
             on,
         )
         .label(f.label())
-        .on_press(move |s: &mut State| {
-            s.settings.font = f;
-            s.changed(&["font"]);
-        })
+        .on_press(ask(Intent::SetFont(f)))
     }));
     let size = format!("{} pt", s.settings.font_size.round() as u32);
     let family = row()
@@ -485,8 +479,8 @@ fn appearance(s: &State) -> El {
         .child(stepper(
             "font-size",
             size,
-            |s| s.step_font_size(-1.0),
-            |s| s.step_font_size(1.0),
+            Intent::StepFontSize(-1),
+            Intent::StepFontSize(1),
         ));
     rune::col()
         .w_full()
@@ -505,10 +499,7 @@ fn appearance(s: &State) -> El {
                     "Ligatures",
                     Some("Draw -> != and the like as one glyph"),
                     s.settings.ligatures,
-                    |s: &mut State| {
-                        s.settings.ligatures = !s.settings.ligatures;
-                        s.changed(&["ligatures"]);
-                    },
+                    ask(Intent::Flip(Switch::Ligatures)),
                 )),
         )
 }
@@ -526,41 +517,45 @@ fn terminal(s: &State) -> El {
                     "Tint the window on SSH",
                     None,
                     s.settings.ssh_tint != Tint::Off,
-                    |s: &mut State| {
-                        s.settings.ssh_tint = match s.settings.ssh_tint {
-                            Tint::Off => Tint::Theme,
-                            _ => Tint::Off,
-                        };
-                        s.changed(&["ssh-tint"]);
-                    },
+                    ask(Intent::Flip(Switch::SshTint)),
                 ))
                 .child(switch(
                     "show-ip".into(),
                     "Show IP addresses",
                     Some("Off masks them in the status bar and the context panel"),
                     s.settings.show_ip,
-                    |s: &mut State| {
-                        s.settings.show_ip = !s.settings.show_ip;
-                        s.changed(&["show-ip"]);
-                    },
+                    ask(Intent::Flip(Switch::ShowIp)),
                 ))
                 .child(switch(
                     "shell-integration".into(),
                     "Shell integration",
                     Some("Marks zsh prompts and commands for ⌘↑ ⌘↓ and command blocks. New panes follow a change."),
                     s.settings.shell_integration,
-                    |s: &mut State| {
-                        s.settings.shell_integration = !s.settings.shell_integration;
-                        s.changed(&["shell-integration"]);
-                    },
+                    ask(Intent::Flip(Switch::ShellIntegration)),
                 )),
         )
         .child(group(
-            "Scrollback",
+            "Scrollback: lines of history each pane keeps",
             hint(&format!(
-                "{rows} rows per pane. Set `scrollback` in ~/.config/lena/config; new panes use it."
+                "Each pane keeps {} lines of history (default {}). Set `scrollback` in \
+                 ~/.config/lena/config; new panes use it.",
+                thousands(rows),
+                thousands(crate::settings::DEFAULT_SCROLLBACK),
             )),
         ))
+}
+
+/// `n` with a comma between each group of three digits: 10,000.
+fn thousands(n: usize) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
 }
 
 /// The bar's own switch, a preview of the bar at the page's width, then a switch per part in two
@@ -582,11 +577,7 @@ fn status_bar(s: &State) -> El {
                 .role("switch")
                 .checked(on)
                 .label(name)
-                .on_press(move |s: &mut State| {
-                    let on = s.settings.status_items.shows(item);
-                    s.settings.status_items.set(item, !on);
-                    s.changed(&[item.key()]);
-                })
+                .on_press(ask(Intent::Flip(Switch::Item(item))))
                 .child(
                     icon(crate::chrome::statusbar::glyph(item), 14.0)
                         .color(color(p().faint))
@@ -648,10 +639,7 @@ fn status_bar(s: &State) -> El {
             "Show the status bar",
             None,
             s.settings.status_bar,
-            |s: &mut State| {
-                s.settings.status_bar = !s.settings.status_bar;
-                s.changed(&["status-bar"]);
-            },
+            intent(Action::StatusBar),
         ))
         .child(preview)
         .children(minimal)
@@ -703,7 +691,7 @@ fn switch(
     name: &'static str,
     about: Option<&'static str>,
     on: bool,
-    flip: impl Fn(&mut State) + 'static,
+    flip: impl Fn(&mut State, &mut rune::Tx) + 'static,
 ) -> El {
     switch_with(key, name, about, None, on, flip)
 }
@@ -715,7 +703,7 @@ fn switch_cap(
     name: &'static str,
     about: Option<&'static str>,
     on: bool,
-    flip: impl Fn(&mut State) + 'static,
+    flip: impl Fn(&mut State, &mut rune::Tx) + 'static,
 ) -> El {
     let cap = crate::actions::ACTIONS
         .iter()
@@ -731,7 +719,7 @@ fn switch_with(
     about: Option<&'static str>,
     cap: Option<String>,
     on: bool,
-    flip: impl Fn(&mut State) + 'static,
+    flip: impl Fn(&mut State, &mut rune::Tx) + 'static,
 ) -> El {
     row()
         .key(key)
@@ -752,7 +740,7 @@ fn switch_with(
                 .child(text(name).font(ui(13.0, 400.0)).color(color(p().fg)))
                 .children(about.map(|a| text(a).font(ui(12.0, 400.0)).color(color(p().faint)).max_lines(2))),
         )
-        .children(cap.map(shortcut))
+        .children(cap.map(keycap))
         .child(track(on))
 }
 
@@ -774,6 +762,21 @@ fn shortcuts() -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn thousands_groups_digits() {
+        assert_eq!(thousands(0), "0");
+        assert_eq!(thousands(1000), "1,000");
+        assert_eq!(thousands(10_000), "10,000");
+        assert_eq!(thousands(1_234_567), "1,234,567");
+    }
+
+    #[test]
+    fn new_configs_start_balanced() {
+        let s = crate::settings::Settings::default();
+        assert_eq!(s.layout, Layout::Balanced);
+        assert!(!s.context_panel);
+    }
 
     #[test]
     fn every_section_has_a_distinct_key() {

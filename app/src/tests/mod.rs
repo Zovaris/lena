@@ -1,6 +1,7 @@
 //! Tests of the window as a whole, drawn headless with the scenes.
 
 mod git_view;
+mod intents;
 mod mouse;
 mod overlays;
 mod settings_dialog;

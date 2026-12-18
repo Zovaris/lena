@@ -5,32 +5,58 @@
 use rune::{El, el, icon, row, text};
 
 use crate::State;
-use crate::chrome::form::{button, field, group, hint, label, row_button};
-use crate::chrome::{icons, mono, ui};
+use crate::chrome::controls::button;
+use crate::chrome::form::{field, group, hint, label, row_button};
+use crate::chrome::{ask, icons, mono, ui};
 use crate::hosts::{Host, Kind};
+use crate::intent::{Intent, Intents};
 use crate::theme::{color, p};
 
 pub fn section(s: &State) -> El {
     let d = &s.hosts.draft;
-    let save = |s: &mut State| {
-        s.hosts.save_draft();
-    };
     let inputs = row()
         .w_full()
         .gap(6.0)
-        .child(field("host-name", "Name", &d.name, |s| &mut s.hosts.draft.name, save).w(96.0))
+        .child(
+            field(
+                "host-name",
+                "Name",
+                &d.name,
+                |s| &mut s.hosts.draft.name,
+                Intent::SaveHost,
+            )
+            .w(96.0),
+        )
         .child(
             field(
                 "host-address",
                 "Address",
                 &d.hostname,
                 |s| &mut s.hosts.draft.hostname,
-                save,
+                Intent::SaveHost,
             )
             .grow(1.0),
         )
-        .child(field("host-user", "User", &d.user, |s| &mut s.hosts.draft.user, save).w(80.0))
-        .child(field("host-port", "Port", &d.port, |s| &mut s.hosts.draft.port, save).w(60.0));
+        .child(
+            field(
+                "host-user",
+                "User",
+                &d.user,
+                |s| &mut s.hosts.draft.user,
+                Intent::SaveHost,
+            )
+            .w(80.0),
+        )
+        .child(
+            field(
+                "host-port",
+                "Port",
+                &d.port,
+                |s| &mut s.hosts.draft.port,
+                Intent::SaveHost,
+            )
+            .w(60.0),
+        );
     let editing = d.editing.is_some();
     let actions = row()
         .w_full()
@@ -41,16 +67,16 @@ pub fn section(s: &State) -> El {
             None => hint("Saved to ~/.config/lena/hosts. ~/.ssh/config is only read.").grow(1.0),
         })
         .children(editing.then(|| {
-            button("host-cancel", "Cancel", false, |s| {
-                s.hosts.draft = crate::hosts::Draft::default();
-            })
+            button("host-cancel", "Cancel")
+                .build()
+                .on_press(ask(Intent::CancelHost))
         }))
-        .child(button(
-            "host-save",
-            if editing { "Save" } else { "Add host" },
-            true,
-            save,
-        ));
+        .child(
+            button("host-save", if editing { "Save" } else { "Add host" })
+                .primary()
+                .build()
+                .on_press(ask(Intent::SaveHost)),
+        );
     let hosts = s.hosts.all();
     let list = rune::col()
         .key("host-list")
@@ -91,7 +117,8 @@ pub fn section(s: &State) -> El {
 }
 
 /// A host's row: where it comes from, its name and address, an online dot for a Tailscale
-/// peer, and for a saved host the buttons to edit or remove it.
+/// peer, a Connect button (a double press on the row does the same), and for a saved host the
+/// buttons to edit or remove it. An offline peer cannot be connected to.
 fn line(i: usize, h: &Host) -> El {
     let online = h.online.map(|on| {
         let dot = el().size(6.0, 6.0).radius(3.0);
@@ -108,6 +135,21 @@ fn line(i: usize, h: &Host) -> El {
     });
     let saved = h.kind == Kind::Saved;
     let (edit, remove) = (h.name.clone(), h.name.clone());
+    let offline = h.online == Some(false);
+    let connect = Intent::Connect(h.argv());
+    let connect_button = button(format!("host-{i}-connect"), "Connect")
+        .disabled(offline)
+        .build()
+        .help(if offline {
+            "This Tailscale peer is offline"
+        } else {
+            "Open a tab running ssh to this host"
+        })
+        .on_press(move |s: &mut State, tx: &mut rune::Tx| {
+            if !offline {
+                s.ask(connect.clone(), tx);
+            }
+        });
     row()
         .key(format!("host-{i}"))
         .w_full()
@@ -116,6 +158,15 @@ fn line(i: usize, h: &Host) -> El {
         .gap(10.0)
         .center_y()
         .border_sides([1.0, 0.0, 0.0, 0.0], color(p().line))
+        .label(h.name.clone())
+        .on_double_press({
+            let argv = h.argv();
+            move |s: &mut State, tx: &mut rune::Tx| {
+                if !offline {
+                    s.ask(Intent::Connect(argv.clone()), tx);
+                }
+            }
+        })
         .child(
             icon(icons::host(h.kind), 14.0)
                 .color(color(p().faint))
@@ -137,12 +188,12 @@ fn line(i: usize, h: &Host) -> El {
         .children(online)
         .child(el().grow(1.0))
         .child(text(h.kind.label()).font(ui(11.0, 400.0)).color(color(p().faint)))
+        .child(connect_button)
         .children(saved.then(|| {
-            row_button(format!("host-{i}-edit"), "Edit host", &icons::PENCIL)
-                .on_press(move |s: &mut State| s.hosts.edit(&edit))
+            row_button(format!("host-{i}-edit"), "Edit host", &icons::PENCIL).on_press(ask(Intent::EditHost(edit)))
         }))
         .children(saved.then(|| {
             row_button(format!("host-{i}-remove"), "Remove host", &icons::TRASH)
-                .on_press(move |s: &mut State| s.hosts.remove(&remove))
+                .on_press(ask(Intent::RemoveHost(remove)))
         }))
 }
