@@ -180,9 +180,12 @@ pub(super) fn diff_head(v: &View, id: PaneId, f: &File, hunks: Option<usize>, w:
         .gap(8.0)
         .center_y()
         .border_sides([0.0, 0.0, 1.0, 0.0], color(p().line))
+        .clip_rounded(0.0)
         .child(
             row()
                 .shrink()
+                // Clipped, so a squeezed name never runs under the counts beside it.
+                .clip_rounded(0.0)
                 .child(
                     text(dir)
                         .font(mono(12.5, 400.0))
@@ -193,7 +196,7 @@ pub(super) fn diff_head(v: &View, id: PaneId, f: &File, hunks: Option<usize>, w:
                 .child(text(name).font(mono(12.5, 500.0)).color(color(p().fg)).max_lines(1)),
         )
         .children(v.status.lines(f).map(|(a, r)| counts(a, r)))
-        .child(label(what, 11.5, p().faint))
+        .child(label(what, 11.5, p().faint).shrink())
         .child(el().grow(1.0))
         .children(
             (v.split && !wide && !narrow)

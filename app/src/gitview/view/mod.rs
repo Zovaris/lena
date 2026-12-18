@@ -123,8 +123,9 @@ fn two(v: &View, id: PaneId, w: f32, h: f32, left: Part, right: Part) -> El {
         .child(right(v, id, rw, h))
 }
 
-/// The view switch: Changes, History, Pull requests, with their counts.
-pub fn switch(v: &View, id: PaneId) -> El {
+/// The view switch: Changes, History, Pull requests, with their counts. `short` names the last
+/// one "PRs", for a column too narrow for the whole word.
+pub fn switch(v: &View, id: PaneId, short: bool) -> El {
     let seg = |key: &str, label: &str, count: Option<usize>, mode: super::Mode| Segment {
         key: key.into(),
         label: label.into(),
@@ -140,12 +141,18 @@ pub fn switch(v: &View, id: PaneId) -> El {
         vec![
             seg("git-switch-changes", "Changes", changes, Mode::Changes),
             seg("git-switch-history", "History", None, Mode::History),
-            seg("git-switch-prs", "Pull requests", prs, Mode::Prs),
+            seg(
+                "git-switch-prs",
+                if short { "PRs" } else { "Pull requests" },
+                prs,
+                Mode::Prs,
+            ),
         ],
     )
 }
 
-/// The column's top: the view switch in the list layout.
+/// The column's top: the view switch in the list layout. Below a full-width column the switch
+/// shortens, and the row clips it, so it never runs over the panel beside the column.
 pub fn column_top(v: &View, id: PaneId, w: f32) -> Option<El> {
     (v.layout == Layout::List).then(|| {
         row()
@@ -154,7 +161,8 @@ pub fn column_top(v: &View, id: PaneId, w: f32) -> Option<El> {
             .h(SWITCH_ROW)
             .px(8.0)
             .center_y()
-            .child(switch(v, id))
+            .clip_rounded(0.0)
+            .child(switch(v, id, w < COLUMN))
     })
 }
 
@@ -232,7 +240,7 @@ fn key_row(v: &View, id: PaneId, w: f32) -> El {
         .border_sides([1.0, 0.0, 0.0, 0.0], color(p().line))
         .fill(color(p().bar));
     if v.layout == Layout::Stream && states::page(v, id, w, 0.0).is_none() {
-        r = r.child(switch(v, id).h(CONTROL_H - 4.0));
+        r = r.child(switch(v, id, false).h(CONTROL_H - 4.0));
     }
     for (k, what) in keys {
         r = r.child(hint(k, what));
