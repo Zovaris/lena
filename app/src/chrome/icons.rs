@@ -180,3 +180,28 @@ pub static GAUGE: Icon = lucide!(
     "gauge",
     r#"<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>"#
 );
+pub static FILE_PLUS: Icon = lucide!(
+    "file-plus",
+    r#"<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M9 15h6"/><path d="M12 18v-6"/>"#
+);
+pub static FILE_MINUS: Icon = lucide!(
+    "file-minus",
+    r#"<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M9 15h6"/>"#
+);
+pub static FILE_X: Icon = lucide!(
+    "file-x",
+    r#"<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="m14.5 12.5-5 5"/><path d="m9.5 12.5 5 5"/>"#
+);
+pub static FILE_QUESTION: Icon = lucide!(
+    "file-question-mark",
+    r#"<path d="M12 17h.01"/><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z"/><path d="M9.1 9a3 3 0 0 1 5.82 1c0 2-3 3-3 3"/>"#
+);
+pub static GIT_COMMIT: Icon = lucide!(
+    "git-commit-horizontal",
+    r#"<circle cx="12" cy="12" r="3"/><line x1="3" x2="9" y1="12" y2="12"/><line x1="15" x2="21" y1="12" y2="12"/>"#
+);
+pub static SQUARE: Icon = lucide!("square", r#"<rect width="18" height="18" x="3" y="3" rx="2"/>"#);
+pub static SQUARE_CHECK: Icon = lucide!(
+    "square-check",
+    r#"<rect width="18" height="18" x="3" y="3" rx="2"/><path d="m9 12 2 2 4-4"/>"#
+);
