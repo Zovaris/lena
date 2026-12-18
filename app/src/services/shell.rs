@@ -34,7 +34,7 @@ fn installed() -> Option<&'static (PathBuf, PathBuf)> {
         if let Some(bundled) = crate::bundle::resources().and_then(|r| bundled(&r.join("shell"))) {
             return Some(bundled);
         }
-        let dir = crate::tab::home()?.join("Library/Caches/lena/shell");
+        let dir = crate::paths::home()?.join("Library/Caches/lena/shell");
         install(&dir)
             .map_err(|e| eprintln!("lena: cannot write the shell integration: {e}"))
             .ok()
