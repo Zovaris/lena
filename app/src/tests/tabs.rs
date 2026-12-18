@@ -201,6 +201,9 @@ fn the_top_tabs_show_the_sidebar_order() {
     for pair in order.windows(2) {
         let (a, b) = (format!("tab-{}", pair[0]), format!("tab-{}", pair[1]));
         assert!(rect(&open, &a)[1] < rect(&open, &b)[1], "{a} above {b}");
-        assert!(rect(&closed, &a)[0] < rect(&closed, &b)[0], "{a} left of {b}");
+        // The row may leave its last tabs to the overflow menu.
+        if let (Some(ra), Some(rb)) = (closed.presented(&a), closed.presented(&b)) {
+            assert!(ra.0[0] < rb.0[0], "{a} left of {b}");
+        }
     }
 }

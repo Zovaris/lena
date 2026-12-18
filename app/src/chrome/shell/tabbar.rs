@@ -36,9 +36,9 @@ const OVERFLOW_W: f32 = 40.0;
 /// The most a group's name takes before its run of tabs, its 12-point lead included.
 const LABEL_W: f32 = 84.0;
 /// What the row keeps before the tabs (the window buttons and the sidebar's button) and after
-/// them (new tab, palette, settings and the right padding).
+/// them (new tab, palette, settings, the context panel's button and the right padding).
 const BEFORE_TABS: f32 = LIGHTS_W + 28.0 + GAP + 4.0;
-const AFTER_TABS: f32 = 28.0 * 3.0 + GAP * 5.0 + 6.0 + 8.0;
+const AFTER_TABS: f32 = 28.0 * 4.0 + GAP * 6.0 + 6.0 + 8.0;
 
 /// Which tabs the bar shows when `n` tabs, the active one at `active` in the bar's order,
 /// share `room` points: the first shown and how many, and a fixed width for each when they
@@ -135,6 +135,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(new_tab)
         .child(palette)
         .child(settings)
+        .child(crate::chrome::toggle_context(s))
 }
 
 /// A group's name before its run of top tabs, in the SSH color for a host's group.
