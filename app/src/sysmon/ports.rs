@@ -198,6 +198,7 @@ fn list() -> Listing {
 }
 
 /// Ports for the snapshot scene and tests.
+#[cfg(any(test, feature = "tooling"))]
 pub fn fixture() -> Vec<Port> {
     let port = |pid, name: &str, proto, addr: &str, port| Port {
         pid,

@@ -140,6 +140,7 @@ impl Tracker {
     }
 
     /// Sets the activity outright, for scenes with fixed readings.
+    #[cfg(any(test, feature = "tooling"))]
     pub fn set_activity(&mut self, activity: Activity) {
         self.activity = activity;
     }

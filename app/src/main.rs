@@ -29,6 +29,7 @@ mod picker;
 mod pr;
 mod probe;
 mod quick;
+#[cfg(any(test, feature = "tooling"))]
 mod scenes;
 mod selection;
 mod settings;
@@ -1314,6 +1315,7 @@ fn main() {
     let spec = AppSpec {
         fonts: bundle::fonts(FONTS),
         families: (theme::FAMILY, theme::Font::JetBrainsMono.families()),
+        #[cfg(feature = "tooling")]
         scenes: scenes::SCENES,
         setup: Some(setup),
         poll: Some(poll),

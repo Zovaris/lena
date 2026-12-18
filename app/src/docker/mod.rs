@@ -929,6 +929,7 @@ fn ask_remove(d: &mut Docker) {
     });
 }
 
+#[cfg(any(test, feature = "tooling"))]
 fn sample_container(
     id: &str,
     name: &str,
@@ -952,6 +953,7 @@ fn sample_container(
 }
 
 /// A panel with nothing but `engine`, for the empty states' scenes.
+#[cfg(any(test, feature = "tooling"))]
 pub fn state(engine: Engine) -> Docker {
     Docker {
         engine: Some(engine),
@@ -960,6 +962,7 @@ pub fn state(engine: Engine) -> Docker {
 }
 
 /// Fixed containers, stats and logs for the snapshot scene and tests.
+#[cfg(any(test, feature = "tooling"))]
 pub fn sample() -> Docker {
     let fm = Some("frogo-master");
     let cs = vec![

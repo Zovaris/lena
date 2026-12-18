@@ -225,6 +225,7 @@ impl Watcher {
 }
 
 /// A tailnet for scenes and tests.
+#[cfg(any(test, feature = "tooling"))]
 pub fn sample() -> Tailnet {
     let peer = |name: &str, ip: &str, online: bool, os: &str| Peer {
         name: name.into(),

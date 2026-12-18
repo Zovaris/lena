@@ -309,6 +309,7 @@ fn recent(text: &str) -> Vec<String> {
 }
 
 /// Hosts from every source, for scenes and tests.
+#[cfg(any(test, feature = "tooling"))]
 pub fn sample() -> Hosts {
     let entry = |alias: &str, hostname: Option<&str>, user: Option<&str>, port: Option<u16>| Entry {
         alias: alias.into(),

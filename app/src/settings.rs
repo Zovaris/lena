@@ -234,6 +234,7 @@ impl Default for Items {
 
 impl Items {
     /// Every part on.
+    #[cfg(any(test, feature = "tooling"))]
     pub const ALL: Items = Items(u16::MAX);
 
     pub fn shows(self, item: Item) -> bool {

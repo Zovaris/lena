@@ -613,9 +613,11 @@ fn end(pid: u32, signal: Signal) {
 }
 
 /// The fixture's tabs, as the chrome scene opens them: the shell each starts with.
+#[cfg(any(test, feature = "tooling"))]
 pub const FIXTURE_SHELLS: [(usize, u32); 5] = [(0, 4100), (1, 4130), (2, 4110), (3, 4180), (4, 4140)];
 
 /// A fixed minute of readings for the snapshot scene and tests, so they draw the same anywhere.
+#[cfg(any(test, feature = "tooling"))]
 pub fn fixture() -> Monitor {
     let mut m = Monitor::default();
     let procs = vec![
@@ -685,6 +687,7 @@ pub fn fixture() -> Monitor {
     m
 }
 
+#[cfg(any(test, feature = "tooling"))]
 fn proc(pid: u32, ppid: u32, name: &str, cpu: f32, mib: u64) -> Proc {
     let user = if pid < 1000 && name != "terminal" { "root" } else { "me" };
     Proc {

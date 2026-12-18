@@ -218,6 +218,7 @@ pub fn paste(s: &mut State, label: &str) {
 }
 
 /// Saved passwords for scenes, with no secrets behind them.
+#[cfg(any(test, feature = "tooling"))]
 pub fn sample() -> Vault {
     let entry = |label: &str, host: Option<&str>| Entry {
         label: label.into(),

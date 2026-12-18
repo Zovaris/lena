@@ -14,6 +14,7 @@ pub mod git;
 mod glyphs;
 mod look;
 mod prs;
+#[cfg(any(test, feature = "tooling"))]
 mod samples;
 mod states;
 mod stream;
@@ -27,6 +28,7 @@ use std::time::{Duration, Instant};
 
 use rune::{Key, KeyEvent, TextEdit, Waker};
 
+#[cfg(any(test, feature = "tooling"))]
 pub use samples::{sample, scene};
 #[cfg(test)]
 pub use view::KEYS as KEY_ROW;
