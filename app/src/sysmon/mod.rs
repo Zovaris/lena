@@ -7,6 +7,7 @@ mod sample;
 pub mod view;
 
 use std::collections::{BTreeSet, HashMap};
+use std::time::{Duration, Instant};
 
 use rune::{Key, KeyEvent};
 
@@ -196,6 +197,18 @@ pub fn descendants(procs: &[Proc], roots: &[u32]) -> BTreeSet<u32> {
     out
 }
 
+/// How long a process asked to end may take before the monitor offers to force it.
+pub const GRACE: Duration = Duration::from_secs(3);
+
+/// A process waiting for Return: to be asked to end (SIGTERM), or, once it outlived that, to
+/// be forced (SIGKILL).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ending {
+    pub pid: u32,
+    pub name: String,
+    pub force: bool,
+}
+
 /// Rows the table draws at most; the filter finds the rest.
 pub const MAX_ROWS: usize = 80;
 
@@ -213,8 +226,11 @@ pub struct Monitor {
     pub filter: String,
     /// The selected process.
     pub selected: Option<u32>,
-    /// The process waiting for Return to be ended.
-    pub confirm: Option<(u32, String)>,
+    /// The process waiting for Return to be ended or forced.
+    pub confirm: Option<Ending>,
+    /// Processes asked to end, and when: one still running after [`GRACE`] is offered a force
+    /// quit.
+    pub asked: Vec<(u32, String, Instant)>,
     /// Processes running in this terminal's panes.
     pub ours: BTreeSet<u32>,
     sampler: Option<Sampler>,
@@ -268,7 +284,56 @@ impl Monitor {
         self.confirm = self
             .selected
             .and_then(|pid| procs.iter().find(|p| p.pid == pid))
-            .map(|p| (p.pid, p.name.clone()));
+            .map(|p| Ending {
+                pid: p.pid,
+                name: p.name.clone(),
+                force: false,
+            });
+    }
+
+    /// Return on the question: the process and the signal to send it. A process asked to end
+    /// is remembered, so it can be forced if it stays.
+    pub fn confirmed(&mut self, now: Instant) -> Option<(u32, Signal)> {
+        let Ending { pid, name, force } = self.confirm.take()?;
+        if force {
+            return Some((pid, Signal::Kill));
+        }
+        self.asked.retain(|(p, ..)| *p != pid);
+        self.asked.push((pid, name, now));
+        Some((pid, Signal::Term))
+    }
+
+    /// Forgets the processes that ended, and offers to force the first one still running
+    /// [`GRACE`] after it was asked to end, unless a question is already open. True when
+    /// that changed what shows.
+    pub fn check_asked(&mut self, now: Instant, alive: impl Fn(u32) -> bool) -> bool {
+        let before = self.asked.len();
+        self.asked.retain(|(pid, ..)| alive(*pid));
+        let mut changed = self.asked.len() != before;
+        if self.confirm.is_none()
+            && let Some(i) = self.asked.iter().position(|(.., at)| now.duration_since(*at) >= GRACE)
+        {
+            let (pid, name, _) = self.asked.remove(i);
+            self.confirm = Some(Ending { pid, name, force: true });
+            changed = true;
+        }
+        changed
+    }
+}
+
+/// What ends a process: asked politely, or forced.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Signal {
+    Term,
+    Kill,
+}
+
+impl Signal {
+    fn flag(self) -> &'static str {
+        match self {
+            Signal::Term => "-TERM",
+            Signal::Kill => "-KILL",
+        }
     }
 }
 
@@ -305,7 +370,9 @@ pub fn poll(s: &mut State) -> bool {
         return false;
     };
     let shells: Vec<u32> = s.tabs.iter().flat_map(|t| t.pids()).collect();
+    let running: BTreeSet<u32> = sample.procs.iter().map(|p| p.pid).collect();
     s.monitor.push(sample, &shells);
+    s.monitor.check_asked(Instant::now(), |pid| running.contains(&pid));
     true
 }
 
@@ -320,8 +387,8 @@ pub fn on_key(m: &mut Monitor, ev: &KeyEvent) -> bool {
     if m.confirm.is_some() {
         match ev.key {
             Key::Enter => {
-                if let Some((pid, _)) = m.confirm.take() {
-                    end(pid);
+                if let Some((pid, signal)) = m.confirmed(Instant::now()) {
+                    end(pid, signal);
                 }
             }
             Key::Escape => m.confirm = None,
@@ -352,11 +419,11 @@ pub fn on_key(m: &mut Monitor, ev: &KeyEvent) -> bool {
     true
 }
 
-/// Asks process `pid` to end (SIGTERM), off the UI thread.
-fn end(pid: u32) {
+/// Sends process `pid` `signal`, off the UI thread.
+fn end(pid: u32, signal: Signal) {
     std::thread::spawn(move || {
         let _ = std::process::Command::new("kill")
-            .args(["-TERM", &pid.to_string()])
+            .args([signal.flag(), &pid.to_string()])
             .status();
     });
 }
@@ -546,7 +613,14 @@ mod tests {
         assert_eq!(m.selected, Some(7));
         assert!(!on_key(&mut m, &key(Key::Text("t".into()), cmd)), "⌘ shortcuts pass on");
         assert!(on_key(&mut m, &key(Key::Backspace, cmd)));
-        assert_eq!(m.confirm, Some((7, "safaribookmarksd".into())));
+        assert_eq!(
+            m.confirm,
+            Some(Ending {
+                pid: 7,
+                name: "safaribookmarksd".into(),
+                force: false
+            })
+        );
         assert!(on_key(&mut m, &key(Key::Escape, none)));
         assert_eq!(m.confirm, None, "Escape cancels");
         assert!(on_key(&mut m, &key(Key::Escape, none)));
@@ -554,6 +628,39 @@ mod tests {
         assert!(on_key(&mut m, &key(Key::Tab, none)));
         assert_eq!(m.sort, Sort::Mem);
         assert_eq!(m.ours.iter().copied().collect::<Vec<_>>(), [12, 44, 45]);
+    }
+
+    #[test]
+    fn a_process_that_outlives_the_grace_is_offered_a_force_quit() {
+        let mut m = Monitor::default();
+        m.push(
+            Sample {
+                procs: table(),
+                ..Sample::default()
+            },
+            &[],
+        );
+        let start = Instant::now();
+        m.selected = Some(30);
+        m.ask_kill();
+        assert_eq!(m.confirmed(start), Some((30, Signal::Term)), "Return asks it to end");
+        assert!(m.confirm.is_none());
+        let alive = |pid| pid == 30;
+        assert!(
+            !m.check_asked(start + Duration::from_secs(2), alive),
+            "still in its grace"
+        );
+        assert!(m.check_asked(start + GRACE, alive));
+        let force = m.confirm.clone().unwrap();
+        assert_eq!((force.pid, force.force), (30, true));
+        assert_eq!(m.confirmed(start + GRACE), Some((30, Signal::Kill)), "Return forces it");
+        assert!(m.asked.is_empty());
+
+        m.selected = Some(44);
+        m.ask_kill();
+        m.confirmed(start);
+        assert!(m.check_asked(start + GRACE, |_| false), "it ended: forgotten");
+        assert!(m.asked.is_empty() && m.confirm.is_none());
     }
 
     #[test]

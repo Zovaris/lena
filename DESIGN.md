@@ -53,7 +53,8 @@
   minute), memory (used, cached, swap and pressure), network (down and up rates) and the
   machine (GPU, battery and power draw, free disk), over a process table sorted by CPU, memory,
   pid or name (press a column, or Tab). Typing filters it, ↑ ↓ select, ⌘⌫ asks to end the
-  selected process and Return confirms. Processes running in this terminal's panes are marked.
+  selected process and Return confirms; one still running 3 s later is offered a force quit
+  (SIGKILL), confirmed the same way. Processes running in this terminal's panes are marked.
   It samples once a second on a background thread, only while it shows, and redraws only when a
   sample arrives. The Neural Engine and per-cluster power need root (`powermetrics`), so they
   are left out. "Open btop" in the palette still opens btop in a split.

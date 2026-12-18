@@ -363,7 +363,13 @@ fn table(m: &Monitor, id: PaneId) -> El {
 }
 
 fn confirm(m: &Monitor) -> Option<El> {
-    let (pid, name) = m.confirm.as_ref()?;
+    let ending = m.confirm.as_ref()?;
+    let (pid, name) = (ending.pid, &ending.name);
+    let question = if ending.force {
+        format!("{name} ({pid}) is still running. Force quit? Return forces it, Escape keeps it.")
+    } else {
+        format!("End {name} ({pid})? Return ends it, Escape keeps it.")
+    };
     Some(
         row()
             .key("system-confirm")
@@ -375,12 +381,7 @@ fn confirm(m: &Monitor) -> Option<El> {
             .center_y()
             .border(1.0, color(p().warn))
             .child(icon(&icons::X, 12.0).color(color(p().warn)))
-            .child(
-                text(format!("End {name} ({pid})? Return ends it, Escape keeps it."))
-                    .font(ui(11.0, 500.0))
-                    .color(color(p().fg))
-                    .max_lines(1),
-            ),
+            .child(text(question).font(ui(11.0, 500.0)).color(color(p().fg)).max_lines(1)),
     )
 }
 
