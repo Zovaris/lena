@@ -794,7 +794,7 @@ impl Pane {
                 self.session = term.session;
                 self.term = Some(term);
             }
-            Err(e) => eprintln!("terminal: cannot start the shell: {e}"),
+            Err(e) => eprintln!("lena: cannot start the shell: {e}"),
         }
     }
 
@@ -810,7 +810,7 @@ impl Pane {
         if let Some(id) = self.session {
             match crate::mux::client::attach(socket, id, size, wake.clone()) {
                 Ok(term) => return Ok(term),
-                Err(e) => eprintln!("terminal: session {id} is gone ({e}); starting a new shell"),
+                Err(e) => eprintln!("lena: session {id} is gone ({e}); starting a new shell"),
             }
         }
         crate::mux::client::spawn(

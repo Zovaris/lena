@@ -8,7 +8,7 @@ line. It is the same idea as tmux, zellij or WezTerm's mux, folded into the app.
 ## Shape
 
 ```
- GUI (client)                           mux server (same binary, `terminal mux-server`)
+ GUI (client)                           mux server (same binary, `lena mux-server`)
  ┌──────────────────────┐   unix socket  ┌──────────────────────────────────────────────┐
  │ Pane ─ vt::Handle ───┼── 1 stream ───►│ Session ─ vt::Handle ─ terminal thread ─ PTY │
  │ Pane ─ vt::Handle ───┼── 1 stream ───►│ Session ─ vt::Handle ─ terminal thread ─ PTY │
@@ -17,7 +17,7 @@ line. It is the same idea as tmux, zellij or WezTerm's mux, folded into the app.
 ```
 
 - **One server per user and protocol version.** It is the app's own executable started as
-  `terminal mux-server <socket>`, on demand, by the first window that wants a session. It runs
+  `lena mux-server <socket>`, on demand, by the first window that wants a session. It runs
   in its own process group with its standard streams closed, so it does not die with the GUI,
   whether the GUI quits or crashes.
 - **The server owns the PTYs and the terminal state.** Each session is exactly the in-process
@@ -34,7 +34,7 @@ line. It is the same idea as tmux, zellij or WezTerm's mux, folded into the app.
 
 ## Socket and security
 
-- Directory: `$TMPDIR/terminal-mux-<uid>/` (on macOS `$TMPDIR` is already a per-user folder),
+- Directory: `$TMPDIR/lena-mux-<uid>/` (on macOS `$TMPDIR` is already a per-user folder),
   created with mode `0700` and refused when it is owned by someone else or open to others.
 - Socket: `mux-v<PROTOCOL>.sock`, mode `0600`.
 - Every accepted connection is checked with `getpeereid`: a peer whose effective uid differs
@@ -87,7 +87,7 @@ name (which should not happen) makes the client fall back to in-process shells.
   drops, so it closes its connection without `Kill`. The layout (tabs, splits, ratios, focus,
   each pane's session id, kind, command and folder, and the tab groups with their names, order
   and members) is written to
-  `~/Library/Application Support/terminal/layout` (or `$XDG_STATE_HOME/terminal/layout`).
+  `~/Library/Application Support/lena/layout` (a layout saved before the rename, under `.../terminal/layout`, is restored once).
 - **Launch**: the layout file is read; each pane whose session still exists is attached,
   others start a fresh shell in the saved folder. The layout file is then removed, so a crash
   after this point does not restore it twice. Detached sessions that no layout mentions show

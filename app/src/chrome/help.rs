@@ -272,7 +272,7 @@ fn about(status: &Status) -> El {
                 .color(color(p().faint))
                 .icon_stroke_scale(0.875),
         )
-        .child(text("Terminal").font(ui(12.0, 500.0)).color(color(p().dim)))
+        .child(text("Lena").font(ui(12.0, 500.0)).color(color(p().dim)))
         .child(text(update::VERSION).font(mono(11.0, 400.0)).color(color(p().faint)))
         .child(el().grow(1.0))
         .child(

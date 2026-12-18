@@ -1,4 +1,4 @@
-//! User settings in `$XDG_CONFIG_HOME/terminal/config` (or `~/.config/terminal/config`): one
+//! User settings in `$XDG_CONFIG_HOME/terminal/config` (or `~/.config/lena/config`): one
 //! `key = value` per line; lines starting with `#` are comments. Read at startup; the settings
 //! modal writes back only the keys it changes, so comments, order and keys this version does not
 //! know are kept.
@@ -251,7 +251,7 @@ impl Settings {
         };
         match std::fs::read_to_string(&path) {
             Ok(text) => Self::parse(&text, |line, msg| {
-                eprintln!("terminal: {}:{line}: {msg}", path.display());
+                eprintln!("lena: {}:{line}: {msg}", path.display());
             }),
             Err(_) => Self::default(),
         }
@@ -402,12 +402,67 @@ pub fn save(path: &Path, settings: &Settings, keys: &[&str]) -> std::io::Result<
     std::fs::write(path, rewrite(&text, &pairs))
 }
 
-/// Where the config file is.
+/// The config folder's name.
+const DIR: &str = "lena";
+
+/// The config folder's name before the app was renamed to Lena.
+const LEGACY_DIR: &str = "terminal";
+
+/// Where the config file is: `<config home>/lena/config`. The first time it runs without that
+/// folder and with the folder from before the rename, it copies the old folder's files over
+/// (the old folder stays, untouched); when the copy fails it keeps using the old folder.
 pub fn path() -> Option<PathBuf> {
-    let base = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
-    Some(base.join("terminal").join("config"))
+    static PATH: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    PATH.get_or_init(|| {
+        let base = std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
+        Some(migrate(&base).join("config"))
+    })
+    .clone()
+}
+
+/// The config folder under `base`, after copying the one from before the rename to it if
+/// there is no new one yet; the old folder when the copy fails.
+fn migrate(base: &Path) -> PathBuf {
+    let (dir, legacy) = (base.join(DIR), base.join(LEGACY_DIR));
+    if dir.exists() || !legacy.is_dir() {
+        return dir;
+    }
+    match copy_dir(&legacy, &dir) {
+        Ok(()) => {
+            eprintln!(
+                "lena: copied the settings from {} to {}",
+                legacy.display(),
+                dir.display()
+            );
+            dir
+        }
+        Err(e) => {
+            eprintln!(
+                "lena: cannot copy {} to {}: {e}; reading the old folder",
+                legacy.display(),
+                dir.display()
+            );
+            let _ = std::fs::remove_dir_all(&dir);
+            legacy
+        }
+    }
+}
+
+/// Copies the files and folders in `from` to a new folder `to`.
+fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_dir(&entry.path(), &target)?;
+        } else {
+            std::fs::copy(entry.path(), &target)?;
+        }
+    }
+    Ok(())
 }
 
 fn flag(value: &str) -> Option<bool> {
@@ -576,6 +631,33 @@ mod tests {
         assert!(s.status_items.shows(Item::TailscaleIp) && s.status_items.shows(Item::Cpu));
         assert_eq!(s.value("status-git").as_deref(), Some("off"));
         assert_eq!(s.value("status-clock").as_deref(), Some("on"));
+    }
+
+    #[test]
+    fn the_old_config_folder_is_copied_once() {
+        let base = std::env::temp_dir().join(format!("lena-migrate-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("terminal/sub")).unwrap();
+        std::fs::write(base.join("terminal/config"), "theme = ayu\n").unwrap();
+        std::fs::write(base.join("terminal/sub/x"), "y").unwrap();
+        assert_eq!(migrate(&base), base.join("lena"));
+        assert_eq!(
+            std::fs::read_to_string(base.join("lena/config")).unwrap(),
+            "theme = ayu\n"
+        );
+        assert_eq!(std::fs::read_to_string(base.join("lena/sub/x")).unwrap(), "y");
+        assert!(base.join("terminal/config").exists(), "the old folder stays");
+        std::fs::write(base.join("terminal/config"), "theme = graphite\n").unwrap();
+        migrate(&base);
+        assert_eq!(
+            std::fs::read_to_string(base.join("lena/config")).unwrap(),
+            "theme = ayu\n",
+            "only once"
+        );
+        let fresh = base.join("fresh");
+        assert_eq!(migrate(&fresh), fresh.join("lena"));
+        assert!(!fresh.join("lena").exists());
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

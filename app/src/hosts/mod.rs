@@ -1,7 +1,7 @@
-//! The hosts to connect to: the ones saved in Terminal's settings (`~/.config/terminal/hosts`,
+//! The hosts to connect to: the ones saved in Lena's settings (`~/.config/lena/hosts`,
 //! in `ssh_config` format, the only file this writes), the concrete hosts of `~/.ssh/config`
 //! (read, never written), the Tailscale peers, and the hosts recently reached over `ssh` in this
-//! terminal (`~/.config/terminal/recent-hosts`). A name listed by more than one source shows
+//! terminal (`~/.config/lena/recent-hosts`). A name listed by more than one source shows
 //! once, from the first of them in that order.
 
 pub mod config;
@@ -291,7 +291,7 @@ impl Hosts {
         let Some(dir) = &self.dir else { return };
         let result = std::fs::create_dir_all(dir).and_then(|_| std::fs::write(dir.join(name), text));
         if let Err(e) = result {
-            eprintln!("terminal: cannot write {}: {e}", dir.join(name).display());
+            eprintln!("lena: cannot write {}: {e}", dir.join(name).display());
         }
     }
 }

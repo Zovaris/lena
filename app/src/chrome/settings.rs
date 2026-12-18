@@ -120,7 +120,7 @@ pub fn view(s: &State) -> Option<El> {
         .gap(2.0)
         .child(text("Saved to").font(ui(12.0, 400.0)).color(color(p().faint)))
         .child(
-            text("~/.config/terminal/config")
+            text("~/.config/lena/config")
                 .font(mono(11.5, 400.0))
                 .color(color(p().dim))
                 .max_lines(1),
@@ -568,7 +568,7 @@ fn terminal(s: &State) -> El {
         .child(group(
             "Scrollback",
             hint(&format!(
-                "{rows} rows per pane. Set `scrollback` in ~/.config/terminal/config; new panes use it."
+                "{rows} rows per pane. Set `scrollback` in ~/.config/lena/config; new panes use it."
             )),
         ))
 }

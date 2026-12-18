@@ -3,16 +3,16 @@
 The app ships as a macOS `.app` bundle built by `xtask`.
 
 ```sh
-cargo xtask bundle    # builds target/release/Terminal.app
-cargo xtask install   # builds it and copies it to ~/Applications/Terminal.app
-open target/release/Terminal.app
+cargo xtask bundle    # builds target/release/Lena.app
+cargo xtask install   # builds it and copies it to ~/Applications/Lena.app
+open target/release/Lena.app
 ```
 
 ## What `bundle` does
 
-1. `cargo build --release -p terminal`.
-2. Lays out `Terminal.app/Contents`:
-   - `MacOS/terminal`: the executable.
+1. `cargo build --release -p lena`.
+2. Lays out `Lena.app/Contents`:
+   - `MacOS/lena`: the executable.
    - `Info.plist`: name, bundle identifier, version (from `app/Cargo.toml`), `AppIcon`,
      `LSMinimumSystemVersion` 13.0, `NSHighResolutionCapable`, and
      `CADisableMinimumFrameDurationOnPhone`, without which macOS keeps the display link at
@@ -28,8 +28,28 @@ open target/release/Terminal.app
    elsewhere needs the quarantine attribute removed (`xattr -dr com.apple.quarantine`).
 
 The name and identifier are the `APP_NAME` and `BUNDLE_ID` constants in `xtask/src/bundle.rs`;
-rename the app there. The identifier is a placeholder (`dev.terminal.app`): notification
-permission is stored under it, so changing it asks for permission again.
+rename the app there. The identifier is `com.justcallmebryan.lena`: notification permission is
+stored under it, so changing it asks for permission again.
+
+## Renamed from "Terminal"
+
+The app was called Terminal (`dev.terminal.app`) before it was Lena. What it kept under the old
+name carries over:
+
+- **Settings**: on the first launch without `~/.config/lena/`, the files in `~/.config/terminal/`
+  (config, hosts, recent hosts, password labels) are copied there. The old folder is left as it
+  was. If the copy fails, Lena keeps reading the old folder.
+- **Saved layout**: when there is none under `~/Library/Application Support/lena/`, the one under
+  `.../terminal/` is restored once.
+- **Passwords**: Keychain items now go under the service "Lena passwords". A password found only
+  under "Terminal passwords" is copied to the new service the first time it is pasted; the old
+  item stays until the entry is removed in Settings, which deletes both. macOS may ask once to let
+  Lena read an item the old build saved.
+- **Sessions**: the session server's socket moved to `$TMPDIR/lena-mux-<uid>/`. Shells still
+  running in an old server are not reattached; they end when they exit.
+- **Shell integration**: zsh gets `LENA_SHELL_INTEGRATION`; `TERMINAL_SHELL_INTEGRATION` is still
+  set for one release, for a `~/.zshrc` that sources it by the old name.
+- **Notifications**: the new bundle identifier asks for notification permission again.
 
 ## At run time
 
@@ -39,11 +59,11 @@ permission is stored under it, so changing it asks for permission again.
 - **Fonts** are read from `Resources/fonts`; if any is missing, the copies compiled into the
   binary are used.
 - **Shell integration** is used in place from `Resources/shell`; outside a bundle it is written
-  to `~/Library/Caches/terminal/shell` as before.
+  to `~/Library/Caches/lena/shell` as before.
 - **Environment.** An app opened from the Finder or the Dock gets launchd's bare `PATH`. When
   the app runs from a bundle without `TERM` set (so not from a terminal), it asks
   `$SHELL -l -i -c 'env -0'` for the login environment (5 second limit) and relaunches itself in
-  place with it, marking the new process with `TERMINAL_LOGIN_ENV=1`. If the shell fails or
+  place with it, marking the new process with `LENA_LOGIN_ENV=1`. If the shell fails or
   hangs, the app starts with the environment it has.
 - **Notifications** go through `UNUserNotificationCenter` (`rune-notify`), which needs the
   bundle identifier; clicking one brings the window forward on the tab that posted it. The
@@ -53,9 +73,9 @@ permission is stored under it, so changing it asks for permission again.
 ## Checking a build
 
 ```sh
-codesign -dv target/release/Terminal.app           # Identifier=dev.terminal.app, Signature=adhoc
-env -i HOME=$HOME /usr/bin/open target/release/Terminal.app   # launches as the Finder would
-osascript -e 'tell application id "dev.terminal.app" to quit'
+codesign -dv target/release/Lena.app           # Identifier=com.justcallmebryan.lena, Signature=adhoc
+env -i HOME=$HOME /usr/bin/open target/release/Lena.app   # launches as the Finder would
+osascript -e 'tell application id "com.justcallmebryan.lena" to quit'
 ```
 
-Use the bundle identifier rather than `open -a Terminal`, which can pick Apple's Terminal.
+Use the bundle identifier rather than `open -a Lena`, which can pick another app with that name.

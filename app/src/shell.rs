@@ -1,10 +1,11 @@
 //! Shell integration shipped with the app. When the login shell is zsh, the terminal writes
-//! `shell/zsh/.zshenv` and `shell/terminal.zsh` to its cache folder (or, in the app bundle, uses
+//! `shell/zsh/.zshenv` and `shell/lena.zsh` to its cache folder (or, in the app bundle, uses
 //! the copies in `Contents/Resources/shell`) and starts zsh with
 //! `ZDOTDIR` pointing there: that `.zshenv` puts the user's `ZDOTDIR` back (zsh then reads their
-//! own startup files as usual), loads their `.zshenv`, and sources `terminal.zsh`, which marks
-//! prompts and commands with OSC 133 and reports the folder with OSC 7. `TERMINAL_SHELL_INTEGRATION`
-//! names the script, so a shell started another way can source it from `~/.zshrc`.
+//! own startup files as usual), loads their `.zshenv`, and sources `lena.zsh`, which marks
+//! prompts and commands with OSC 133 and reports the folder with OSC 7. `LENA_SHELL_INTEGRATION`
+//! names the script, so a shell started another way can source it from `~/.zshrc`
+//! (`TERMINAL_SHELL_INTEGRATION` too, for one release after the rename).
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -13,14 +14,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use portable_pty::CommandBuilder;
 
 const ZSHENV: &str = include_str!("../shell/zsh/.zshenv");
-const SCRIPT: &str = include_str!("../shell/terminal.zsh");
+const SCRIPT: &str = include_str!("../shell/lena.zsh");
 
 /// Writes the scripts under `dir`; the folder to use as `ZDOTDIR` and the script's path.
 pub fn install(dir: &Path) -> std::io::Result<(PathBuf, PathBuf)> {
     let zdotdir = dir.join("zsh");
     std::fs::create_dir_all(&zdotdir)?;
     std::fs::write(zdotdir.join(".zshenv"), ZSHENV)?;
-    let script = dir.join("terminal.zsh");
+    let script = dir.join("lena.zsh");
     std::fs::write(&script, SCRIPT)?;
     Ok((zdotdir, script))
 }
@@ -33,9 +34,9 @@ fn installed() -> Option<&'static (PathBuf, PathBuf)> {
         if let Some(bundled) = crate::bundle::resources().and_then(|r| bundled(&r.join("shell"))) {
             return Some(bundled);
         }
-        let dir = crate::tab::home()?.join("Library/Caches/terminal/shell");
+        let dir = crate::tab::home()?.join("Library/Caches/lena/shell");
         install(&dir)
-            .map_err(|e| eprintln!("terminal: cannot write the shell integration: {e}"))
+            .map_err(|e| eprintln!("lena: cannot write the shell integration: {e}"))
             .ok()
     })
     .as_ref()
@@ -43,7 +44,7 @@ fn installed() -> Option<&'static (PathBuf, PathBuf)> {
 
 /// The scripts shipped under `dir` in the app bundle, when both are there.
 fn bundled(dir: &Path) -> Option<(PathBuf, PathBuf)> {
-    let (zdotdir, script) = (dir.join("zsh"), dir.join("terminal.zsh"));
+    let (zdotdir, script) = (dir.join("zsh"), dir.join("lena.zsh"));
     (zdotdir.join(".zshenv").is_file() && script.is_file()).then_some((zdotdir, script))
 }
 
@@ -61,9 +62,11 @@ pub fn integrate(cmd: &mut CommandBuilder) {
         return;
     };
     if let Some(user) = std::env::var_os("ZDOTDIR") {
-        cmd.env("TERMINAL_ZDOTDIR", user);
+        cmd.env("LENA_ZDOTDIR", user);
     }
     cmd.env("ZDOTDIR", zdotdir);
+    cmd.env("LENA_SHELL_INTEGRATION", script.clone());
+    // The name before the rename, for a `~/.zshrc` that still sources it; dropped next release.
     cmd.env("TERMINAL_SHELL_INTEGRATION", script);
 }
 
@@ -78,7 +81,7 @@ mod tests {
         integrate(&mut cmd);
         ENABLED.store(true, Ordering::Relaxed);
         assert_eq!(cmd.get_env("ZDOTDIR"), std::env::var_os("ZDOTDIR").as_deref());
-        assert!(cmd.get_env("TERMINAL_SHELL_INTEGRATION").is_none());
+        assert!(cmd.get_env("LENA_SHELL_INTEGRATION").is_none());
     }
 
     #[test]
@@ -99,13 +102,13 @@ mod tests {
             ])
             .env("HOME", &home)
             .env("ZDOTDIR", &zdotdir)
-            .env_remove("TERMINAL_ZDOTDIR")
-            .env("TERMINAL_SHELL_INTEGRATION", &script)
+            .env_remove("LENA_ZDOTDIR")
+            .env("LENA_SHELL_INTEGRATION", &script)
             .output()
             .unwrap();
         std::fs::remove_dir_all(&root).unwrap();
         let out = String::from_utf8_lossy(&out.stdout);
-        assert_eq!(out.lines().last(), Some("yes unset _terminal_precmd"), "{out}");
+        assert_eq!(out.lines().last(), Some("yes unset _lena_precmd"), "{out}");
     }
 
     #[test]
@@ -126,8 +129,8 @@ mod tests {
             .args(["-i", "-c", r#"print -r -- "$RC ${ZDOTDIR-unset}""#])
             .env("HOME", &home)
             .env("ZDOTDIR", &zdotdir)
-            .env_remove("TERMINAL_ZDOTDIR")
-            .env("TERMINAL_SHELL_INTEGRATION", &script)
+            .env_remove("LENA_ZDOTDIR")
+            .env("LENA_SHELL_INTEGRATION", &script)
             .output()
             .unwrap();
         let rc = dots.join(".zshrc").canonicalize().unwrap();
@@ -148,6 +151,6 @@ mod tests {
         let found = bundled(&root);
         std::fs::remove_dir_all(&root).unwrap();
         assert_eq!(missing, None);
-        assert_eq!(found, Some((root.join("zsh"), root.join("terminal.zsh"))));
+        assert_eq!(found, Some((root.join("zsh"), root.join("lena.zsh"))));
     }
 }

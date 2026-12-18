@@ -5,15 +5,15 @@
 # The terminal loads it on its own when the login shell is zsh. Elsewhere (a shell started
 # another way, or over SSH with a copy of this file), source it from ~/.zshrc:
 #
-#   [[ -r $TERMINAL_SHELL_INTEGRATION ]] && source "$TERMINAL_SHELL_INTEGRATION"
+#   [[ -r $LENA_SHELL_INTEGRATION ]] && source "$LENA_SHELL_INTEGRATION"
 
 [[ -o interactive ]] || return 0
-(( ${+_terminal_integration} )) && return 0
-typeset -g _terminal_integration=1
-typeset -gi _terminal_running=0
+(( ${+_lena_integration} )) && return 0
+typeset -g _lena_integration=1
+typeset -gi _lena_running=0
 
 # The folder as a file URL, with the characters a URL cannot hold escaped.
-_terminal_osc7() {
+_lena_osc7() {
   emulate -L zsh
   setopt extendedglob
   local LC_ALL=C
@@ -21,13 +21,13 @@ _terminal_osc7() {
   builtin printf '\e]7;file://%s%s\a' "${HOST}" "$url"
 }
 
-_terminal_precmd() {
+_lena_precmd() {
   local ret=$?
-  if (( _terminal_running )); then
+  if (( _lena_running )); then
     builtin printf '\e]133;D;%d\a' "$ret"
-    _terminal_running=0
+    _lena_running=0
   fi
-  _terminal_osc7
+  _lena_osc7
   # The start and end of the prompt, put back around PS1 when a theme rewrote it. The start
   # is part of PS1, so zsh sends it again each time it redraws the prompt, and redraw=1 tells
   # the terminal it does: on a resize the terminal clears the prompt instead of rewrapping it,
@@ -36,11 +36,11 @@ _terminal_precmd() {
   [[ $PS1 == *$'%{\e]133;B\a%}' ]] || PS1+=$'%{\e]133;B\a%}'
 }
 
-_terminal_preexec() {
+_lena_preexec() {
   builtin printf '\e]133;C\a'
-  _terminal_running=1
+  _lena_running=1
 }
 
 autoload -Uz add-zsh-hook
-add-zsh-hook precmd _terminal_precmd
-add-zsh-hook preexec _terminal_preexec
+add-zsh-hook precmd _lena_precmd
+add-zsh-hook preexec _lena_preexec

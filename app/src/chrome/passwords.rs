@@ -129,7 +129,7 @@ fn line(i: usize, e: &Entry) -> El {
             row_button(format!("password-{i}-remove"), "Forget password", &icons::TRASH).on_press(
                 move |s: &mut State| {
                     if let Err(e) = s.vault.remove(&forget) {
-                        eprintln!("terminal: cannot remove the password \"{forget}\" from the Keychain: {e}");
+                        eprintln!("lena: cannot remove the password \"{forget}\" from the Keychain: {e}");
                     }
                 },
             ),

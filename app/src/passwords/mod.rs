@@ -1,5 +1,5 @@
 //! Saved passwords: each a label and an optional host, with its secret in the macOS Keychain.
-//! Only the labels and hosts are written to disk (`~/.config/terminal/passwords`); a secret is
+//! Only the labels and hosts are written to disk (`~/.config/lena/passwords`); a secret is
 //! read from the Keychain when it is pasted, pasted as the focused program expects a paste
 //! (bracketed when it asked), and wiped from memory right after. Nothing shows, logs or
 //! snapshots a secret.
@@ -150,7 +150,7 @@ impl Vault {
             .map_or(Ok(()), std::fs::create_dir_all)
             .and_then(|_| std::fs::write(path, text));
         if let Err(e) = result {
-            eprintln!("terminal: cannot write {}: {e}", path.display());
+            eprintln!("lena: cannot write {}: {e}", path.display());
         }
     }
 }
@@ -213,7 +213,7 @@ pub fn paste(s: &mut State, label: &str) {
     pane.selection = None;
     // The copy handed to the terminal thread is the one that reaches the program.
     if let Err(e) = s.vault.with_secret(label, |secret| term.paste(secret.to_owned())) {
-        eprintln!("terminal: cannot read the password \"{label}\" from the Keychain: {e}");
+        eprintln!("lena: cannot read the password \"{label}\" from the Keychain: {e}");
     }
 }
 

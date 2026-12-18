@@ -464,7 +464,7 @@ pub fn spawn(
             scrollable,
         };
         if let Err(e) = run(master, (cols, rows, scrollback), &control_rx, &shared) {
-            eprintln!("terminal: {e}");
+            eprintln!("lena: {e}");
         }
         let _ = child.kill();
         exited.store(true, Ordering::Release);
@@ -1421,7 +1421,7 @@ mod tests {
         if !std::path::Path::new("/bin/zsh").exists() {
             return;
         }
-        let script = concat!(env!("CARGO_MANIFEST_DIR"), "/shell/terminal.zsh");
+        let script = concat!(env!("CARGO_MANIFEST_DIR"), "/shell/lena.zsh");
         let argv = ["/bin/zsh", "-f", "-i"].map(String::from);
         let term = spawn(&argv, None, 60, 8, 100, Arc::new(|| {})).unwrap();
         let mut rows = Vec::new();

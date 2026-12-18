@@ -4,7 +4,7 @@ Frame cost and throughput with heavy output, measured headless with the frame pr
 
 ```sh
 cargo build --release --features frame-profile
-RUNE_FRAME_LOG=flood.jsonl target/release/terminal --scene flood --snap flood.png --realtime --at 20
+RUNE_FRAME_LOG=flood.jsonl target/release/lena --scene flood --snap flood.png --realtime --at 20
 ```
 
 `flood` runs `seq 1 1000000` (6.9 MB); `flood-cat` prints about 56 MB of long colored lines with

@@ -190,7 +190,7 @@ pub fn open(uri: &str) {
         return;
     }
     if let Err(e) = std::process::Command::new("/usr/bin/open").arg(uri).spawn() {
-        eprintln!("terminal: cannot open {uri}: {e}");
+        eprintln!("lena: cannot open {uri}: {e}");
     }
 }
 

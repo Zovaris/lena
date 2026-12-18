@@ -45,7 +45,7 @@ pub fn parse(text: &str) -> Vec<Entry> {
 
 /// `entries` as config text [`parse`] reads back.
 pub fn write(entries: &[Entry]) -> String {
-    let mut out = String::from("# Hosts saved in Terminal's settings. Terminal rewrites this file.\n");
+    let mut out = String::from("# Hosts saved in Lena's settings. Lena rewrites this file.\n");
     for e in entries {
         out.push_str(&format!("\nHost {}\n", quote(&e.alias)));
         if let Some(h) = &e.hostname {

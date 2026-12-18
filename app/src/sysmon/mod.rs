@@ -359,7 +359,7 @@ pub fn poll(s: &mut State) -> bool {
             if let Some(wake) = &s.wake {
                 match Sampler::start(wake.clone()) {
                     Ok(sampler) => s.monitor.sampler = Some(sampler),
-                    Err(e) => eprintln!("terminal: cannot start the system monitor: {e}"),
+                    Err(e) => eprintln!("lena: cannot start the system monitor: {e}"),
                 }
             }
         }

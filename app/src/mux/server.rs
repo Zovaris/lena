@@ -76,7 +76,7 @@ pub fn main(path: PathBuf) {
         Ok(l) => l,
         Err(e) if e.kind() == io::ErrorKind::AddrInUse => return,
         Err(e) => {
-            eprintln!("terminal mux-server: {e}");
+            eprintln!("lena mux-server: {e}");
             std::process::exit(1);
         }
     };
@@ -114,7 +114,7 @@ pub fn serve(listener: UnixListener, idle: Option<(Duration, PathBuf)>) {
             if let Err(e) = connection(&shared, stream)
                 && e.kind() != io::ErrorKind::UnexpectedEof
             {
-                eprintln!("terminal mux-server: {e}");
+                eprintln!("lena mux-server: {e}");
             }
             shared.clients.fetch_sub(1, Ordering::AcqRel);
         });

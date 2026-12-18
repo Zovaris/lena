@@ -11,7 +11,7 @@ use rune::Waker;
 /// The repository whose releases are checked, as `owner/name`: the one place it is written.
 macro_rules! repo {
     () => {
-        "Zovaris/terminal"
+        "Zovaris/lena"
     };
 }
 

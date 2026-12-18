@@ -4,13 +4,13 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 /// The app's name in the Finder, the Dock and the menu bar, and the bundle's file name.
-pub const APP_NAME: &str = "Terminal";
+pub const APP_NAME: &str = "Lena";
 
 /// The bundle identifier; Notification Center files notifications and their permission under it.
-pub const BUNDLE_ID: &str = "dev.terminal.app";
+pub const BUNDLE_ID: &str = "com.justcallmebryan.lena";
 
 /// The executable the workspace builds, `Contents/MacOS/<EXECUTABLE>`.
-const EXECUTABLE: &str = "terminal";
+const EXECUTABLE: &str = "lena";
 
 /// Oldest macOS the bundle opens on.
 const MIN_MACOS: &str = "13.0";
@@ -50,10 +50,7 @@ pub fn bundle(root: &Path) -> Result<PathBuf, String> {
         let path = entry.map_err(|e| e.to_string())?.path();
         copy(&path, &resources.join("fonts").join(path.file_name().unwrap()))?;
     }
-    copy(
-        &app_src.join("shell/terminal.zsh"),
-        &resources.join("shell/terminal.zsh"),
-    )?;
+    copy(&app_src.join("shell/lena.zsh"), &resources.join("shell/lena.zsh"))?;
     copy(&app_src.join("shell/zsh/.zshenv"), &resources.join("shell/zsh/.zshenv"))?;
     run(Command::new("codesign")
         .args(["-s", "-", "--deep", "--force"])
@@ -212,8 +209,9 @@ mod tests {
     fn the_plist_names_the_bundle_and_enables_high_refresh() {
         let plist = info_plist("1.2.3");
         for needle in [
-            "<key>CFBundleIdentifier</key>\n  <string>dev.terminal.app</string>",
-            "<key>CFBundleExecutable</key>\n  <string>terminal</string>",
+            "<key>CFBundleIdentifier</key>\n  <string>com.justcallmebryan.lena</string>",
+            "<key>CFBundleExecutable</key>\n  <string>lena</string>",
+            "<key>CFBundleName</key>\n  <string>Lena</string>",
             "<key>CFBundleShortVersionString</key>\n  <string>1.2.3</string>",
             "<key>LSMinimumSystemVersion</key>\n  <string>13.0</string>",
             "<key>NSHighResolutionCapable</key>\n  <true/>",

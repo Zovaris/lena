@@ -1267,6 +1267,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 
 [[package]]
+name = "lena"
+version = "0.0.0"
+dependencies = [
+ "chrono",
+ "ghostty-vt",
+ "nix 0.32.0",
+ "portable-pty",
+ "rune",
+ "rune-notify",
+ "security-framework",
+ "serde_json",
+ "sysinfo",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2855,21 +2870,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "06794f8f6c5c898b3275aebefa6b8a1cb24cd2c6c79397ab15774837a0bc5755"
 dependencies = [
  "winapi-util",
-]
-
-[[package]]
-name = "terminal"
-version = "0.0.0"
-dependencies = [
- "chrono",
- "ghostty-vt",
- "nix 0.32.0",
- "portable-pty",
- "rune",
- "rune-notify",
- "security-framework",
- "serde_json",
- "sysinfo",
 ]
 
 [[package]]

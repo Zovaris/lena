@@ -34,7 +34,7 @@ pub fn enable() -> bool {
             true
         }
         Err(e) => {
-            eprintln!("terminal: sessions will not persist: {e}");
+            eprintln!("lena: sessions will not persist: {e}");
             false
         }
     }
@@ -44,10 +44,10 @@ fn uid() -> u32 {
     nix::unistd::geteuid().as_raw()
 }
 
-/// The folder for the socket: `$TMPDIR/terminal-mux-<uid>`, which on macOS is under the
+/// The folder for the socket: `$TMPDIR/lena-mux-<uid>`, which on macOS is under the
 /// user's own temporary folder.
 pub fn dir() -> PathBuf {
-    std::env::temp_dir().join(format!("terminal-mux-{}", uid()))
+    std::env::temp_dir().join(format!("lena-mux-{}", uid()))
 }
 
 /// The socket of the server that speaks this protocol version.
@@ -101,7 +101,7 @@ fn warn_old_servers() {
             && std::os::unix::net::UnixStream::connect(&path).is_ok()
         {
             eprintln!(
-                "terminal: sessions from another version are still running ({}); they end when their shells exit",
+                "lena: sessions from another version are still running ({}); they end when their shells exit",
                 path.display()
             );
         }

@@ -5,7 +5,12 @@
 use rune::SecretString;
 
 /// The Keychain service every entry is filed under.
-pub const SERVICE: &str = "Terminal passwords";
+pub const SERVICE: &str = "Lena passwords";
+
+/// The service entries were filed under before the app was renamed to Lena. An entry found
+/// only there is copied to [`SERVICE`] the first time it is read; the old item is left in place
+/// (deleting it can make macOS ask for the login password) and removed with the new one.
+pub const LEGACY_SERVICE: &str = "Terminal passwords";
 
 /// A store of secrets by account name.
 pub trait Backend {
@@ -26,7 +31,19 @@ impl Backend for Keychain {
     }
 
     fn load(&self, account: &str) -> Result<SecretString, String> {
-        let bytes = security_framework::passwords::get_generic_password(SERVICE, account).map_err(|e| e.to_string())?;
+        use security_framework::passwords::{get_generic_password, set_generic_password};
+        let bytes = match get_generic_password(SERVICE, account) {
+            Ok(bytes) => bytes,
+            Err(e) => match get_generic_password(LEGACY_SERVICE, account) {
+                Ok(bytes) => {
+                    if let Err(e) = set_generic_password(SERVICE, account, &bytes) {
+                        eprintln!("lena: cannot copy a password to the \"{SERVICE}\" Keychain service: {e}");
+                    }
+                    bytes
+                }
+                Err(_) => return Err(e.to_string()),
+            },
+        };
         match String::from_utf8(bytes) {
             Ok(text) => Ok(SecretString::from(text)),
             Err(e) => {
@@ -37,7 +54,12 @@ impl Backend for Keychain {
     }
 
     fn remove(&self, account: &str) -> Result<(), String> {
-        security_framework::passwords::delete_generic_password(SERVICE, account).map_err(|e| e.to_string())
+        use security_framework::passwords::delete_generic_password;
+        let legacy = delete_generic_password(LEGACY_SERVICE, account);
+        match delete_generic_password(SERVICE, account) {
+            Err(_) if legacy.is_ok() => Ok(()),
+            other => other.map_err(|e| e.to_string()),
+        }
     }
 }
 

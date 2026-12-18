@@ -10,10 +10,10 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 /// Set on the relaunched process once the login environment is in place.
-const LOADED: &str = "TERMINAL_LOGIN_ENV";
+const LOADED: &str = "LENA_LOGIN_ENV";
 
 /// Printed before `env -0`, so what the user's startup files print is skipped.
-const MARKER: &str = "__TERMINAL_ENV__";
+const MARKER: &str = "__LENA_ENV__";
 
 /// How long the login shell may take to report its environment.
 const TIMEOUT: Duration = Duration::from_secs(5);
@@ -83,7 +83,7 @@ pub fn adopt_login_env() {
         .envs(env)
         .env(LOADED, "1")
         .exec();
-    eprintln!("terminal: cannot relaunch with the login environment: {err}");
+    eprintln!("lena: cannot relaunch with the login environment: {err}");
 }
 
 /// The environment of an interactive login shell, so both `.zprofile` and `.zshrc` (or their
@@ -110,7 +110,7 @@ fn login_env() -> Option<Vec<(String, String)>> {
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
-                eprintln!("terminal: {shell} did not report its environment");
+                eprintln!("lena: {shell} did not report its environment");
                 return None;
             }
         }
@@ -139,12 +139,12 @@ mod tests {
     #[test]
     fn resources_are_found_only_inside_an_app_bundle() {
         let root = std::env::temp_dir().join(format!("terminal-bundle-{}", std::process::id()));
-        let app = root.join("Terminal.app/Contents");
+        let app = root.join("Lena.app/Contents");
         std::fs::create_dir_all(app.join("MacOS")).unwrap();
         std::fs::create_dir_all(app.join("Resources")).unwrap();
         std::fs::create_dir_all(root.join("target/release")).unwrap();
-        let found = resources_of(&app.join("MacOS/terminal"));
-        let bare = resources_of(&root.join("target/release/terminal"));
+        let found = resources_of(&app.join("MacOS/lena"));
+        let bare = resources_of(&root.join("target/release/lena"));
         std::fs::remove_dir_all(&root).unwrap();
         assert_eq!(found, Some(app.join("Resources")));
         assert_eq!(bare, None);

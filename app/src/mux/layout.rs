@@ -277,8 +277,14 @@ impl Saved {
     }
 }
 
-/// Where the layout is saved: `~/Library/Application Support/terminal/layout`.
+/// Where the layout is saved: `~/Library/Application Support/lena/layout`.
 pub fn path() -> Option<PathBuf> {
+    Some(crate::tab::home()?.join("Library/Application Support/lena/layout"))
+}
+
+/// Where the layout was saved before the app was renamed to Lena; read when there is none at
+/// [`path`].
+pub fn legacy_path() -> Option<PathBuf> {
     Some(crate::tab::home()?.join("Library/Application Support/terminal/layout"))
 }
 

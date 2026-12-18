@@ -106,7 +106,7 @@ pub fn section(s: &State) -> El {
         .center_y()
         .child(match &d.error {
             Some(why) => text(why.clone()).font(ui(11.5, 400.0)).color(color(p().warn)).grow(1.0),
-            None => hint("Saved to ~/.config/terminal/hosts. ~/.ssh/config is only read.").grow(1.0),
+            None => hint("Saved to ~/.config/lena/hosts. ~/.ssh/config is only read.").grow(1.0),
         })
         .children(editing.then(|| {
             button("host-cancel", "Cancel", false, |s| {

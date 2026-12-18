@@ -134,7 +134,7 @@ optional context panel, all in greys from the D2 tokens below.
   running version and "Check for updates", which asks GitHub for the latest release in the
   background and says so when there is none yet or it cannot reach it.
 - **Hosts** (⇧⌘H, "Connect to host"): a picker over the hosts saved in Settings → Hosts
-  (`~/.config/terminal/hosts`, the only host file the app writes), the concrete hosts of
+  (`~/.config/lena/hosts`, the only host file the app writes), the concrete hosts of
   `~/.ssh/config` and its includes (read, never written), the Tailscale peers with a dot for
   online or offline, and the hosts recently reached over `ssh` in this terminal; an icon tells
   which. Return opens a tab running `ssh` to it, ⌘Return a split. Tailscale is asked in the

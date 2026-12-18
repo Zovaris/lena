@@ -586,7 +586,7 @@ impl State {
         if let Some(path) = &self.config
             && let Err(e) = settings::save(path, &self.settings, keys)
         {
-            eprintln!("terminal: cannot save {}: {e}", path.display());
+            eprintln!("lena: cannot save {}: {e}", path.display());
         }
     }
 
@@ -806,7 +806,7 @@ impl State {
                 self.picker = match mux::client::list(socket) {
                     Ok(list) => Some(Picker::sessions(list)),
                     Err(e) => {
-                        eprintln!("terminal: cannot list the sessions: {e}");
+                        eprintln!("lena: cannot list the sessions: {e}");
                         None
                     }
                 };
@@ -1035,7 +1035,7 @@ fn setup(s: &mut State, wake: Waker) {
     if s.probing {
         match Probe::start(wake.clone()) {
             Ok(probe) => s.probe = Some(probe),
-            Err(e) => eprintln!("terminal: cannot start the status probe: {e}"),
+            Err(e) => eprintln!("lena: cannot start the status probe: {e}"),
         }
         notify::listen(wake.clone());
         s.hosts = hosts::Hosts::load(wake.clone());
@@ -1049,7 +1049,10 @@ fn setup(s: &mut State, wake: Waker) {
 /// Puts back the tabs and splits saved when the app last quit with its shells detached; each
 /// pane attaches to its session when it starts.
 fn restore(s: &mut State) {
-    let Some(saved) = mux::layout::path().and_then(|p| mux::layout::take(&p)) else {
+    let Some(saved) = mux::layout::path()
+        .and_then(|p| mux::layout::take(&p))
+        .or_else(|| mux::layout::legacy_path().and_then(|p| mux::layout::take(&p)))
+    else {
         return;
     };
     let size = s.tabs[0].requested.get();
@@ -1076,7 +1079,7 @@ fn on_close(s: &mut State, _: &mut Tx) {
     if let Some(path) = mux::layout::path() {
         let saved = mux::layout::Saved::of(&s.tabs, s.active).with_groups(&s.groups, &s.tabs);
         if let Err(e) = mux::layout::save(&path, &saved) {
-            eprintln!("terminal: cannot save the layout: {e}");
+            eprintln!("lena: cannot save the layout: {e}");
         }
     }
 }
@@ -1269,7 +1272,7 @@ fn on_picker_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             if let Some(socket) = mux::active()
                 && let Err(e) = mux::client::kill(socket, id)
             {
-                eprintln!("terminal: cannot end session {id}: {e}");
+                eprintln!("lena: cannot end session {id}: {e}");
             }
         }
         Response::Pick(pick) => {
@@ -1669,6 +1672,9 @@ fn scrollbar(pane: &Pane, origin: (f32, f32)) -> Option<El> {
     )
 }
 
+/// The app's name, as the window and the menu bar show it.
+const APP_NAME: &str = "Lena";
+
 fn main() {
     let mut args = std::env::args().skip(1);
     if args.next().as_deref() == Some(mux::SUBCOMMAND) {
@@ -1688,7 +1694,7 @@ fn main() {
         setup: Some(setup),
         poll: Some(poll),
         on_key: Some(on_key),
-        ..AppSpec::new(env!("CARGO_PKG_NAME"), SIZE, init, view)
+        ..AppSpec::new(APP_NAME, SIZE, init, view)
     };
     App::new(spec)
         .titlebar(chrome::titlebar())
