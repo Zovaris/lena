@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use super::proto::{self, ClientMsg, Info, ServerMsg, Size, Style};
 use crate::activity::Signal;
-use crate::vt::{self, Handle, ToVt};
+use crate::term::{self, Handle, ToVt};
 
 /// How long the server stays up with no session and no client.
 const IDLE: Duration = Duration::from_secs(5);
@@ -217,7 +217,7 @@ fn start(
         restyle(style);
         crate::shell::ENABLED.store(integrate, Ordering::Relaxed);
         let dir = cwd.as_deref().map(Path::new).filter(|d| d.is_dir());
-        vt::spawn(&argv, dir, size.cols, size.rows, scrollback, wake)?
+        term::spawn(&argv, dir, size.cols, size.rows, scrollback, wake)?
     };
     handle.resize(size.cols, size.rows, size.scale);
     let id = shared.next_session.fetch_add(1, Ordering::AcqRel) + 1;

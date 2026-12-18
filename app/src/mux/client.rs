@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use rune::Waker;
 
 use super::proto::{self, ClientMsg, Info, ServerMsg, Size, Style};
-use crate::vt::{Handle, Parts, ToVt};
+use crate::term::{Handle, Parts, ToVt};
 
 /// How long to wait for a server just started to answer.
 const START_WAIT: Duration = Duration::from_secs(3);
@@ -105,7 +105,7 @@ pub fn spawn(
     scrollback: usize,
     wake: Waker,
 ) -> io::Result<Handle> {
-    let cwd = crate::vt::start_dir(cwd, crate::tab::home()).map(|p| p.to_string_lossy().into_owned());
+    let cwd = crate::term::start_dir(cwd, crate::tab::home()).map(|p| p.to_string_lossy().into_owned());
     let msg = ClientMsg::Spawn {
         argv: argv.to_vec(),
         cwd,

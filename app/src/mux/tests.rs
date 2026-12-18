@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use super::proto::{self, ClientMsg, ServerMsg, Size};
 use super::{client, server};
-use crate::vt::{self, Handle, Scroll};
+use crate::term::{self, Handle, Scroll};
 
 const SIZE: Size = Size {
     cols: 40,
@@ -157,7 +157,7 @@ fn sessions_are_killed_by_id_and_block_text_comes_back() {
     handle.text("echo r''eady\r".into());
     screen.wait(&handle, &woken, "the shell", |r| r == "ready");
     assert_eq!(
-        handle.block_text(vt::BlockText::Command, None),
+        handle.block_text(term::BlockText::Command, None),
         None,
         "sh marks no blocks"
     );
@@ -274,7 +274,7 @@ fn round_trips_stay_under_a_millisecond() {
     let remote = client::spawn(&path, &cat, None, SIZE, 100, wake).unwrap();
     let remote_echo = echo_times(&remote, &woken, 200);
     let (wake, woken) = waker();
-    let local = vt::spawn(&cat, None, SIZE.cols, SIZE.rows, 100, wake).unwrap();
+    let local = term::spawn(&cat, None, SIZE.cols, SIZE.rows, 100, wake).unwrap();
     let local_echo = echo_times(&local, &woken, 200);
 
     let (ping, remote_med, local_med) = (
