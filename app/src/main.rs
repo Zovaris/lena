@@ -505,9 +505,10 @@ pub struct State {
     channels: Vec<Box<dyn notify::Channel>>,
     /// Whether the sidebar is open; closed, the tabs run along the top.
     sidebar: bool,
-    /// Focus mode (⌘.): no sidebar, top row or status bar, only the terminal under a thin
-    /// title strip.
+    /// Terminal only (⌘.): no sidebar, tabs, captions or status bar, only the terminal.
     focus: bool,
+    /// Whether the pointer is at (or just left) the window buttons' corner in Terminal only.
+    lights: bool,
     /// The tab whose preview card is open, while the pointer rests on its row.
     hovered: Option<usize>,
     /// The top tab whose close button the pointer is on; an inactive tab's button only shows
@@ -593,7 +594,7 @@ impl State {
         self.changed(&["opacity"]);
     }
 
-    /// Whether each pane shows its caption: on in the settings, and not in focus mode.
+    /// Whether each pane shows its caption: on in the settings, and not in Terminal only.
     fn captions_shown(&self) -> bool {
         self.settings.pane_captions && !self.focus
     }
@@ -601,16 +602,13 @@ impl State {
     /// What the chrome takes from each side of the window.
     fn insets(&self) -> chrome::Insets {
         if self.focus {
-            chrome::Insets {
-                top: chrome::TOP,
-                ..chrome::Insets::NONE
-            }
+            chrome::Insets::NONE
         } else {
             chrome::Insets::new(self.sidebar, self.status_bar_shown(), chrome::context::shown(self))
         }
     }
 
-    /// Whether the status bar shows: on in the settings, and not in focus mode.
+    /// Whether the status bar shows: on in the settings, and not in Terminal only.
     fn status_bar_shown(&self) -> bool {
         self.settings.status_bar && !self.focus
     }
@@ -760,6 +758,7 @@ impl State {
             }
             Action::FocusMode => {
                 self.focus = !self.focus;
+                self.lights = false;
                 self.hovered = None;
             }
             Action::Settings => self.open_settings(),
@@ -963,6 +962,7 @@ fn init() -> State {
         channels: Vec::new(),
         sidebar: true,
         focus: false,
+        lights: false,
         hovered: None,
         over_close: None,
         modal: false,
@@ -1415,6 +1415,7 @@ fn blank(sel: &Selection, lines: &[Vec<char>]) -> bool {
 }
 
 fn view(s: &State, cx: &mut Cx<State>) -> El {
+    cx.set_titlebar(chrome::titlebar_for(s));
     let tab = &s.tabs[s.active];
     let insets = s.insets();
     // Captions mark the focused pane; without them, the others dim.
@@ -2193,22 +2194,33 @@ mod tests {
     }
 
     #[test]
-    fn focus_mode_leaves_only_the_terminal_and_restores_the_chrome() {
+    fn terminal_only_leaves_only_the_terminal_and_restores_the_chrome() {
         let mut rt = frame(chrome_scene);
         rt.update(|s, _| assert_eq!(s.run(Action::FocusMode), Outcome::Done));
         rt.frame(0.1);
         rt.frame(0.2);
         assert!(rt.state.focus);
-        for gone in ["sidebar", "titlebar", "tabbar", "statusbar"] {
-            assert!(rt.presented(gone).is_none(), "{gone} hides in focus mode");
+        for gone in ["sidebar", "tabbar", "statusbar", "caption-0", "window-buttons-plate"] {
+            assert!(rt.presented(gone).is_none(), "{gone} hides in Terminal only");
         }
-        let strip = rect(&rt, "focus-strip");
         let grid = rect(&rt, "grid-0");
-        assert_eq!(grid[0], chrome::PAD_X);
-        assert!(grid[1] >= strip[1] + strip[3]);
+        assert_eq!(
+            [grid[0], grid[1]],
+            [chrome::PAD_X, chrome::PAD_Y],
+            "the terminal at the top"
+        );
+        assert!(
+            !chrome::titlebar_for(&rt.state).has_controls(),
+            "the window buttons wait"
+        );
+        assert!(rt.presented("window-drag-strip").is_some(), "the window still moves");
+        rt.update(|s, _| s.lights = true);
+        rt.frame(0.3);
+        assert!(rt.presented("window-buttons-plate").is_some());
+        assert!(chrome::titlebar_for(&rt.state).has_controls());
         assert_eq!(
             rt.state.tabs[0].focused().requested.get(),
-            panes::cells(area_with(SIZE, false, false, false)),
+            panes::cells(body_area(SIZE, chrome::Insets::NONE)),
             "the terminal takes the room"
         );
         rt.update(|s, _| {

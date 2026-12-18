@@ -301,7 +301,7 @@ pub const ACTIONS: &[Entry] = &[
     entry(A::ToggleSidebar, "Toggle sidebar", Chord::cmd(Char('b'))),
     entry(A::ContextPanel, "Toggle context panel", Chord::cmd(Char('b')).shift()),
     entry(A::StatusBar, "Toggle status bar", Chord::cmd(Char('j')).shift()),
-    entry(A::FocusMode, "Toggle focus mode", Chord::cmd(Char('.'))),
+    entry(A::FocusMode, "Toggle terminal only", Chord::cmd(Char('.'))),
     entry(A::Settings, "Settings", Chord::cmd(Char(','))),
     entry(A::Help, "Keyboard shortcuts and help", Chord::cmd(Char('/'))),
     unbound(A::CheckUpdates, "Check for updates"),

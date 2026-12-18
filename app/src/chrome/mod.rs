@@ -17,7 +17,6 @@ pub mod settings;
 pub mod sidebar;
 pub mod statusbar;
 pub mod tabbar;
-pub mod titlebar;
 
 use rune::{Cx, El, Family, Icon, TextStyle, Titlebar, el, icon, text};
 
@@ -47,6 +46,48 @@ pub fn titlebar() -> Titlebar {
     Titlebar::new(TOP).traffic_lights(LIGHTS.0, LIGHTS.1)
 }
 
+/// The window buttons show but in Terminal only, where (unless the settings keep them) they
+/// wait for the pointer in the top-left corner.
+pub fn titlebar_for(s: &State) -> Titlebar {
+    let hidden = s.focus && s.settings.hide_window_buttons && !s.lights;
+    titlebar().controls(!hidden)
+}
+
+/// How long the window buttons stay after the pointer leaves their corner.
+pub const LIGHTS_LINGER: std::time::Duration = std::time::Duration::from_millis(600);
+
+/// What Terminal only keeps of the chrome, all of it invisible until used: a strip along the
+/// top edge (over the terminal's padding) that moves the window, and the corner where the
+/// window buttons wait, which shows them on a small plate while the pointer is there and for
+/// [`LIGHTS_LINGER`] after it leaves. The corner moves the window too. macOS resizes the
+/// window from its edges as always.
+fn terminal_only_grips(s: &State) -> El {
+    let plate = s.lights && s.settings.hide_window_buttons;
+    let corner = el()
+        .key("window-buttons-corner")
+        .absolute(0.0, 0.0)
+        .w(120.0)
+        .h(44.0)
+        .window_drag()
+        .hover_delays(std::time::Duration::ZERO, LIGHTS_LINGER)
+        .on_hover_change(|s: &mut State, inside, _: &mut rune::Tx| s.lights = inside)
+        .children(plate.then(|| {
+            el().key("window-buttons-plate")
+                .absolute(LIGHTS.0 - 8.0, LIGHTS.1 - 7.0)
+                .w(68.0)
+                .h(26.0)
+                .radius(8.0)
+                .fill(color(p().bar).alpha(0.92))
+                .border(1.0, color(p().line2))
+        }));
+    el().key("terminal-only")
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h(PAD_Y)
+        .child(el().key("window-drag-strip").w_full().h(PAD_Y).window_drag())
+        .child(corner)
+}
+
 /// The window: the sidebar or the tab row, `body` (the panes), the context panel and the
 /// status bar.
 pub fn view(s: &State, cx: &mut Cx<State>, body: El) -> El {
@@ -55,8 +96,8 @@ pub fn view(s: &State, cx: &mut Cx<State>, body: El) -> El {
             .key("chrome")
             .w_full()
             .grow(1.0)
-            .child(titlebar::focus_strip(s))
-            .child(body);
+            .child(body)
+            .child(terminal_only_grips(s));
     }
     let main = if s.sidebar {
         rune::col().grow(1.0).h_full().child(body)

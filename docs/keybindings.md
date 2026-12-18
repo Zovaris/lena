@@ -51,7 +51,8 @@ share. Shortcuts for this app's own features go on ⇧⌘ letters none of them u
 |---|---|
 | ⌘B | Toggle sidebar |
 | ⇧⌘B | Toggle context panel |
-| ⌘. | Focus mode |
+| ⇧⌘J | Toggle status bar |
+| ⌘. | Terminal only |
 
 ## Search, clipboard and scrolling
 

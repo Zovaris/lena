@@ -401,8 +401,18 @@ fn layout(s: &State) -> El {
 }
 
 /// The Window group of the Layout page.
-fn window(_: &State) -> Option<El> {
-    None
+fn window(s: &State) -> Option<El> {
+    let body = rune::col().w_full().child(switch(
+        "hide-window-buttons".into(),
+        "Hide window buttons in Terminal only",
+        Some("They show when the pointer reaches the top-left corner"),
+        s.settings.hide_window_buttons,
+        |s: &mut State| {
+            s.settings.hide_window_buttons = !s.settings.hide_window_buttons;
+            s.changed(&["hide-window-buttons"]);
+        },
+    ));
+    Some(group("Window", body))
 }
 
 /// A theme's swatch: its background with its text, red and blue.

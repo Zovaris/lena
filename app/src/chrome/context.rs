@@ -18,7 +18,7 @@ use crate::theme::{Rgb, backdrop, color, p};
 /// Width of the panel, its left hairline included.
 pub const CONTEXT_W: f32 = 304.0;
 
-/// Whether the panel shows: on in the settings, and not in focus mode.
+/// Whether the panel shows: on in the settings, and not in Terminal only.
 pub fn shown(s: &State) -> bool {
     s.settings.context_panel && !s.focus
 }

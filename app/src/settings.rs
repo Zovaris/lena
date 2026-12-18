@@ -14,6 +14,8 @@
 //! - `status-bar = off` hides the status bar; `group-tabs = off` lists the sidebar's tabs in
 //!   order without project groups; `pane-captions = off` hides the row over each pane (the
 //!   panes without focus dim instead).
+//! - `hide-window-buttons = off` keeps the window buttons in Terminal only; on (default), they
+//!   hide until the pointer reaches the top-left corner.
 //! - `opacity = 0.95` is how opaque the window background is, from 0.5 to 1, over a blur of
 //!   the desktop; text stays opaque.
 //! - `show-ip = off` masks the IP addresses in the status bar.
@@ -196,6 +198,8 @@ pub struct Settings {
     pub group_tabs: bool,
     /// Whether each pane has a caption with its program, folder and position.
     pub pane_captions: bool,
+    /// Whether Terminal only hides the window buttons until the pointer reaches them.
+    pub hide_window_buttons: bool,
     /// How opaque the window background is, from 0.5 to 1.
     pub opacity: f32,
     /// Whether the status bar shows IP addresses rather than a mask.
@@ -223,6 +227,7 @@ impl Default for Settings {
             context_panel: false,
             group_tabs: true,
             pane_captions: true,
+            hide_window_buttons: true,
             opacity: DEFAULT_OPACITY,
             show_ip: true,
             ssh_tint: Tint::Theme,
@@ -276,6 +281,7 @@ impl Settings {
                 ("status-bar", v) => on_off(v, &mut s.status_bar, &mut bad),
                 ("group-tabs", v) => on_off(v, &mut s.group_tabs, &mut bad),
                 ("pane-captions", v) => on_off(v, &mut s.pane_captions, &mut bad),
+                ("hide-window-buttons", v) => on_off(v, &mut s.hide_window_buttons, &mut bad),
                 ("show-ip", v) => on_off(v, &mut s.show_ip, &mut bad),
                 ("shell-integration", v) => on_off(v, &mut s.shell_integration, &mut bad),
                 ("persist-sessions", v) => on_off(v, &mut s.persist_sessions, &mut bad),
@@ -342,6 +348,7 @@ impl Settings {
             "status-bar" => on(self.status_bar),
             "group-tabs" => on(self.group_tabs),
             "pane-captions" => on(self.pane_captions),
+            "hide-window-buttons" => on(self.hide_window_buttons),
             "show-ip" => on(self.show_ip),
             "context-panel" => on(self.context_panel),
             "shell-integration" => on(self.shell_integration),
@@ -505,6 +512,7 @@ mod tests {
             status_bar: false,
             group_tabs: false,
             pane_captions: false,
+            hide_window_buttons: false,
             opacity: 0.85,
             show_ip: false,
             shell_integration: false,
@@ -520,6 +528,7 @@ mod tests {
             "status-bar",
             "group-tabs",
             "pane-captions",
+            "hide-window-buttons",
             "opacity",
             "show-ip",
         ];
