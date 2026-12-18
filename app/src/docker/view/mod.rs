@@ -8,6 +8,7 @@ use rune::{Color, El, Icon, ScrollSpec, el, icon, row, text};
 
 use super::{Confirm, Container, Docker, Engine, Pane, Runtime, Status};
 use crate::State;
+use crate::chrome::controls::{self, keycap};
 use crate::chrome::{icons, mono, ui};
 use crate::panes::{PaneId, Rect};
 use crate::theme::{Rgb, color, p};
@@ -97,39 +98,16 @@ fn code(s: impl Into<String>, size: f32, ink: Rgb) -> El {
     text(s.into()).font(mono(size, 400.0)).color(color(ink)).max_lines(1)
 }
 
-/// A key drawn as a small keycap.
-fn keycap(k: &str) -> El {
-    el().px(4.0)
-        .min_w(16.0)
-        .h(16.0)
-        .center()
-        .radius(4.0)
-        .border(1.0, color(p().line2))
-        .child(text(k.to_string()).font(mono(10.0, 400.0)).color(color(p().faint)))
-}
-
-/// A button: [`CONTROL_H`] tall, its label and key centered on it.
+/// The chrome's [button](controls::button), with its key cap when it has one.
 fn button(key: String, name: &str, k: Option<&str>, primary: bool) -> El {
-    let b = row()
-        .key(key)
-        .h(CONTROL_H)
-        .px(10.0)
-        .gap(8.0)
-        .radius(6.0)
-        .center()
-        .role("button")
-        .label(name.to_string())
-        .child(
-            text(name.to_string())
-                .font(ui(12.0, 500.0))
-                .color(color(if primary { p().bg } else { p().fg })),
-        )
-        .children(k.map(keycap));
-    if primary {
-        b.fill(color(p().accent))
-    } else {
-        b.border(1.0, color(p().line2)).hover(color(p().hover))
+    let mut b = controls::button(key, name);
+    if let Some(k) = k {
+        b = b.keycap(k);
     }
+    if primary {
+        b = b.primary();
+    }
+    b.build()
 }
 
 /// A dot for a state: filled in its color, hollow for a container that is not running.
@@ -195,7 +173,7 @@ fn footer(d: &Docker) -> El {
             row()
                 .gap(5.0)
                 .center_y()
-                .child(keycap(k))
+                .child(keycap(*k))
                 .child(label(*what, 11.0, p().faint)),
         );
     }

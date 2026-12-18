@@ -12,6 +12,7 @@ use rune::{El, Icon, Shape, el, icon, row, text};
 use super::ports::{Port, PortSort};
 use super::{Monitor, Page, Ring, Sort};
 use crate::State;
+use crate::chrome::controls;
 use crate::chrome::{Kind, icons, mono, ui};
 use crate::panes::{PaneId, Rect};
 use crate::settings::SystemLayout;
@@ -250,43 +251,10 @@ fn toolbar(s: &State, id: PaneId, rail: bool) -> El {
         )
 }
 
-/// A key cap, mono 11, inside the key row and the buttons.
-fn cap(keys: &str, ink: Rgb, fill: Rgb) -> El {
-    el().px(5.0)
-        .min_w(18.0)
-        .h(16.0)
-        .center()
-        .radius(4.0)
-        .fill(color(fill))
-        .border(1.0, color(p().line2))
-        .child(text(keys.to_string()).font(mono(11.0, 400.0)).color(color(ink)))
-}
-
-/// A button: 26 high, its label centred with its key cap after it; the primary one filled.
+/// The chrome's [button](controls::button) with its key cap.
 fn button(key: &'static str, label: &str, keys: &str, primary: bool) -> El {
-    let (fill, ink, weight) = if primary {
-        (p().accent, p().bar, 600.0)
-    } else {
-        (p().hover, p().fg, 400.0)
-    };
-    let b = row()
-        .key(key)
-        .h(26.0)
-        .px(10.0)
-        .gap(6.0)
-        .radius(6.0)
-        .center()
-        .fill(color(fill))
-        .role("button")
-        .label(label.to_string())
-        .child(
-            text(label.to_string())
-                .font(ui(12.5, weight))
-                .color(color(ink))
-                .max_lines(1),
-        )
-        .child(cap(keys, if primary { p().bar } else { p().dim }, fill));
-    if primary { b } else { b.border(1.0, color(p().line2)) }
+    let b = controls::button(key, label).keycap(keys);
+    if primary { b.primary() } else { b }.build()
 }
 
 /// The key row, or, while a process waits to be ended, the question with its buttons.
@@ -336,7 +304,7 @@ fn foot(m: &Monitor) -> El {
         row()
             .gap(6.0)
             .center_y()
-            .child(cap(keys, p().dim, p().hover))
+            .child(controls::keycap(keys))
             .child(text(label).font(ui(12.0, 400.0)).color(color(p().dim)).max_lines(1))
     };
     let (hints, note) = match m.page {

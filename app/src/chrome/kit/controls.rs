@@ -124,7 +124,8 @@ impl Button {
     }
 }
 
-/// A key drawn as a small cap, [`KEYCAP_H`] high, its text centered.
+/// A key or shortcut drawn as a small filled cap, [`KEYCAP_H`] high, its text centered: the one
+/// key cap of the chrome and the panels, in buttons, key rows, the help and the settings.
 pub fn keycap(k: impl Into<String>) -> El {
     keycap_on(k.into(), false)
 }
@@ -136,13 +137,15 @@ fn keycap_on(k: String, on_primary: bool) -> El {
     } else {
         (pal.line2, pal.dim)
     };
-    el().px(4.0)
+    let cap = el()
+        .px(4.0)
         .min_w(KEYCAP_H)
         .h(KEYCAP_H)
         .center()
         .radius(4.0)
         .border(1.0, color(line).alpha(if on_primary { 0.5 } else { 1.0 }))
-        .child(text(k).font(mono(10.5, 400.0)).color(color(ink)).max_lines(1))
+        .child(text(k).font(mono(10.5, 400.0)).color(color(ink)).max_lines(1));
+    if on_primary { cap } else { cap.fill(color(pal.hover)) }
 }
 
 /// A key and what it does, for a key row.
@@ -257,19 +260,6 @@ pub fn command(key: impl Into<String>, cmd: &str, copy: El) -> El {
                 .grow(1.0),
         )
         .child(copy)
-}
-
-/// A keyboard shortcut drawn as a filled keycap: a size up from [`keycap`] and filled, for the
-/// sidebar, the help, the settings, the context panel and the password hint.
-pub fn shortcut(keys: impl Into<String>) -> El {
-    el().px(5.0)
-        .min_w(18.0)
-        .h(16.0)
-        .center()
-        .radius(4.0)
-        .fill(color(p().hover))
-        .border(1.0, color(p().line2))
-        .child(text(keys.into()).font(mono(11.0, 400.0)).color(color(p().dim)))
 }
 
 /// A 28-point square button holding a 15-point icon.
