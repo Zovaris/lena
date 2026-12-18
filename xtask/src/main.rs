@@ -70,7 +70,19 @@ const SCENES: &[Scene] = &[
         at: 2.5,
     },
     Scene {
-        name: "status-bar-settings",
+        name: "status-settings",
+        at: 2.5,
+    },
+    Scene {
+        name: "status-default",
+        at: 2.5,
+    },
+    Scene {
+        name: "status-minimal",
+        at: 2.5,
+    },
+    Scene {
+        name: "status-all",
         at: 2.5,
     },
     Scene {
@@ -97,9 +109,14 @@ const SCENES: &[Scene] = &[
     },
     Scene { name: "split", at: 2.5 },
     Scene {
-        name: "system",
+        name: "system-a",
         at: 2.5,
     },
+    Scene {
+        name: "system-b",
+        at: 2.5,
+    },
+    Scene { name: "ports", at: 2.5 },
     Scene { name: "help", at: 2.5 },
     Scene {
         name: "git-view",

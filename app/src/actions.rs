@@ -55,6 +55,8 @@ pub enum Action {
     /// Moves every pane of the tab one place along, the last one taking the first's spot.
     RotatePanes,
     Tool(Tool),
+    /// Shows the listening ports in the system monitor.
+    Ports,
     Projects,
     Palette,
     /// Lists the hosts to open an `ssh` tab (or split) to.
@@ -432,6 +434,7 @@ pub const ACTIONS: &[Entry] = &[
         Chord::primary(Char('m')).shift(),
     ),
     unbound(A::Tool(Tool::Btop), "open_btop", "Open btop"),
+    unbound(A::Ports, "ports", "Ports"),
     entry(
         A::ToggleSidebar,
         "toggle_sidebar",
@@ -649,9 +652,15 @@ pub fn category(action: Action) -> Category {
         | A::LastTab
         | A::Sessions
         | A::DetachTab => C::Tabs,
-        A::ClosePane | A::Split(_) | A::Focus(_) | A::Resize(_) | A::Zoom | A::RotatePanes | A::Drawer | A::Tool(_) => {
-            C::Panes
-        }
+        A::ClosePane
+        | A::Split(_)
+        | A::Focus(_)
+        | A::Resize(_)
+        | A::Zoom
+        | A::RotatePanes
+        | A::Drawer
+        | A::Tool(_)
+        | A::Ports => C::Panes,
         A::ToggleSidebar | A::ContextPanel | A::StatusBar | A::FocusMode => C::Window,
         A::Find | A::FindNext | A::FindPrev => C::Search,
         A::Copy | A::Paste | A::PastePassword | A::CopyMode | A::QuickSelect => C::Clipboard,

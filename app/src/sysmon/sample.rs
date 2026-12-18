@@ -9,7 +9,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 
 use rune::Waker;
-use sysinfo::{Disks, Networks, ProcessRefreshKind, ProcessesToUpdate, System};
+use sysinfo::{Disks, Networks, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
 use super::{Disk, Memory, Power, Proc, Sample};
 
@@ -62,8 +62,23 @@ fn sample(sys: &mut System, nets: &mut Networks, disks: &mut Disks, at: f64) -> 
     sys.refresh_processes_specifics(
         ProcessesToUpdate::All,
         true,
-        ProcessRefreshKind::nothing().with_cpu().with_memory(),
+        ProcessRefreshKind::nothing()
+            .with_cpu()
+            .with_memory()
+            .with_user(UpdateKind::OnlyIfNotSet),
     );
+    // The user's own processes say the user's name, the system's say root; others their uid.
+    let me = sys
+        .process(sysinfo::Pid::from_u32(std::process::id()))
+        .and_then(|p| p.user_id())
+        .map(|u| **u);
+    let name = std::env::var("USER").unwrap_or_default();
+    let user = |uid: Option<u32>| match uid {
+        Some(0) => "root".to_string(),
+        Some(u) if Some(u) == me && !name.is_empty() => name.clone(),
+        Some(u) => u.to_string(),
+        None => String::new(),
+    };
     nets.refresh(true);
     disks.refresh(true);
     let procs = sys
@@ -75,6 +90,8 @@ fn sample(sys: &mut System, nets: &mut Networks, disks: &mut Disks, at: f64) -> 
             name: p.name().to_string_lossy().into_owned(),
             cpu: p.cpu_usage(),
             mem: p.memory(),
+            user: user(p.user_id().map(|u| **u)),
+            time: p.accumulated_cpu_time(),
         })
         .collect();
     let (rx, tx) = nets
@@ -102,6 +119,7 @@ fn sample(sys: &mut System, nets: &mut Networks, disks: &mut Disks, at: f64) -> 
     Sample {
         at,
         cpu: sys.global_cpu_usage(),
+        load: System::load_average().map_or([0.0; 3], |l| [l.one, l.five, l.fifteen]),
         cores: sys.cpus().iter().map(|c| c.usage()).collect(),
         memory,
         gpu: run("ioreg", &["-r", "-d", "1", "-c", "IOAccelerator"]).and_then(|s| gpu(&s)),

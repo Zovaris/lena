@@ -1,12 +1,14 @@
 //! The system monitor: a native pane in place of `btop`. A background thread samples the
 //! machine once a second, only while the pane shows (see [`poll`]); the pane redraws only when a
 //! sample arrives. It keeps a minute of history for the charts and lists the processes, sorted
-//! and filtered as you type, with the ones running in this terminal's panes picked out.
+//! and filtered as you type, each with the tab that started it. Its second page lists the ports
+//! listening on this Mac (see [`ports`]), to find and end a forgotten dev server.
 
+pub mod ports;
 mod sample;
 pub mod view;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use rune::{Key, KeyEvent};
@@ -14,7 +16,9 @@ use rune::{Key, KeyEvent};
 pub use sample::Sampler;
 
 use crate::State;
-use crate::panes::{PaneKind, Tool};
+use crate::panes::{PaneKind, Split, Tool};
+use crate::settings::SystemLayout;
+use ports::{Port, PortSort, Scanner};
 
 /// Seconds of history the charts keep, one sample a second.
 pub const HISTORY: usize = 60;
@@ -51,6 +55,7 @@ impl Ring {
         self.buf.len()
     }
 
+    #[cfg(test)]
     pub fn capacity(&self) -> usize {
         self.cap
     }
@@ -122,6 +127,10 @@ pub struct Proc {
     pub cpu: f32,
     /// Resident memory in bytes.
     pub mem: u64,
+    /// Who runs it: the user's name, `root`, or a uid.
+    pub user: String,
+    /// CPU time it has used, in milliseconds.
+    pub time: u64,
 }
 
 /// One reading of the machine.
@@ -132,6 +141,8 @@ pub struct Sample {
     /// Share of all cores in use, in percent.
     pub cpu: f32,
     pub cores: Vec<f32>,
+    /// Load averages over one, five and fifteen minutes.
+    pub load: [f64; 3],
     pub memory: Memory,
     /// GPU utilisation in percent, as the driver reports it.
     pub gpu: Option<f32>,
@@ -181,17 +192,21 @@ pub fn rows<'a>(procs: &'a [Proc], filter: &str, sort: Sort) -> Vec<&'a Proc> {
     out
 }
 
-/// The processes under `roots` (the panes' shells), roots included.
-pub fn descendants(procs: &[Proc], roots: &[u32]) -> BTreeSet<u32> {
+/// Which tab started each process: the processes under each of `roots` (a tab's index and one
+/// of its panes' shells), roots included. A process under two roots goes to the first.
+pub fn owners(procs: &[Proc], roots: &[(usize, u32)]) -> HashMap<u32, usize> {
     let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
     for p in procs {
         children.entry(p.ppid).or_default().push(p.pid);
     }
-    let mut out = BTreeSet::new();
-    let mut stack: Vec<u32> = roots.to_vec();
-    while let Some(pid) = stack.pop() {
-        if out.insert(pid) {
-            stack.extend(children.get(&pid).into_iter().flatten());
+    let mut out = HashMap::new();
+    for &(tab, root) in roots {
+        let mut stack = vec![root];
+        while let Some(pid) = stack.pop() {
+            if let std::collections::hash_map::Entry::Vacant(e) = out.entry(pid) {
+                e.insert(tab);
+                stack.extend(children.get(&pid).into_iter().flatten());
+            }
         }
     }
     out
@@ -212,9 +227,18 @@ pub struct Ending {
 /// Rows the table draws at most; the filter finds the rest.
 pub const MAX_ROWS: usize = 80;
 
+/// The monitor's two pages.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Page {
+    #[default]
+    Processes,
+    Ports,
+}
+
 /// What the pane shows and the thread that samples for it.
 #[derive(Default)]
 pub struct Monitor {
+    pub page: Page,
     pub sample: Option<Sample>,
     pub cpu: Option<Ring>,
     pub cores: Vec<Ring>,
@@ -231,14 +255,20 @@ pub struct Monitor {
     /// Processes asked to end, and when: one still running after [`GRACE`] is offered a force
     /// quit.
     pub asked: Vec<(u32, String, Instant)>,
-    /// Processes running in this terminal's panes.
-    pub ours: BTreeSet<u32>,
+    /// The tab that started each process running in this terminal's panes.
+    pub owners: HashMap<u32, usize>,
+    /// The listening ports, once listed; an error says why they cannot be.
+    pub ports: Option<ports::Listing>,
+    pub port_sort: PortSort,
+    /// The selected port.
+    pub port_selected: Option<(u32, ports::Proto, u16)>,
     sampler: Option<Sampler>,
+    scanner: Option<Scanner>,
 }
 
 impl Monitor {
     /// Takes in a new sample: the history, the rates and the panes' processes.
-    pub fn push(&mut self, sample: Sample, shells: &[u32]) {
+    pub fn push(&mut self, sample: Sample, shells: &[(usize, u32)]) {
         let ring = || Ring::new(HISTORY);
         if let Some(prev) = &self.sample {
             let secs = sample.at - prev.at;
@@ -253,7 +283,7 @@ impl Monitor {
         for (r, v) in self.cores.iter_mut().zip(&sample.cores) {
             r.push(*v);
         }
-        self.ours = descendants(&sample.procs, shells);
+        self.owners = owners(&sample.procs, shells);
         self.sample = Some(sample);
     }
 
@@ -265,7 +295,49 @@ impl Monitor {
         rows
     }
 
+    /// A process's resident memory, when the last sample saw it.
+    pub fn mem(&self, pid: u32) -> u64 {
+        self.sample
+            .as_ref()
+            .and_then(|s| s.procs.iter().find(|p| p.pid == pid))
+            .map_or(0, |p| p.mem)
+    }
+
+    /// The ports the view shows now.
+    pub fn port_rows(&self) -> Vec<&Port> {
+        let Some(Ok(list)) = &self.ports else {
+            return Vec::new();
+        };
+        let mem: HashMap<u32, u64> = self
+            .sample
+            .as_ref()
+            .map(|s| s.procs.iter().map(|p| (p.pid, p.mem)).collect())
+            .unwrap_or_default();
+        ports::rows(list, &self.filter, self.port_sort, |pid| {
+            mem.get(&pid).copied().unwrap_or(0)
+        })
+    }
+
+    /// The selected port, while it is listed.
+    pub fn selected_port(&self) -> Option<&Port> {
+        let id = self.port_selected?;
+        self.port_rows().into_iter().find(|p| p.id() == id)
+    }
+
     fn step(&mut self, by: isize) {
+        if self.page == Page::Ports {
+            let rows = self.port_rows();
+            if rows.is_empty() {
+                return;
+            }
+            let at = self.port_selected.and_then(|id| rows.iter().position(|p| p.id() == id));
+            let next = match at {
+                Some(i) => (i as isize + by).clamp(0, rows.len() as isize - 1) as usize,
+                None => 0,
+            };
+            self.port_selected = Some(rows[next].id());
+            return;
+        }
         let rows = self.rows();
         if rows.is_empty() {
             return;
@@ -278,8 +350,16 @@ impl Monitor {
         self.selected = Some(rows[next].pid);
     }
 
-    /// Asks to end the selected process.
+    /// Asks to end the selected process, or the selected port's owner.
     pub fn ask_kill(&mut self) {
+        if self.page == Page::Ports {
+            self.confirm = self.selected_port().map(|p| Ending {
+                pid: p.pid,
+                name: p.name.clone(),
+                force: false,
+            });
+            return;
+        }
         let procs = self.sample.as_ref().map_or(&[][..], |s| &s.procs);
         self.confirm = self
             .selected
@@ -306,6 +386,29 @@ impl Monitor {
     /// Forgets the processes that ended, and offers to force the first one still running
     /// [`GRACE`] after it was asked to end, unless a question is already open. True when
     /// that changed what shows.
+    /// Shows `page`; the filter and the selection are the old page's, so they are cleared.
+    pub fn show(&mut self, page: Page) {
+        if self.page != page {
+            self.page = page;
+            self.filter.clear();
+            self.confirm = None;
+        }
+    }
+
+    /// The next order for the page shown.
+    fn next_sort(&mut self) {
+        match self.page {
+            Page::Processes => {
+                let i = Sort::ALL.iter().position(|s| *s == self.sort).unwrap_or(0);
+                self.sort = Sort::ALL[(i + 1) % Sort::ALL.len()];
+            }
+            Page::Ports => {
+                let i = PortSort::ALL.iter().position(|s| *s == self.port_sort).unwrap_or(0);
+                self.port_sort = PortSort::ALL[(i + 1) % PortSort::ALL.len()];
+            }
+        }
+    }
+
     pub fn check_asked(&mut self, now: Instant, alive: impl Fn(u32) -> bool) -> bool {
         let before = self.asked.len();
         self.asked.retain(|(pid, ..)| alive(*pid));
@@ -349,30 +452,47 @@ pub fn visible(s: &State) -> bool {
     }
 }
 
-/// Starts or stops the sampler as the pane shows or hides, and takes its latest sample; true
-/// when there is something new to draw.
+/// Starts or stops the sampler (and the ports' listing, on that page) as the pane shows or
+/// hides, and takes their latest readings; true when there is something new to draw.
 pub fn poll(s: &mut State) -> bool {
     // Scenes draw fixed readings; only the real app samples.
     let show = s.probing && s.wake.is_some() && visible(s);
-    match (&s.monitor.sampler, show) {
-        (None, true) => {
-            if let Some(wake) = &s.wake {
-                match Sampler::start(wake.clone()) {
-                    Ok(sampler) => s.monitor.sampler = Some(sampler),
-                    Err(e) => eprintln!("lena: cannot start the system monitor: {e}"),
-                }
-            }
-        }
-        (Some(_), false) => s.monitor.sampler = None,
+    let m = &mut s.monitor;
+    match (&m.sampler, show, &s.wake) {
+        (None, true, Some(wake)) => match Sampler::start(wake.clone()) {
+            Ok(sampler) => m.sampler = Some(sampler),
+            Err(e) => eprintln!("lena: cannot start the system monitor: {e}"),
+        },
+        (Some(_), false, _) => m.sampler = None,
         _ => {}
     }
-    let Some(sample) = s.monitor.sampler.as_ref().and_then(Sampler::latest) else {
-        return false;
+    let list = show && m.page == Page::Ports;
+    match (&m.scanner, list, &s.wake) {
+        (None, true, Some(wake)) => match Scanner::start(wake.clone()) {
+            Ok(scanner) => m.scanner = Some(scanner),
+            Err(e) => eprintln!("lena: cannot list the ports: {e}"),
+        },
+        (Some(_), false, _) => m.scanner = None,
+        _ => {}
+    }
+    let mut changed = false;
+    if let Some(listing) = m.scanner.as_ref().and_then(Scanner::latest) {
+        m.ports = Some(listing);
+        changed = true;
+    }
+    let Some(sample) = m.sampler.as_ref().and_then(Sampler::latest) else {
+        return changed;
     };
-    let shells: Vec<u32> = s.tabs.iter().flat_map(|t| t.pids()).collect();
-    let running: BTreeSet<u32> = sample.procs.iter().map(|p| p.pid).collect();
-    s.monitor.push(sample, &shells);
-    s.monitor.check_asked(Instant::now(), |pid| running.contains(&pid));
+    let shells: Vec<(usize, u32)> = s
+        .tabs
+        .iter()
+        .enumerate()
+        .flat_map(|(i, t)| t.pids().map(move |pid| (i, pid)))
+        .collect();
+    let running: std::collections::BTreeSet<u32> = sample.procs.iter().map(|p| p.pid).collect();
+    let m = &mut s.monitor;
+    m.push(sample, &shells);
+    m.check_asked(Instant::now(), |pid| running.contains(&pid));
     true
 }
 
@@ -381,9 +501,42 @@ pub fn focused(s: &State) -> bool {
     s.tabs[s.active].focused().kind == PaneKind::Tool(Tool::System)
 }
 
-/// A key in the focused monitor: typing filters, ↑ and ↓ select, ⌘⌫ asks to end the selected
-/// process and Return confirms, Escape cancels or clears the filter. Other ⌘ shortcuts pass on.
-pub fn on_key(m: &mut Monitor, ev: &KeyEvent) -> bool {
+/// Shows the ports: on the monitor in this tab, opened beside the focused pane when there is
+/// none, and focused.
+pub fn open_ports(s: &mut State) {
+    let kind = PaneKind::Tool(Tool::System);
+    let tab = &s.tabs[s.active];
+    match tab.panes.iter().find(|p| p.kind == kind).map(|p| p.id) {
+        Some(id) => s.tabs[s.active].layout.focus = id,
+        None => s.open_tool(Tool::System, Split::Right),
+    }
+    s.monitor.show(Page::Ports);
+}
+
+/// Switches the monitor between its strip and its rail, and remembers it.
+pub fn toggle_layout(s: &mut State) {
+    s.settings.system_layout = match s.settings.system_layout {
+        SystemLayout::Strip => SystemLayout::Rail,
+        SystemLayout::Rail => SystemLayout::Strip,
+    };
+    s.changed(&["system-layout"]);
+}
+
+/// Goes to the tab that started the selected process.
+pub fn go_to_owner(s: &mut State) {
+    if let Some(tab) = s.monitor.selected.and_then(|pid| s.monitor.owners.get(&pid).copied())
+        && tab < s.tabs.len()
+    {
+        s.active = tab;
+    }
+}
+
+/// A key in the focused monitor: typing filters, ↑ and ↓ select, Tab changes the order, Return
+/// goes to the process's tab or opens the port, ⌘⌫ asks to end the selected process and Return
+/// confirms, Escape cancels or clears the filter. ⌃P switches between processes and ports, ⌃L
+/// between the strip and the rail. Other ⌘ shortcuts pass on.
+pub fn on_key(s: &mut State, ev: &KeyEvent) -> bool {
+    let m = &mut s.monitor;
     if m.confirm.is_some() {
         match ev.key {
             Key::Enter => {
@@ -397,6 +550,22 @@ pub fn on_key(m: &mut Monitor, ev: &KeyEvent) -> bool {
         }
         return true;
     }
+    let control = |c: char| match &ev.key {
+        Key::Command(k) => ev.mods.ctrl && !ev.mods.cmd && k.eq_ignore_ascii_case(&c),
+        _ => false,
+    };
+    if control('l') {
+        toggle_layout(s);
+        return true;
+    }
+    if control('p') {
+        let page = match m.page {
+            Page::Processes => Page::Ports,
+            Page::Ports => Page::Processes,
+        };
+        m.show(page);
+        return true;
+    }
     match &ev.key {
         Key::Backspace if ev.mods.cmd => m.ask_kill(),
         Key::Delete if !ev.mods.cmd => m.ask_kill(),
@@ -406,17 +575,32 @@ pub fn on_key(m: &mut Monitor, ev: &KeyEvent) -> bool {
             m.filter.pop();
         }
         Key::Escape if !m.filter.is_empty() => m.filter.clear(),
-        Key::Escape => m.selected = None,
+        Key::Escape => {
+            m.selected = None;
+            m.port_selected = None;
+        }
         Key::Up => m.step(-1),
         Key::Down => m.step(1),
-        Key::Tab => {
-            let i = Sort::ALL.iter().position(|s| *s == m.sort).unwrap_or(0);
-            m.sort = Sort::ALL[(i + 1) % Sort::ALL.len()];
-        }
+        Key::Tab => m.next_sort(),
+        Key::Enter => match m.page {
+            Page::Processes => go_to_owner(s),
+            Page::Ports => {
+                if let Some(url) = m.selected_port().filter(|p| p.web()).map(Port::url) {
+                    open(url);
+                }
+            }
+        },
         Key::Text(t) if !ev.mods.alt => m.filter.extend(t.chars().filter(|c| !c.is_control())),
         _ => return false,
     }
     true
+}
+
+/// Opens `url` in the default browser, off the UI thread.
+fn open(url: String) {
+    std::thread::spawn(move || {
+        let _ = std::process::Command::new("open").arg(url).status();
+    });
 }
 
 /// Sends process `pid` `signal`, off the UI thread.
@@ -428,6 +612,9 @@ fn end(pid: u32, signal: Signal) {
     });
 }
 
+/// The fixture's tabs, as the chrome scene opens them: the shell each starts with.
+pub const FIXTURE_SHELLS: [(usize, u32); 5] = [(0, 4100), (1, 4130), (2, 4110), (3, 4180), (4, 4140)];
+
 /// A fixed minute of readings for the snapshot scene and tests, so they draw the same anywhere.
 pub fn fixture() -> Monitor {
     let mut m = Monitor::default();
@@ -436,14 +623,25 @@ pub fn fixture() -> Monitor {
         proc(310, 1, "WindowServer", 18.2, 620),
         proc(402, 1, "terminal", 6.5, 210),
         proc(4100, 402, "zsh", 0.0, 6),
-        proc(4120, 4100, "claude", 23.7, 480),
-        proc(4188, 4120, "cargo", 41.0, 350),
+        proc(4110, 402, "zsh", 0.0, 6),
+        proc(4120, 4110, "claude", 23.7, 480),
+        proc(4130, 402, "zsh", 0.0, 6),
+        proc(4132, 4130, "nvim", 0.2, 96),
+        proc(4140, 402, "zsh", 0.0, 6),
+        proc(4142, 4140, "node", 9.3, 212),
+        proc(4150, 4142, "esbuild", 2.2, 48),
+        proc(4180, 402, "zsh", 0.0, 6),
+        proc(4188, 4180, "cargo", 41.0, 350),
         proc(4190, 4188, "rustc", 96.4, 1450),
         proc(512, 1, "Safari", 8.9, 1820),
         proc(530, 1, "mds_stores", 3.1, 120),
         proc(611, 1, "kernel_task", 4.6, 2),
         proc(702, 1, "Mail", 0.8, 260),
-        proc(733, 1, "Finder", 0.3, 140),
+        proc(733, 1, "ControlCenter", 0.3, 140),
+        proc(820, 1, "postgres", 0.1, 64),
+        proc(821, 1, "redis-server", 0.1, 12),
+        proc(1077, 1, "mDNSResponder", 0.0, 9),
+        proc(3820, 1, "python3.12", 0.0, 31),
     ];
     for i in 0..HISTORY {
         let t = i as f32;
@@ -456,6 +654,7 @@ pub fn fixture() -> Monitor {
             at: t as f64,
             cpu,
             cores,
+            load: [2.41, 2.10, 1.86],
             memory: Memory {
                 total: 24 << 30,
                 used: 14 << 30,
@@ -478,19 +677,47 @@ pub fn fixture() -> Monitor {
             }),
             procs: procs.clone(),
         };
-        m.push(sample, &[4100]);
+        m.push(sample, &FIXTURE_SHELLS);
     }
     m.selected = Some(4120);
+    m.ports = Some(Ok(ports::fixture()));
+    m.port_selected = Some((4142, ports::Proto::Tcp, 3000));
     m
 }
 
+/// The snapshot scene: the monitor zoomed over the chrome scene's first tab, its readings in
+/// a strip, on a fixed minute of readings.
+pub fn strip_scene(s: &mut State) {
+    crate::chrome_scene(s);
+    s.open_tool(Tool::System, Split::Right);
+    s.tabs[s.active].layout.zoomed = true;
+    s.sidebar = false;
+    s.monitor = fixture();
+}
+
+/// The strip scene with the readings in a rail.
+pub fn rail_scene(s: &mut State) {
+    strip_scene(s);
+    s.settings.system_layout = SystemLayout::Rail;
+}
+
+/// The strip scene on the ports page, a forgotten server selected.
+pub fn ports_scene(s: &mut State) {
+    strip_scene(s);
+    s.monitor.page = Page::Ports;
+    s.monitor.port_selected = Some((3820, ports::Proto::Tcp, 8000));
+}
+
 fn proc(pid: u32, ppid: u32, name: &str, cpu: f32, mib: u64) -> Proc {
+    let user = if pid < 1000 && name != "terminal" { "root" } else { "me" };
     Proc {
         pid,
         ppid,
         name: name.into(),
         cpu,
         mem: mib << 20,
+        user: user.into(),
+        time: u64::from(pid % 97) * 61_000 + (cpu * 9_000.0) as u64,
     }
 }
 
@@ -582,8 +809,12 @@ mod tests {
     #[test]
     fn the_panes_processes_are_the_shells_and_what_they_started() {
         let t = table();
-        assert_eq!(descendants(&t, &[12]).into_iter().collect::<Vec<_>>(), [12, 44, 45]);
-        assert!(descendants(&t, &[]).is_empty());
+        let mut ours: Vec<(u32, usize)> = owners(&t, &[(3, 12)]).into_iter().collect();
+        ours.sort_unstable();
+        assert_eq!(ours, [(12, 3), (44, 3), (45, 3)]);
+        assert!(owners(&t, &[]).is_empty());
+        let first: HashMap<u32, usize> = owners(&t, &[(1, 44), (0, 12)]);
+        assert_eq!((first[&45], first[&12]), (1, 0), "the first root claims its processes");
     }
 
     fn key(key: Key, mods: Mods) -> KeyEvent {
@@ -592,42 +823,42 @@ mod tests {
 
     #[test]
     fn keys_filter_select_and_confirm_before_ending_a_process() {
-        let mut m = Monitor::default();
-        m.push(
+        let mut s = crate::init();
+        s.monitor.push(
             Sample {
                 procs: table(),
                 ..Sample::default()
             },
-            &[12],
+            &[(0, 12)],
         );
         let none = Mods::default();
         let cmd = Mods {
             cmd: true,
             ..Mods::default()
         };
-        assert!(on_key(&mut m, &key(Key::Text("sa".into()), none)));
-        assert_eq!(m.filter, "sa");
-        assert!(on_key(&mut m, &key(Key::Down, none)));
-        assert_eq!(m.selected, Some(30));
-        assert!(on_key(&mut m, &key(Key::Down, none)));
-        assert_eq!(m.selected, Some(7));
-        assert!(!on_key(&mut m, &key(Key::Text("t".into()), cmd)), "⌘ shortcuts pass on");
-        assert!(on_key(&mut m, &key(Key::Backspace, cmd)));
+        assert!(on_key(&mut s, &key(Key::Text("sa".into()), none)));
+        assert_eq!(s.monitor.filter, "sa");
+        assert!(on_key(&mut s, &key(Key::Down, none)));
+        assert_eq!(s.monitor.selected, Some(30));
+        assert!(on_key(&mut s, &key(Key::Down, none)));
+        assert_eq!(s.monitor.selected, Some(7));
+        assert!(!on_key(&mut s, &key(Key::Text("t".into()), cmd)), "⌘ shortcuts pass on");
+        assert!(on_key(&mut s, &key(Key::Backspace, cmd)));
         assert_eq!(
-            m.confirm,
+            s.monitor.confirm,
             Some(Ending {
                 pid: 7,
                 name: "safaribookmarksd".into(),
                 force: false
             })
         );
-        assert!(on_key(&mut m, &key(Key::Escape, none)));
-        assert_eq!(m.confirm, None, "Escape cancels");
-        assert!(on_key(&mut m, &key(Key::Escape, none)));
-        assert!(m.filter.is_empty());
-        assert!(on_key(&mut m, &key(Key::Tab, none)));
-        assert_eq!(m.sort, Sort::Mem);
-        assert_eq!(m.ours.iter().copied().collect::<Vec<_>>(), [12, 44, 45]);
+        assert!(on_key(&mut s, &key(Key::Escape, none)));
+        assert_eq!(s.monitor.confirm, None, "Escape cancels");
+        assert!(on_key(&mut s, &key(Key::Escape, none)));
+        assert!(s.monitor.filter.is_empty());
+        assert!(on_key(&mut s, &key(Key::Tab, none)));
+        assert_eq!(s.monitor.sort, Sort::Mem);
+        assert_eq!(s.monitor.owners.get(&45), Some(&0));
     }
 
     #[test]
@@ -664,11 +895,75 @@ mod tests {
     }
 
     #[test]
+    fn ports_select_and_ask_to_end_their_owner() {
+        let mut s = crate::init();
+        s.monitor = fixture();
+        let none = Mods::default();
+        let ctrl = Mods {
+            ctrl: true,
+            ..Mods::default()
+        };
+        assert!(on_key(&mut s, &key(Key::Command('p'), ctrl)));
+        assert_eq!(s.monitor.page, Page::Ports);
+        assert!(on_key(&mut s, &key(Key::Text("py".into()), none)));
+        assert_eq!(s.monitor.port_rows().len(), 1);
+        assert!(on_key(&mut s, &key(Key::Down, none)));
+        assert_eq!(s.monitor.port_selected, Some((3820, ports::Proto::Tcp, 8000)));
+        assert!(on_key(&mut s, &key(Key::Delete, none)));
+        assert_eq!(s.monitor.confirm.as_ref().map(|e| e.pid), Some(3820));
+        assert!(on_key(&mut s, &key(Key::Escape, none)));
+        assert!(on_key(&mut s, &key(Key::Tab, none)));
+        assert_eq!(s.monitor.port_sort, PortSort::Mem);
+        assert!(on_key(&mut s, &key(Key::Command('p'), ctrl)));
+        assert_eq!(s.monitor.page, Page::Processes);
+        assert!(s.monitor.filter.is_empty(), "the filter belongs to its page");
+    }
+
+    #[test]
+    fn the_layout_switches_and_is_remembered() {
+        let mut s = crate::init();
+        let ctrl = Mods {
+            ctrl: true,
+            ..Mods::default()
+        };
+        assert_eq!(s.settings.system_layout, SystemLayout::Strip);
+        assert!(on_key(&mut s, &key(Key::Command('l'), ctrl)));
+        assert_eq!(s.settings.system_layout, SystemLayout::Rail);
+        assert_eq!(s.settings.value("system-layout").as_deref(), Some("rail"));
+    }
+
+    #[test]
     fn the_fixture_has_a_minute_of_history() {
         let m = fixture();
         assert_eq!(m.cpu.as_ref().unwrap().len(), HISTORY);
         assert_eq!(m.cores.len(), 10);
         assert!(m.rates.0 > 0.0);
-        assert!(m.ours.contains(&4190));
+        assert_eq!(m.owners.get(&4190), Some(&3), "rustc runs under cargo test's tab");
+        assert_eq!(m.owners.get(&512), None);
+    }
+
+    #[test]
+    fn the_scenes_draw_the_strip_the_rail_and_the_ports() {
+        let draw = |scene: fn(&mut State), w: f32| {
+            let mut s = crate::init();
+            scene(&mut s);
+            let mut rt = rune::Runtime::new(s, crate::view, (w, 800.0), rune::Env::new(true, 1.0));
+            rt.frame(0.0);
+            rt
+        };
+        let a = draw(strip_scene, 1300.0);
+        assert!(a.presented("system-strip").is_some() && a.presented("system-rail").is_none());
+        assert!(a.presented("col-user").is_some(), "wide: the user column");
+        assert!(a.presented("proc-4190").is_some());
+        let b = draw(rail_scene, 1300.0);
+        assert!(b.presented("system-rail").is_some() && b.presented("system-strip").is_none());
+        let narrow = draw(rail_scene, 640.0);
+        assert!(narrow.presented("system-strip").is_some(), "too narrow for the rail");
+        let ports = draw(ports_scene, 1300.0);
+        assert!(ports.presented("port-3820-TCP-8000").is_some());
+        assert!(
+            ports.presented("port-open-1077-5353").is_none(),
+            "UDP has no page to open"
+        );
     }
 }

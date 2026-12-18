@@ -654,7 +654,7 @@ fn status_bar(s: &State) -> El {
     rune::col()
         .w_full()
         .child(switch_cap(
-            "⇧⌘J",
+            Action::StatusBar,
             "status-bar".into(),
             "Show the status bar",
             None,

@@ -40,15 +40,22 @@ optional context panel, all in greys from the D2 tokens below.
   "waiting for you" with an amber dot or a spinner, and the pane's position as "n/m". The focused
   pane's caption is brighter. A press focuses the pane, a double press zooms it. The "Pane
   captions" setting hides them; the panes without focus then dim to 85% instead.
-- **Status bar** (toggled with ⇧⌘J or a setting): on the left the SSH host or the folder, the
-  git branch and worktree, "N changed" in amber, the pull request's number and a mark for its
-  checks, and the running containers; on the right the local IP address and the Tailscale IP
-  address as two separate parts, CPU, memory (used over installed, "11.2/24G"), battery, the
-  clock (with the date in the Full layout) and the context panel's button. Every part has its
-  own switch in Settings → Status bar. A part with nothing to say is left out: no docker or no
-  running containers, Tailscale not installed or not connected, no `gh` or no pull request, no
-  battery. Each part opens its panel; the addresses copy themselves, and a setting masks them.
-  While the context panel is open the bar leaves the addresses to it.
+- **Status bar** (toggled with ⇧⌘J or a setting): left of the gap is about the focused pane
+  (SSH host in SSH red, folder, branch and worktree, "N changed" in amber, the pull request and
+  its checks, and the command: a spinner, its name and time once it has run 3 s, or its name,
+  exit status and time in red when it failed); right of the gap is about this Mac (an agent
+  waiting in any tab, in amber, which a press goes to; running containers; the network rate;
+  the local IP with a Wi-Fi icon and the Tailscale IP as two parts; CPU, amber after 10 s over
+  90%; memory as "11.2/24G"; free disk, amber under 10%; battery; the clock, with the date in
+  Full), then the context panel's button. Every part has its own switch in Settings → Status
+  bar, a page with a live preview at its width; the network rate and the disk start off. The
+  Minimal layout keeps only the SSH host, folder, branch, a waiting agent and the clock. A part
+  with nothing to say takes no room: no docker or no running containers, Tailscale not connected,
+  no `gh` or no pull request, no battery or one full on mains. When the window is too narrow,
+  parts leave in a fixed order (network rate, disk, local IP, Tailscale IP, battery, memory,
+  CPU, Docker, pull request, folder, changes); the SSH host, branch, command, agent and clock
+  stay. The addresses copy themselves on a press, and a setting masks them; while the context
+  panel is open the bar leaves them to it.
 - Every optional integration (Tailscale, docker, `gh`, lazygit, hunk, btop) is detected, never
   assumed: missing, its part stays silent, and a command that needs it says so with its install
   line.
@@ -68,15 +75,22 @@ optional context panel, all in greys from the D2 tokens below.
   A tab keeps one panel per tool: it reopens at the new repository when the shell moved, and
   otherwise the same command closes it. A missing tool says so, with its `brew install` line.
 - **System monitor** (⌘⇧M, or a press on the status bar's CPU, memory, battery or clock): a
-  native pane, not a terminal. Cards for CPU (total and a sparkline per core over the last
-  minute), memory (used, cached, swap and pressure), network (down and up rates) and the
-  machine (GPU, battery and power draw, free disk), over a process table sorted by CPU, memory,
-  pid or name (press a column, or Tab). Typing filters it, ↑ ↓ select, ⌘⌫ asks to end the
-  selected process and Return confirms; one still running 3 s later is offered a force quit
-  (SIGKILL), confirmed the same way. Processes running in this terminal's panes are marked.
-  It samples once a second on a background thread, only while it shows, and redraws only when a
-  sample arrives. The Neural Engine and per-cluster power need root (`powermetrics`), so they
-  are left out. "Open btop" in the palette still opens btop in a split.
+  native pane, not a terminal. Its readings (CPU with a minute of history and the cores now,
+  memory as one stacked bar, network, disk and power) sit either in a strip of four columns over
+  the table, split by hairlines, each with one headline number, or in a 304-point rail beside
+  it; ⌃L or the button by the filter switches, and `system-layout` remembers it. Charts are
+  3-point columns on a baseline. Two pages: **Processes** (PID, name, the tab that started it
+  with that tab's icon, user, CPU with a bar, memory, CPU time; User and CPU time leave under
+  860 points) and **Ports** (⌃P, or "Ports" in the palette): every listening TCP port and bound
+  UDP port from `lsof`, with its process, pid, tab, address and memory; a press on a TCP port or
+  Return opens `http://localhost:<port>`. Typing filters either page, ↑ ↓ select, Tab or a
+  column header sorts, Return on a process goes to its tab, ⌘⌫ asks to quit the selected
+  process (any process, or a port's owner) in the key row with Quit and Keep buttons; one still
+  running 3 s later is offered a force quit (SIGKILL), confirmed the same way. A 28-point key
+  row at the foot lists the keys. It samples once a second on a background thread, and lists
+  the ports every two seconds on another, only while the pane (and that page) shows, and
+  redraws only when a reading arrives. The Neural Engine and per-cluster power need root
+  (`powermetrics`), so they are left out. "Open btop" in the palette still opens btop in a split.
 - **Context panel** on the right (304 points), on in the Full layout and toggled with ⇧⌘B, its
   button in the status bar or the "Context panel" setting. No header; padding 16 × 20. On top,
   while an agent waits, a "needs you" block in amber with its question and buttons that answer

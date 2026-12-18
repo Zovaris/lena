@@ -184,6 +184,7 @@ The ids are stable: a title may change, the id does not.
 | `toggle_docker_panel` | Toggle docker panel |
 | `toggle_system_panel` | Toggle system panel |
 | `open_btop` | Open btop |
+| `ports` | Ports |
 | `toggle_sidebar` | Toggle sidebar |
 | `toggle_context_panel` | Toggle context panel |
 | `toggle_status_bar` | Toggle status bar |
