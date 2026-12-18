@@ -118,8 +118,30 @@ const SCENES: &[Scene] = &[
     },
     Scene { name: "ports", at: 2.5 },
     Scene { name: "help", at: 2.5 },
+    Scene { name: "git-a", at: 2.5 },
     Scene {
-        name: "git-view",
+        name: "git-a-split",
+        at: 2.5,
+    },
+    Scene { name: "git-b", at: 2.5 },
+    Scene {
+        name: "git-prs",
+        at: 2.5,
+    },
+    Scene {
+        name: "git-clean",
+        at: 2.5,
+    },
+    Scene {
+        name: "git-norepo",
+        at: 2.5,
+    },
+    Scene {
+        name: "git-nogit",
+        at: 2.5,
+    },
+    Scene {
+        name: "git-nogh",
         at: 2.5,
     },
     Scene {
@@ -182,6 +204,8 @@ const APPS: &[Scene] = &[
 /// Window size in points for app scenes: 100×30 cells, as the reference screenshots, plus the
 /// tab bar, the status bar and the padding around the grid.
 const APP_SIZE: &str = "812x554";
+/// The git view's scenes are drawn wide enough for its file column beside a side-by-side diff.
+const GIT_SIZE: &str = "1600x900";
 
 /// A channel may differ by this much before the pixel counts as changed.
 const CHANNEL_TOLERANCE: u8 = 8;
@@ -233,7 +257,8 @@ fn snapshot(update: bool) -> ExitCode {
     let mut failed = false;
     for Scene { name: scene, at } in SCENES {
         let out = out_dir.join(format!("{scene}.png"));
-        if !render(&root, scene, *at, Clock::Settled, None, &root.join("snapshots"), &out) {
+        let size = scene.starts_with("git-").then_some(GIT_SIZE);
+        if !render(&root, scene, *at, Clock::Settled, size, &root.join("snapshots"), &out) {
             eprintln!("{scene}: render failed");
             failed = true;
             continue;

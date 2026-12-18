@@ -1,22 +1,41 @@
-//! The git view: a native panel, opened as a pane like the tool panels, that lists the work
-//! tree's changes (staged, unstaged and untracked), shows the selected file's diff, stages and
-//! unstages files, hunks and single lines, discards with a confirmation, commits (or amends),
-//! and pushes and pulls in the background. Keyboard first: `?` lists the keys. All git work
-//! happens on the [`worker`] thread; the view only sends it requests and draws what comes back.
+//! The git view: a native panel, opened as a pane like the tool panels, with three views on
+//! `1` `2` `3`. Changes lists the work tree's changes (staged, then changed and untracked),
+//! shows their diffs, stages and unstages files, hunks and single lines, discards with a
+//! confirmation, commits (or amends), and pushes and pulls in the background. It has two
+//! layouts, toggled with `L` or the caption's button and remembered: a file list beside the
+//! selected file's diff, or one stream of foldable files. History lists the recent commits with
+//! the selected one's files, and Pull requests reads `gh`. When `git` or `gh` is missing, or the
+//! folder is not a repository, the view says so with the command that fixes it. Keyboard
+//! first: `?` lists the keys. All git and `gh` work happens off the UI thread, in [`worker`];
+//! the view only sends it requests and draws what comes back.
 
+pub mod gh;
 pub mod git;
+mod glyphs;
+mod look;
+mod prs;
+mod samples;
+mod states;
+mod stream;
 mod view;
 pub mod worker;
 
 use std::cell::Cell;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use rune::{Key, KeyEvent, TextEdit, Waker};
 
-pub use view::view;
+pub use samples::{sample, scene};
+#[cfg(test)]
+pub use view::KEYS as KEY_ROW;
+pub use view::{caption, view};
+pub use worker::Health;
 
-use git::{Diff, File, Kind, Op, Section, Status, Way};
+use gh::{Act, Detail, Gh, Lists};
+use git::{Changed, Diff, File, Kind, Op, Section, Status, Way};
+use stream::SRow;
 use worker::{Ask, Link, News};
 
 use crate::pr::Pr;
@@ -30,6 +49,62 @@ pub enum Focus {
     #[default]
     Files,
     Diff,
+}
+
+/// The three views.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Mode {
+    #[default]
+    Changes,
+    History,
+    Prs,
+}
+
+/// How Changes is laid out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Layout {
+    /// The file list beside the selected file's diff.
+    #[default]
+    List,
+    /// One stream of every file, each folding under its header.
+    Stream,
+}
+
+impl Layout {
+    fn name(self) -> &'static str {
+        match self {
+            Layout::List => "list",
+            Layout::Stream => "stream",
+        }
+    }
+
+    /// The layout saved last, read from the view's own small file next to the config.
+    pub fn saved() -> Layout {
+        let text = layout_file().and_then(|p| std::fs::read_to_string(p).ok());
+        parse_layout(text.as_deref().unwrap_or(""))
+    }
+
+    fn save(self) {
+        if let Some(path) = layout_file() {
+            if let Some(dir) = path.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            let _ = std::fs::write(path, format!("layout = {}\n", self.name()));
+        }
+    }
+}
+
+/// Where the layout is remembered: `git-view` beside the config file.
+fn layout_file() -> Option<PathBuf> {
+    crate::settings::path().and_then(|p| p.parent().map(|d| d.join("git-view")))
+}
+
+fn parse_layout(text: &str) -> Layout {
+    let stream = text
+        .lines()
+        .filter_map(|l| l.split_once('='))
+        .any(|(k, v)| k.trim() == "layout" && v.trim() == "stream");
+    if stream { Layout::Stream } else { Layout::List }
 }
 
 /// One row of the diff as drawn unified: a hunk's header, or one of its lines.
@@ -50,7 +125,8 @@ pub struct Pair {
 }
 
 /// The commit message being written: Rune's text model, so the caret, selection, word moves
-/// and deletes, undo and paste behave as in any macOS field.
+/// and deletes, undo and paste behave as in any macOS field. The first line is the summary,
+/// the rest the description.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Commit {
     pub edit: TextEdit,
@@ -74,11 +150,17 @@ impl Commit {
 pub const SUBJECT_SOFT: usize = 50;
 pub const SUBJECT_HARD: usize = 72;
 
-/// A change waiting for "y" before it throws work away.
+/// A change waiting for "y" before it throws work away or merges.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Confirm {
     pub question: String,
-    pub op: Op,
+    pub what: Confirmed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Confirmed {
+    Git(Op),
+    Pr(Act),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,9 +170,26 @@ pub struct Toast {
     pub at: Instant,
 }
 
+/// The identity of a file in its list, which stays while its counts change.
+pub type FileKey = (Section, String);
+
+fn key_of(f: &File) -> FileKey {
+    (f.section, f.path.clone())
+}
+
 /// The state of one git view.
 pub struct View {
     link: Option<Link>,
+    /// The folder the view was opened at.
+    pub root: Option<PathBuf>,
+    /// Whether Homebrew is installed, for the install commands that need it.
+    pub brew: bool,
+    /// Whether `git` runs and the folder is a repository.
+    pub health: Health,
+    /// Where `gh` stands, for the pull requests view.
+    pub gh: Gh,
+    pub mode: Mode,
+    pub layout: Layout,
     /// Whether a status has come in.
     pub loaded: bool,
     pub status: Status,
@@ -103,6 +202,8 @@ pub struct View {
     pub focus: Focus,
     /// The diff shown and the file it is of.
     pub diff: Option<(File, Diff)>,
+    /// Every diff in hand, for the stream.
+    pub diffs: HashMap<FileKey, Diff>,
     pub rows: Vec<Row>,
     pub pairs: Vec<Pair>,
     /// Each hunk's rows: its header's, then each line's (`usize::MAX` for a "no newline" mark),
@@ -111,14 +212,38 @@ pub struct View {
     /// The diff row under the cursor, and where a line range started (`v`).
     pub cursor: usize,
     pub anchor: Option<usize>,
-    /// Side by side, when the pane is wide enough.
+    /// Side by side asked for; drawn when the diff is wide enough.
     pub split: bool,
+    /// The stream's rows, its cursor and line range, and the files folded or opened by hand
+    /// (staged files start folded, the others open).
+    pub stream: Vec<SRow>,
+    pub s_cursor: usize,
+    pub s_anchor: Option<usize>,
+    pub toggled: HashSet<FileKey>,
+    pub s_top: Cell<usize>,
+    pub s_fit: Cell<usize>,
+    /// The recent commits, the one selected in History, and the files of the one shown.
+    pub log: Vec<git::Commit>,
+    pub log_sel: usize,
+    pub shown: Option<(String, Vec<Changed>)>,
+    pub shown_top: Cell<usize>,
+    /// The pull requests, the one selected and its detail.
+    pub prs: Option<Lists>,
+    pub pr_sel: usize,
+    pub detail: Option<Box<Detail>>,
+    /// The detail of the branch's own pull request, for the caption's check count.
+    pub own: Option<Box<Detail>>,
+    /// The commit box while it is being edited, and what it held when it was left.
     pub commit: Option<Commit>,
+    pub draft: Commit,
     pub confirm: Option<Confirm>,
     pub toast: Option<Toast>,
     pub help: bool,
     /// "Pushing" or "Pulling" while one runs.
     pub busy: Option<&'static str>,
+    /// A command to run in a new pane, and text to copy, for the app to take.
+    pub run: Option<String>,
+    pub copy: Option<String>,
     /// The first file row and diff row drawn, and how many fit; the view keeps them so the
     /// cursor stays in sight, and the keys page by them.
     pub files_top: Cell<usize>,
@@ -132,13 +257,21 @@ pub struct View {
     pub files_follow: Cell<bool>,
     /// Wheel travel in points not yet turned into whole rows.
     pub wheel: f32,
+    /// The clock, in seconds since the epoch, that ages are counted from; fixed in scenes.
+    pub now: Option<i64>,
 }
 
 impl View {
-    /// A view of the repository at `root` with no worker, for scenes and tests.
+    /// A view with no worker, for scenes and tests.
     pub fn new() -> Self {
         View {
             link: None,
+            root: None,
+            brew: true,
+            health: Health::Loading,
+            gh: Gh::Unknown,
+            mode: Mode::Changes,
+            layout: Layout::List,
             loaded: false,
             status: Status::default(),
             last: String::new(),
@@ -147,17 +280,35 @@ impl View {
             sel: 0,
             focus: Focus::Files,
             diff: None,
+            diffs: HashMap::new(),
             rows: Vec::new(),
             pairs: Vec::new(),
             index: Vec::new(),
             cursor: 0,
             anchor: None,
             split: false,
+            stream: Vec::new(),
+            s_cursor: 0,
+            s_anchor: None,
+            toggled: HashSet::new(),
+            s_top: Cell::new(0),
+            s_fit: Cell::new(30),
+            log: Vec::new(),
+            log_sel: 0,
+            shown: None,
+            shown_top: Cell::new(0),
+            prs: None,
+            pr_sel: 0,
+            detail: None,
+            own: None,
             commit: None,
+            draft: Commit::default(),
             confirm: None,
             toast: None,
             help: false,
             busy: None,
+            run: None,
+            copy: None,
             files_top: Cell::new(0),
             diff_top: Cell::new(0),
             files_fit: Cell::new(20),
@@ -165,15 +316,31 @@ impl View {
             follow: Cell::new(true),
             files_follow: Cell::new(true),
             wheel: 0.0,
+            now: None,
         }
     }
 
-    /// A view with its worker running.
+    /// A view with its worker running, in the layout the user chose last.
     pub fn start(root: PathBuf, wake: Waker) -> Self {
         View {
-            link: Some(worker::start(root, wake)),
+            link: Some(worker::start(root.clone(), wake)),
+            root: Some(root),
+            brew: git::which("brew").is_some()
+                || ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"]
+                    .iter()
+                    .any(|p| std::path::Path::new(p).is_file()),
+            layout: Layout::saved(),
             ..View::new()
         }
+    }
+
+    /// Seconds since the epoch.
+    pub fn now(&self) -> i64 {
+        self.now.unwrap_or_else(|| {
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs() as i64)
+        })
     }
 
     fn ask(&self, ask: Ask) {
@@ -201,11 +368,45 @@ impl View {
         match news {
             News::Status { status, last, worktree } => self.set_status(status, last, worktree),
             News::Diff(file, diff) => {
-                if self.file() == Some(&file) {
-                    self.set_diff(file, diff);
+                if self.file().map(key_of) == Some(key_of(&file)) {
+                    self.set_diff(file.clone(), diff.clone());
+                }
+                self.diffs.insert(key_of(&file), diff);
+                self.rebuild_stream();
+            }
+            News::Health(health) => {
+                self.health = health;
+                if health != Health::Ready {
+                    self.loaded = false;
                 }
             }
-            News::Pr(pr) => self.pr = pr,
+            News::Log(log) => self.set_log(log),
+            News::Shown(hash, files) => self.shown = Some((hash, files)),
+            News::Gh(gh) => {
+                self.gh = gh;
+                if gh == Gh::Ready && self.mode == Mode::Prs && self.prs.is_none() {
+                    self.ask(Ask::Prs);
+                }
+            }
+            News::Prs(Ok(lists)) => self.set_prs(lists),
+            News::Prs(Err(gh)) => self.gh = gh,
+            News::PrDetail(n, detail) => {
+                if self.pr.is_some_and(|p| p.number == n) {
+                    self.own = detail.clone();
+                }
+                if self.selected_pr() == Some(n) {
+                    self.detail = detail;
+                }
+            }
+            News::Pr(pr) => {
+                if pr.map(|p| p.number) != self.pr.map(|p| p.number) {
+                    self.own = None;
+                }
+                self.pr = pr;
+                if let Some(pr) = pr {
+                    self.ask(Ask::PrDetail(pr.number));
+                }
+            }
             News::Done(text, ok) => self.say(text, ok),
             News::Busy(busy) => self.busy = busy,
         }
@@ -222,11 +423,12 @@ impl View {
     /// Takes a new status, keeping the same file selected when it is still listed, else the
     /// one at the same place.
     pub fn set_status(&mut self, status: Status, last: String, worktree: Option<String>) {
-        let before = self.file().map(|f| (f.section, f.path.clone()));
+        let before = self.file().map(key_of);
         self.status = status;
         self.last = last;
         self.worktree = worktree;
         self.loaded = true;
+        self.health = Health::Ready;
         if let Some(at) = before
             .as_ref()
             .and_then(|(s, p)| self.status.files.iter().position(|f| f.section == *s && f.path == *p))
@@ -239,14 +441,58 @@ impl View {
                 .and_then(|(_, p)| self.status.files.iter().position(|f| f.path == *p));
             self.sel = moved.unwrap_or(self.sel).min(self.status.files.len().saturating_sub(1));
         }
-        if self.file().map(|f| (f.section, f.path.clone())) != before {
+        let keys: HashSet<FileKey> = self.status.files.iter().map(key_of).collect();
+        self.diffs.retain(|k, _| keys.contains(k));
+        if self.file().map(key_of) != before {
             self.select(self.sel);
+        } else {
+            self.ask_diffs();
         }
+        self.rebuild_stream();
+    }
+
+    /// Takes the recent commits; with a clean tree, shows the last one's files.
+    pub fn set_log(&mut self, log: Vec<git::Commit>) {
+        let sel = self.log.get(self.log_sel).map(|c| c.hash.clone());
+        self.log = log;
+        self.log_sel = sel.and_then(|h| self.log.iter().position(|c| c.hash == h)).unwrap_or(0);
+        self.show_commit();
+    }
+
+    /// Asks for the files of the commit History shows, or of the last one when the tree is
+    /// clean.
+    fn show_commit(&mut self) {
+        let at = if self.mode == Mode::History { self.log_sel } else { 0 };
+        let Some(hash) = self.log.get(at).map(|c| c.hash.clone()) else {
+            return;
+        };
+        if self.shown.as_ref().is_none_or(|(h, _)| *h != hash) {
+            self.shown_top.set(0);
+            self.ask(Ask::Show(hash));
+        }
+    }
+
+    pub fn set_prs(&mut self, lists: Lists) {
+        let sel = self.selected_pr();
+        self.gh = Gh::Ready;
+        self.prs = Some(lists);
+        let all = self.prs.as_ref().map(Lists::all).unwrap_or_default();
+        self.pr_sel = sel.and_then(|n| all.iter().position(|i| i.number == n)).unwrap_or(0);
+        if let Some(n) = self.selected_pr()
+            && self.detail.as_ref().is_none_or(|d| d.number != n)
+        {
+            self.ask(Ask::PrDetail(n));
+        }
+    }
+
+    /// The number of the pull request selected in the list.
+    pub fn selected_pr(&self) -> Option<u32> {
+        self.prs.as_ref()?.all().get(self.pr_sel).map(|i| i.number)
     }
 
     /// Takes the diff of the file shown, keeping the cursor where it was as far as it can.
     pub fn set_diff(&mut self, file: File, diff: Diff) {
-        let same = self.diff.as_ref().is_some_and(|(f, _)| *f == file);
+        let same = self.diff.as_ref().is_some_and(|(f, _)| key_of(f) == key_of(&file));
         self.rows = rows(&diff);
         self.pairs = pairs(&diff);
         self.index = vec![Vec::new(); diff.hunks.len()];
@@ -260,6 +506,7 @@ impl View {
                 }
             }
         }
+        self.diffs.insert(key_of(&file), diff.clone());
         self.diff = Some((file, diff));
         if !same {
             self.cursor = self.first_change();
@@ -279,20 +526,42 @@ impl View {
         self.status.files.get(self.sel)
     }
 
+    /// Asks for the diffs the layout shows: the selected file's, or every open file's in the
+    /// stream (the first hundred, so a huge change set never floods the worker).
+    fn ask_diffs(&self) {
+        let files: Vec<File> = match self.layout {
+            Layout::List => self.file().cloned().into_iter().collect(),
+            Layout::Stream => self
+                .status
+                .files
+                .iter()
+                .filter(|f| self.open(f))
+                .take(100)
+                .cloned()
+                .collect(),
+        };
+        self.ask(Ask::Diff(files));
+    }
+
     /// Selects file `i` and asks for its diff.
     fn select(&mut self, i: usize) {
         self.sel = i.min(self.status.files.len().saturating_sub(1));
         let file = self.file().cloned();
-        if self.diff.as_ref().map(|(f, _)| f) != file.as_ref() {
+        if self.diff.as_ref().map(|(f, _)| key_of(f)) != file.as_ref().map(key_of) {
             self.diff = None;
             self.rows.clear();
             self.pairs.clear();
             self.cursor = 0;
             self.anchor = None;
+            if let Some(f) = &file
+                && let Some(d) = self.diffs.get(&key_of(f)).cloned()
+            {
+                self.set_diff(f.clone(), d);
+            }
         }
         self.follow.set(true);
         self.files_follow.set(true);
-        self.ask(Ask::Diff(file));
+        self.ask_diffs();
     }
 
     /// Selects a file from a click.
@@ -326,6 +595,14 @@ impl View {
         self.files_follow.set(false);
     }
 
+    /// Scrolls the stream by `rows` from the wheel.
+    pub fn scroll_stream(&mut self, rows: isize) {
+        let max = self.stream.len().saturating_sub(self.s_fit.get().max(1));
+        let top = (self.s_top.get() as isize + rows).clamp(0, max as isize);
+        self.s_top.set(top as usize);
+        self.follow.set(false);
+    }
+
     fn first_change(&self) -> usize {
         let Some((_, diff)) = &self.diff else { return 0 };
         self.rows
@@ -353,12 +630,24 @@ impl View {
         self.ask(Ask::Do(op));
     }
 
+    fn act_pr(&mut self, act: Act) {
+        if self.link.is_none() {
+            self.say(format!("{act:?}"), true);
+            return;
+        }
+        self.ask(Ask::Pr(act));
+    }
+
     /// Space on a file: stages it, or unstages it when staged.
     pub fn toggle_file(&mut self) {
         let Some(file) = self.file().cloned() else { return };
+        self.toggle(&file);
+    }
+
+    fn toggle(&mut self, file: &File) {
         let op = match file.section {
-            Section::Staged => Op::Unstage(Self::paths(&file)),
-            _ => Op::Stage(Self::paths(&file)),
+            Section::Staged => Op::Unstage(Self::paths(file)),
+            _ => Op::Stage(Self::paths(file)),
         };
         self.act(op);
     }
@@ -366,8 +655,13 @@ impl View {
     /// `a`: stages everything, or unstages everything when nothing is left to stage.
     pub fn toggle_all(&mut self) {
         let unstaged = self.status.files.iter().any(|f| f.section != Section::Staged);
+        self.stage_all(unstaged);
+    }
+
+    /// Stages every change, or unstages every staged one.
+    pub fn stage_all(&mut self, stage: bool) {
         let all = vec![".".to_string()];
-        self.act(if unstaged { Op::Stage(all) } else { Op::Unstage(all) });
+        self.act(if stage { Op::Stage(all) } else { Op::Unstage(all) });
     }
 
     /// The lines of the hunk under the cursor that the next stage acts on: the range from the
@@ -389,13 +683,30 @@ impl View {
         Some((row.hunk, Some(if lines.is_empty() { vec![line] } else { lines })))
     }
 
+    /// How many lines the range picks, for the hunk header's "3 lines selected".
+    pub fn picked_lines(&self) -> usize {
+        match self.layout {
+            Layout::List if self.anchor.is_some() => self.picked().and_then(|(_, l)| l).map_or(0, |l| l.len()),
+            Layout::Stream if self.s_anchor.is_some() => {
+                self.stream_picked().and_then(|(.., l)| l).map_or(0, |l| l.len())
+            }
+            _ => 0,
+        }
+    }
+
     /// Space in the diff: stages (or unstages, in the staged list) the picked lines; `whole`
     /// takes the cursor's whole hunk.
     pub fn toggle_lines(&mut self, whole: bool) {
-        let (Some((file, diff)), Some((hunk, lines))) = (&self.diff, self.picked()) else {
+        let (Some((file, diff)), Some((hunk, lines))) = (self.diff.clone(), self.picked()) else {
             return;
         };
-        let lines = if whole { None } else { lines };
+        self.anchor = None;
+        self.stage_pick(&file, &diff, hunk, if whole { None } else { lines });
+    }
+
+    /// Stages (or unstages, in the staged list) `lines` of hunk `hunk` of `file`, or the
+    /// whole hunk.
+    fn stage_pick(&mut self, file: &File, diff: &Diff, hunk: usize, lines: Option<Vec<usize>>) {
         let op = match file.section {
             // Git applies a patch only to a file it knows: an untracked one is added with
             // intent to add first, so a line or a hunk of it can be staged.
@@ -427,24 +738,30 @@ impl View {
                 }
             }
         };
-        self.anchor = None;
         self.act(op);
     }
 
-    /// `d`: asks before throwing away the selected file's changes, or, in the diff, the
+    /// `d` or `x`: asks before throwing away the selected file's changes, or, in the diff, the
     /// picked lines.
     pub fn discard(&mut self) {
+        if self.layout == Layout::Stream {
+            return self.discard_stream();
+        }
         let Some(file) = self.file().cloned() else { return };
+        let lines = (self.focus == Focus::Diff).then(|| self.picked()).flatten();
+        let diff = self.diff.as_ref().map(|(_, d)| d.clone());
+        self.ask_discard(&file, diff.as_ref(), lines);
+    }
+
+    fn ask_discard(&mut self, file: &File, diff: Option<&Diff>, lines: Option<(usize, Option<Vec<usize>>)>) {
         if file.section == Section::Staged {
             self.say("Unstage it first to discard it", false);
             return;
         }
         let untracked = file.section == Section::Untracked;
-        let lines = (self.focus == Focus::Diff && !untracked)
-            .then(|| self.picked())
-            .flatten();
-        let confirm = match (lines, &self.diff) {
-            (Some((hunk, lines)), Some((_, diff))) => {
+        let lines = lines.filter(|_| !untracked);
+        let confirm = match (lines, diff) {
+            (Some((hunk, lines)), Some(diff)) => {
                 let Some(patch) = git::patch(diff, hunk, lines.as_deref(), Way::Reverse) else {
                     return;
                 };
@@ -454,11 +771,11 @@ impl View {
                         if lines.is_some() { "selected lines" } else { "hunk" },
                         file.path
                     ),
-                    op: Op::Apply {
+                    what: Confirmed::Git(Op::Apply {
                         patch,
                         cached: false,
                         way: Way::Reverse,
-                    },
+                    }),
                 }
             }
             _ => Confirm {
@@ -467,23 +784,40 @@ impl View {
                 } else {
                     format!("Discard all changes to {}?", file.path)
                 },
-                op: Op::Discard {
+                what: Confirmed::Git(Op::Discard {
                     path: file.path.clone(),
                     untracked,
-                },
+                }),
             },
         };
         self.confirm = Some(confirm);
     }
 
-    /// Opens the commit box.
+    /// Runs what a confirmation asked about.
+    pub fn confirmed(&mut self, what: Confirmed) {
+        match what {
+            Confirmed::Git(op) => self.act(op),
+            Confirmed::Pr(act) => self.act_pr(act),
+        }
+    }
+
+    /// Opens the commit box, with what was written in it before.
     pub fn open_commit(&mut self) {
-        self.commit.get_or_insert_with(Commit::default);
+        if self.commit.is_none() {
+            self.commit = Some(std::mem::take(&mut self.draft));
+        }
+    }
+
+    /// Leaves the commit box, keeping what it holds.
+    pub fn close_commit(&mut self) {
+        if let Some(c) = self.commit.take() {
+            self.draft = c;
+        }
     }
 
     /// Commits with the message written; amending with an empty one keeps the last message.
     pub fn send_commit(&mut self) {
-        let Some(commit) = self.commit.take() else { return };
+        let commit = self.commit.take().unwrap_or_else(|| std::mem::take(&mut self.draft));
         let staged = self.status.count(Section::Staged) > 0;
         if !commit.amend && !staged {
             self.say("Nothing staged to commit", false);
@@ -519,16 +853,54 @@ impl View {
         }
     }
 
-    fn push(&mut self) {
+    pub fn push(&mut self) {
         if self.busy.is_none() {
             self.act(Op::Push);
         }
     }
 
-    fn pull(&mut self) {
+    pub fn pull(&mut self) {
         if self.busy.is_none() {
             self.act(Op::Pull);
         }
+    }
+
+    /// Switches to `mode`, asking for what it shows.
+    pub fn set_mode(&mut self, mode: Mode) {
+        self.close_commit();
+        self.mode = mode;
+        match mode {
+            Mode::Changes => self.show_commit(),
+            Mode::History => self.show_commit(),
+            Mode::Prs if self.gh == Gh::Ready || self.gh == Gh::Unknown => self.ask(Ask::Prs),
+            Mode::Prs => {}
+        }
+    }
+
+    /// Switches between the list and the stream, and remembers the choice.
+    pub fn toggle_layout(&mut self) {
+        self.layout = match self.layout {
+            Layout::List => Layout::Stream,
+            Layout::Stream => Layout::List,
+        };
+        if self.link.is_some() {
+            self.layout.save();
+        }
+        self.ask_diffs();
+        self.rebuild_stream();
+    }
+
+    /// Looks again for `git`, the repository and `gh`.
+    pub fn recheck(&mut self) {
+        self.ask(Ask::Recheck);
+        if self.mode == Mode::Prs {
+            self.ask(Ask::Prs);
+        }
+    }
+
+    /// Asks the app to run `command` in a new pane beside the view.
+    pub fn run_in_pane(&mut self, command: impl Into<String>) {
+        self.run = Some(command.into());
     }
 
     fn move_file(&mut self, by: isize) {
@@ -563,6 +935,52 @@ impl View {
         }
     }
 
+    pub fn select_commit(&mut self, i: usize) {
+        self.log_sel = i.min(self.log.len().saturating_sub(1));
+        self.show_commit();
+    }
+
+    pub fn select_pr(&mut self, i: usize) {
+        let n = self.prs.as_ref().map_or(0, Lists::len);
+        self.pr_sel = i.min(n.saturating_sub(1));
+        if let Some(n) = self.selected_pr()
+            && self.detail.as_ref().is_none_or(|d| d.number != n)
+        {
+            self.detail = None;
+            self.ask(Ask::PrDetail(n));
+        }
+    }
+
+    /// Checks out the selected pull request's branch, unless it is the one checked out.
+    pub fn checkout_pr(&mut self) {
+        let Some(d) = self.detail.as_deref() else { return };
+        if self.status.branch.as_deref() == Some(d.head.as_str()) {
+            self.say("This branch is already checked out", false);
+            return;
+        }
+        let n = d.number;
+        self.act_pr(Act::Checkout(n));
+    }
+
+    pub fn open_pr(&mut self) {
+        if let Some(url) = self.detail.as_ref().map(|d| d.url.clone()).filter(|u| !u.is_empty()) {
+            self.act_pr(Act::Open(url));
+        }
+    }
+
+    /// Asks before merging the selected pull request, or says why it cannot be merged yet.
+    pub fn merge_pr(&mut self) {
+        let Some(d) = self.detail.as_deref() else { return };
+        if let Some(why) = d.merge_blocked() {
+            self.say(why, false);
+            return;
+        }
+        self.confirm = Some(Confirm {
+            question: format!("Merge #{} into {}?", d.number, d.base),
+            what: Confirmed::Pr(Act::Merge(d.number)),
+        });
+    }
+
     /// A key while the view has focus; true when it took it.
     pub fn on_key(&mut self, ev: &KeyEvent) -> bool {
         if ev.mods.cmd {
@@ -575,7 +993,7 @@ impl View {
         }
         if let Some(confirm) = self.confirm.take() {
             if matches!(&ev.key, Key::Enter) || matches!(&ev.key, Key::Text(t) if t == "y") {
-                self.act(confirm.op);
+                self.confirmed(confirm.what);
             }
             return true;
         }
@@ -587,6 +1005,86 @@ impl View {
             Key::Text(t) => t.as_str(),
             _ => "",
         };
+        if let Some(took) = states::on_key(self, &ev.key, ch) {
+            return took;
+        }
+        match ch {
+            "1" => return self.switch(Mode::Changes),
+            "2" => return self.switch(Mode::History),
+            "3" => return self.switch(Mode::Prs),
+            "?" => {
+                self.help = true;
+                return true;
+            }
+            _ => {}
+        }
+        match self.mode {
+            Mode::Changes if self.status.files.is_empty() && self.loaded => self.clean_key(ch),
+            Mode::Changes if self.layout == Layout::Stream => self.stream_key(ev, ch),
+            Mode::Changes => self.list_key(ev, ch),
+            Mode::History => self.history_key(&ev.key, ch),
+            Mode::Prs => self.prs_key(&ev.key, ch),
+        }
+    }
+
+    fn switch(&mut self, mode: Mode) -> bool {
+        self.set_mode(mode);
+        true
+    }
+
+    /// Keys of the clean tree: pull, push and refresh.
+    fn clean_key(&mut self, ch: &str) -> bool {
+        match ch {
+            "p" => self.pull(),
+            "P" => self.push(),
+            "r" => self.ask(Ask::Refresh),
+            "L" => self.toggle_layout(),
+            "c" => self.open_commit(),
+            "A" => {
+                self.open_commit();
+                self.toggle_amend();
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    fn history_key(&mut self, key: &Key, ch: &str) -> bool {
+        match (key, ch) {
+            (Key::Down, _) | (_, "j") => self.select_commit(self.log_sel + 1),
+            (Key::Up, _) | (_, "k") => self.select_commit(self.log_sel.saturating_sub(1)),
+            (_, "g") => self.select_commit(0),
+            (_, "G") => self.select_commit(usize::MAX),
+            (_, "r") => self.ask(Ask::Refresh),
+            _ => return false,
+        }
+        true
+    }
+
+    fn prs_key(&mut self, key: &Key, ch: &str) -> bool {
+        match (key, ch) {
+            (Key::Down, _) | (_, "j") => self.select_pr(self.pr_sel + 1),
+            (Key::Up, _) | (_, "k") => self.select_pr(self.pr_sel.saturating_sub(1)),
+            (Key::Enter, _) => {
+                if let Some(n) = self.selected_pr() {
+                    self.run_in_pane(format!("gh pr diff {n}"));
+                }
+            }
+            (_, "c") => self.checkout_pr(),
+            (_, "o") => self.open_pr(),
+            (_, "m") => self.merge_pr(),
+            (_, "r") => {
+                self.ask(Ask::Prs);
+                if let Some(n) = self.selected_pr() {
+                    self.ask(Ask::PrDetail(n));
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    fn list_key(&mut self, ev: &KeyEvent, ch: &str) -> bool {
         let page = (self.diff_fit.get() / 2).max(1) as isize;
         let files_page = (self.files_fit.get() / 2).max(1) as isize;
         let diff = self.focus == Focus::Diff;
@@ -639,35 +1137,47 @@ impl View {
             (_, " ") if diff => self.toggle_lines(false),
             (Key::Enter, _) if diff => self.toggle_lines(true),
             (_, " ") => self.toggle_file(),
-            (_, "a") => self.toggle_all(),
-            (_, "d") => self.discard(),
-            (_, "c") => self.open_commit(),
-            (_, "A") => {
+            _ => return self.common_key(ch),
+        }
+        true
+    }
+
+    /// Keys both layouts of Changes share.
+    fn common_key(&mut self, ch: &str) -> bool {
+        match ch {
+            "a" => self.toggle_all(),
+            "d" | "x" => self.discard(),
+            "c" => self.open_commit(),
+            "A" => {
                 self.open_commit();
                 self.toggle_amend();
             }
-            (_, "P") => self.push(),
-            (_, "p") => self.pull(),
-            (_, "r") => self.ask(Ask::Refresh),
-            (_, "s") => self.split = !self.split,
-            (_, "?") => self.help = true,
+            "P" => self.push(),
+            "p" => self.pull(),
+            "r" => self.ask(Ask::Refresh),
+            "s" => self.split = !self.split,
+            "L" => self.toggle_layout(),
             _ => return false,
         }
         true
     }
 
     /// A key in the commit box: Return commits, ⇧Return or ⌥Return starts a new line, Tab
-    /// toggles amend, Escape closes it, and the rest edit the text as a macOS field does
-    /// (arrows with ⌥ by word and ⌘ to the line's ends, ⇧ to select, ⌥⌫ and ⌘⌫, ⌘A, ⌘Z, ⌘C
-    /// and ⌘X). `None` when the box is closed or the key is another ⌘ shortcut; else what to
-    /// copy, if anything.
+    /// toggles amend, Escape leaves it (keeping the text), and the rest edit the text as a
+    /// macOS field does (arrows with ⌥ by word and ⌘ to the line's ends, ⇧ to select, ⌥⌫ and
+    /// ⌘⌫, ⌘A, ⌘Z, ⌘C and ⌘X). `None` when the box is closed or the key is another ⌘
+    /// shortcut; else what to copy, if anything.
     pub fn commit_key(&mut self, ev: &KeyEvent) -> Option<Option<String>> {
         let commit = self.commit.as_mut()?;
+        if ev.mods.cmd && matches!(ev.key, Key::Enter) {
+            self.send_commit();
+            return Some(None);
+        }
         if ev.mods.cmd && !editing_shortcut(ev) {
             return None;
         }
         match &ev.key {
-            Key::Escape => self.commit = None,
+            Key::Escape => self.close_commit(),
             Key::Enter if ev.mods.shift || ev.mods.alt => commit.edit.insert("\n"),
             Key::Enter => self.send_commit(),
             Key::Tab => self.toggle_amend(),
@@ -677,12 +1187,41 @@ impl View {
     }
 }
 
+impl Default for View {
+    fn default() -> Self {
+        View::new()
+    }
+}
+
 /// The ⌘ keys a text field keeps for itself rather than passing on as app shortcuts.
 fn editing_shortcut(ev: &KeyEvent) -> bool {
     match &ev.key {
         Key::Left | Key::Right | Key::Up | Key::Down | Key::Backspace | Key::Delete => true,
         Key::Command(c) => matches!(c.to_ascii_lowercase(), 'a' | 'c' | 'x' | 'z'),
         _ => false,
+    }
+}
+
+/// Runs what the view in the focused pane asked the app for: a command in a new pane below
+/// it, and text on the clipboard.
+pub fn serve(s: &mut crate::State, tx: &mut rune::Tx) {
+    let tab = &mut s.tabs[s.active];
+    let Some(git) = tab.focused_mut().git.as_deref_mut() else {
+        return;
+    };
+    let (run, copy) = (git.run.take(), git.copy.take());
+    if let Some(text) = copy {
+        tx.copy(text);
+    }
+    if let Some(command) = run {
+        let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
+        let script = format!("{command}; exec \"${{SHELL:-/bin/zsh}}\" -l");
+        let wake = s.wake.clone();
+        s.tabs[s.active].split_running(
+            vec![shell, "-lc".into(), script],
+            crate::panes::Split::Down,
+            wake.as_ref(),
+        );
     }
 }
 
@@ -751,74 +1290,6 @@ pub fn pairs(diff: &Diff) -> Vec<Pair> {
     }
     out
 }
-
-/// A fixed view for the `git-view` scene: a branch ahead of its upstream with a pull request,
-/// files in every list, and a diff with a changed word, the cursor on its added line.
-pub fn sample() -> View {
-    let status = git::parse_status(
-        "# branch.oid 4be1d59aa1\0# branch.head feat/git-view\0# branch.upstream origin/feat/git-view\0\
-         # branch.ab +2 -0\0\
-         1 M. N... 100644 100644 100644 a b app/src/panes.rs\0\
-         1 A. N... 000000 100644 100644 a b app/src/gitview/mod.rs\0\
-         1 .M N... 100644 100644 100644 a b app/src/main.rs\0\
-         1 .M N... 100644 100644 100644 a b DESIGN.md\0\
-         1 .D N... 100644 100644 000000 a b scripts/old.sh\0\
-         ? snapshots/git-view.png\0",
-    );
-    let diff = git::parse_diff(SAMPLE_DIFF);
-    let mut v = View::new();
-    v.set_status(
-        status,
-        "feat(app): open tool panels at the repository root".into(),
-        None,
-    );
-    v.pr = Some(Pr {
-        number: 131,
-        state: crate::pr::State::Open,
-        checks: crate::pr::Checks::Passing,
-    });
-    v.sel = v
-        .status
-        .files
-        .iter()
-        .position(|f| f.path == "app/src/main.rs")
-        .unwrap_or(0);
-    let file = v.status.files[v.sel].clone();
-    v.set_diff(file, diff);
-    v.focus = Focus::Diff;
-    v
-}
-
-const SAMPLE_DIFF: &str = "diff --git a/app/src/main.rs b/app/src/main.rs
-index 3e7262e..4be1d59 100644
---- a/app/src/main.rs
-+++ b/app/src/main.rs
-@@ -598,12 +598,14 @@ impl State {
-     /// Opens `tool` in a pane split off the active tab's focused pane in `split`'s direction, or
-     /// closes it when the tab already shows it.
-     pub fn open_tool(&mut self, tool: Tool, split: Split) {
--        self.tabs[self.active].open_tool(tool, split, self.wake.as_ref());
-+        let tab = &mut self.tabs[self.active];
-+        tab.open_tool(tool, split, self.wake.as_ref());
-         self.watch();
-     }
-
-     /// Runs `action`; the outcome says what is left for the window to do.
-     pub fn run(&mut self, action: Action) -> Outcome {
--        let n = self.tabs.len();
-+        let count = self.tabs.len();
-         let tab = &mut self.tabs[self.active];
-         match action {
-@@ -1204,7 +1206,8 @@ fn grid_origin(sidebar: bool, rect: Rect) -> (f32, f32) {
- /// A pane at `rect` in the body: its grid inside the padding, dimmed with `dim` over it while
- /// another pane has focus. A press focuses it.
- fn pane_view(pane: &Pane, rect: Rect, dim: Option<Rgb>) -> El {
-+    if let Some(git) = &pane.git {
-+        return gitview::view(git, pane.id, rect, dim);
-+    }
-     let id = pane.id;
-     let (w, h) = (f32::from(pane.cols) * cell_w(), pane.rows.len() as f32 * cell_h());
-";
 
 #[cfg(test)]
 mod tests {
@@ -892,7 +1363,11 @@ mod tests {
         let sel = v.sel;
         v.on_key(&text("j"));
         assert_eq!(v.sel, sel + 1);
-        assert!(v.diff.is_none(), "the old diff goes while the new one loads");
+        assert_eq!(
+            v.diff.as_ref().map(|(f, _)| f.path.as_str()),
+            v.file().map(|f| f.path.as_str()),
+            "the diff follows the selection"
+        );
         v.on_key(&text("c"));
         for t in ["f", "i", "x"] {
             v.on_key(&text(t));

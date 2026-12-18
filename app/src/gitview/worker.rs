@@ -10,7 +10,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use rune::Waker;
 
-use super::git::{self, Diff, File, Op, Status};
+use super::gh::{self, Act, Detail, Gh, Lists};
+use super::git::{self, Changed, Commit, Diff, File, Op, Status};
 use crate::pr::{Pr, Prs};
 
 /// How often the worker looks at the index and HEAD.
@@ -22,9 +23,27 @@ const FULL: Duration = Duration::from_secs(2);
 #[derive(Debug)]
 pub enum Ask {
     Refresh,
-    /// The diff of this file, sent again after every change until another is asked for.
-    Diff(Option<File>),
+    /// Looks again for `git`, the repository and `gh`, as "Check again" asks.
+    Recheck,
+    /// The diffs of these files, sent again after every change until others are asked for.
+    Diff(Vec<File>),
+    /// The files a commit changed.
+    Show(String),
+    /// The pull request lists, then the detail of one.
+    Prs,
+    PrDetail(u32),
+    Pr(Act),
     Do(Op),
+}
+
+/// Whether there is anything for the view to show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Health {
+    #[default]
+    Loading,
+    Ready,
+    NotRepo,
+    NoGit,
 }
 
 /// What the worker tells the view.
@@ -36,6 +55,12 @@ pub enum News {
         worktree: Option<String>,
     },
     Diff(File, Diff),
+    Health(Health),
+    Log(Vec<Commit>),
+    Shown(String, Vec<Changed>),
+    Gh(Gh),
+    Prs(Result<Lists, Gh>),
+    PrDetail(u32, Option<Box<Detail>>),
     Pr(Option<Pr>),
     /// An operation ended: what to say, and whether it worked.
     Done(String, bool),
@@ -73,7 +98,8 @@ struct Worker {
     stamps: (Option<SystemTime>, Option<SystemTime>),
     last_full: Option<Instant>,
     sent: Option<(Status, String)>,
-    shown: Option<File>,
+    shown: Vec<File>,
+    health: Health,
     prs: Prs,
     pr: Option<Pr>,
 }
@@ -95,7 +121,8 @@ impl Worker {
             stamps: (None, None),
             last_full: None,
             sent: None,
-            shown: None,
+            shown: Vec::new(),
+            health: Health::Loading,
             prs: Prs::default(),
             pr: None,
         }
@@ -108,18 +135,74 @@ impl Worker {
     }
 
     fn run(mut self, asks: Receiver<Ask>) {
-        self.refresh(true);
+        self.check();
         loop {
             match asks.recv_timeout(TICK) {
-                Ok(Ask::Refresh) => self.refresh(true),
-                Ok(Ask::Diff(file)) => {
-                    self.shown = file;
+                Ok(Ask::Refresh) if self.health == Health::Ready => self.refresh(true),
+                Ok(Ask::Refresh | Ask::Recheck) => self.check(),
+                Ok(Ask::Diff(files)) => {
+                    self.shown = files;
                     self.send_diff();
                 }
+                Ok(Ask::Show(hash)) => {
+                    let files = git::show(&self.root, &hash);
+                    self.send(News::Shown(hash, files));
+                }
+                Ok(Ask::Prs) => self.off_thread(|root| News::Prs(gh::lists(root))),
+                Ok(Ask::PrDetail(n)) => {
+                    self.off_thread(move |root| News::PrDetail(n, gh::detail(root, n).map(Box::new)))
+                }
+                Ok(Ask::Pr(act)) => {
+                    let again = self.again.clone();
+                    self.off_thread(move |root| {
+                        let (text, ok) = act.perform(root);
+                        let _ = again.send(Ask::Prs);
+                        let _ = again.send(Ask::Refresh);
+                        News::Done(text, ok)
+                    });
+                }
                 Ok(Ask::Do(op)) => self.perform(op),
-                Err(RecvTimeoutError::Timeout) => self.tick(),
+                Err(RecvTimeoutError::Timeout) if self.health == Health::Ready => self.tick(),
+                Err(RecvTimeoutError::Timeout) => {
+                    // Follow a `git init` run beside the view.
+                    if self.health == Health::NotRepo && self.last_full.is_none_or(|t| t.elapsed() >= FULL) {
+                        self.check();
+                    }
+                }
                 Err(RecvTimeoutError::Disconnected) => return,
             }
+        }
+    }
+
+    /// Runs `f` on a thread of its own, so `gh` and the network never hold up the status.
+    fn off_thread(&self, f: impl FnOnce(&Path) -> News + Send + 'static) {
+        let (root, tell, wake) = (self.root.clone(), self.tell.clone(), self.wake.clone());
+        std::thread::spawn(move || {
+            let _ = tell.send(f(&root));
+            wake();
+        });
+    }
+
+    /// Looks for `git` and the repository, and asks after `gh` in the background.
+    fn check(&mut self) {
+        self.last_full = Some(Instant::now());
+        let health = if !git::available() {
+            Health::NoGit
+        } else if !git::in_repo(&self.root) {
+            Health::NotRepo
+        } else {
+            Health::Ready
+        };
+        if health == Health::Ready && self.health != Health::Ready {
+            let (git_dir, worktree) = git::dirs(&self.root).map_or((None, None), |(d, w)| (Some(d), w));
+            self.git_dir = git_dir;
+            self.worktree = worktree;
+        }
+        self.health = health;
+        self.send(News::Health(health));
+        self.off_thread(|root| News::Gh(gh::probe(root)));
+        if health == Health::Ready {
+            self.refresh(true);
         }
     }
 
@@ -144,7 +227,10 @@ impl Worker {
             self.stamps = (mtime(&d.join("index")), mtime(&d.join("HEAD")));
         }
         self.last_full = Some(Instant::now());
-        let Ok(status) = git::status(&self.root) else { return };
+        let Ok(mut status) = git::status(&self.root) else {
+            return;
+        };
+        git::count_lines(&self.root, &mut status);
         let last = git::last_subject(&self.root);
         let same = self.sent.as_ref().is_some_and(|(s, l)| *s == status && *l == last);
         if same && !force {
@@ -152,7 +238,14 @@ impl Worker {
             self.send_diff();
             return;
         }
+        let head_moved = self
+            .sent
+            .as_ref()
+            .is_none_or(|(s, _)| s.oid != status.oid || s.branch != status.branch);
         self.sent = Some((status.clone(), last.clone()));
+        if force || head_moved {
+            self.send(News::Log(git::log(&self.root, 50)));
+        }
         self.send(News::Status {
             status,
             last,
@@ -163,7 +256,7 @@ impl Worker {
     }
 
     fn send_diff(&self) {
-        if let Some(file) = &self.shown {
+        for file in &self.shown {
             let diff = git::diff(&self.root, file);
             self.send(News::Diff(file.clone(), diff));
         }

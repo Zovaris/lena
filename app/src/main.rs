@@ -161,7 +161,14 @@ const SCENES: &[Scene] = &[
         s.help = Some(chrome::help::Help::default());
         s.update = update::Status::NoReleases;
     }),
-    ("git-view", git_view_scene),
+    ("git-a", |s| git_scene(s, "git-a")),
+    ("git-a-split", |s| git_scene(s, "git-a-split")),
+    ("git-b", |s| git_scene(s, "git-b")),
+    ("git-prs", |s| git_scene(s, "git-prs")),
+    ("git-clean", |s| git_scene(s, "git-clean")),
+    ("git-norepo", |s| git_scene(s, "git-norepo")),
+    ("git-nogit", |s| git_scene(s, "git-nogit")),
+    ("git-nogh", |s| git_scene(s, "git-nogh")),
     ("docker", |s| docker_scene(s, docker::sample())),
     ("docker-missing", |s| {
         docker_scene(s, docker::state(docker::Engine::Missing))
@@ -438,14 +445,14 @@ fn pull_request_scene(s: &mut State) {
     }
 }
 
-/// The chrome scene with the native git view zoomed over the first tab, on a fixed status and
-/// diff, the cursor on a changed line.
-fn git_view_scene(s: &mut State) {
+/// The chrome scene with the native git view zoomed over the first tab, showing `name`'s
+/// fixed view (see [`gitview::scene`]).
+fn git_scene(s: &mut State, name: &str) {
     chrome_scene(s);
     s.open_tool(Tool::GitView, Split::Right);
     let tab = &mut s.tabs[s.active];
     tab.layout.zoomed = true;
-    tab.focused_mut().git = Some(Box::new(gitview::sample()));
+    tab.focused_mut().git = Some(Box::new(gitview::scene(name)));
 }
 
 /// The connect picker over the Full layout, with hosts from every source and the tailnet in
@@ -1282,7 +1289,9 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
     let tab = s.tabs[s.active].focused_mut();
     if let Some(git) = &mut tab.git {
-        return git.on_key(ev);
+        let took = git.on_key(ev);
+        gitview::serve(s, tx);
+        return took;
     }
     match (&tab.term, keys::input(ev, tx.key_base())) {
         (Some(term), Some(input)) => {
@@ -1816,6 +1825,19 @@ mod tests {
         insets.leading = zoom_button()[0] + zoom_button()[2];
         insets.height = chrome::TOP;
         rt.set_chrome_insets(insets);
+        rt.frame(0.0);
+        rt
+    }
+
+    /// A git scene at the size `cargo xtask snapshot` draws it.
+    fn git_frame(scene: &str) -> Runtime<State> {
+        let mut state = init();
+        git_scene(&mut state, scene);
+        let env = Env {
+            system_dark: true,
+            scale: 2.0,
+        };
+        let mut rt = Runtime::new(state, view, (1600.0, 900.0), env);
         rt.frame(0.0);
         rt
     }
@@ -2591,17 +2613,18 @@ mod tests {
 
     #[test]
     fn the_git_view_draws_natively_and_a_click_picks_a_file() {
-        let mut rt = frame(git_view_scene);
+        let mut rt = git_frame("git-a");
         assert!(
             rt.state.tabs[rt.state.active].focused().term.is_none(),
             "no terminal behind it"
         );
         for key in [
-            "git-header",
+            "git-switch",
             "git-pr",
             "git-title-staged",
             "git-diff-head",
-            "git-footer",
+            "git-commit-button",
+            "git-keys",
         ] {
             assert!(rt.presented(key).is_some(), "{key}");
         }
@@ -2611,6 +2634,90 @@ mod tests {
         rt.frame(0.1);
         let git = rt.state.tabs[rt.state.active].focused().git.as_ref().unwrap();
         assert_eq!((git.sel, git.focus), (0, gitview::Focus::Files));
+    }
+
+    #[test]
+    fn the_git_view_header_lives_in_the_caption() {
+        let rt = git_frame("git-a");
+        let id = rt.state.tabs[rt.state.active].layout.focus;
+        let caption = rect(&rt, &format!("caption-{id}"));
+        for key in [
+            format!("caption-branch-{id}"),
+            "git-pr".into(),
+            format!("git-layout-{id}"),
+        ] {
+            let [_, y, _, h] = rect(&rt, &key);
+            assert!(
+                y >= caption[1] && y + h <= caption[1] + caption[3] + 0.5,
+                "{key} is in the caption"
+            );
+        }
+        assert!(rt.presented("git-header").is_none(), "no second header row");
+    }
+
+    #[test]
+    fn git_view_buttons_share_a_height_and_center_their_labels() {
+        use chrome::controls::CONTROL_H;
+        let groups: [(&str, &[&str]); 4] = [
+            ("git-a", &["git-commit-button", "git-pull", "git-push"]),
+            ("git-prs", &["git-pr-checkout", "git-pr-open", "git-pr-merge"]),
+            ("git-nogit", &["git-run", "git-check-again", "git-copy-0"]),
+            ("git-norepo", &["git-run", "git-clone", "git-check-again"]),
+        ];
+        for (scene, keys) in groups {
+            let rt = git_frame(scene);
+            for key in keys {
+                let [x, y, w, h] = rect(&rt, key);
+                assert!((h - CONTROL_H).abs() < 0.5, "{scene}: {key} is {h} high");
+                let [lx, ly, lw, lh] = rect(&rt, &format!("{key}-label"));
+                assert!(
+                    ((ly + lh / 2.0) - (y + h / 2.0)).abs() < 1.0,
+                    "{scene}: {key}'s label is centered across"
+                );
+                assert!(lx >= x && lx + lw <= x + w, "{scene}: {key}'s label fits");
+            }
+            let row_y = rect(&rt, keys[0])[1];
+            if scene != "git-a" {
+                for key in keys {
+                    assert!(
+                        (rect(&rt, key)[1] - row_y).abs() < 0.5 || key.starts_with("git-copy"),
+                        "{scene}: {key} on the row"
+                    );
+                }
+            }
+            let [.., sh] = rect(&rt, "git-keys");
+            assert!((sh - gitview::KEY_ROW).abs() < 0.5);
+        }
+        let rt = git_frame("git-a");
+        assert!((rect(&rt, "git-switch")[3] - CONTROL_H).abs() < 0.5);
+        assert!((rect(&rt, "git-mode")[3] - CONTROL_H).abs() < 0.5);
+        let [_, py, _, ph] = rect(&rt, "git-pull");
+        let [_, qy, _, qh] = rect(&rt, "git-push");
+        assert_eq!((py, ph), (qy, qh), "Pull and Push line up");
+    }
+
+    #[test]
+    fn every_git_scene_draws_its_parts() {
+        for (scene, keys) in [
+            ("git-a-split", &["git-pair-0", "git-mode-split"][..]),
+            ("git-b", &["git-stream", "git-commit-field", "git-switch"]),
+            ("git-prs", &["git-prs", "git-pr-detail", "git-pr-blocked"]),
+            ("git-clean", &["git-clean", "git-commit-panel", "git-commit-file-0"]),
+            ("git-norepo", &["git-missing", "git-command-0"]),
+            ("git-nogit", &["git-missing", "git-command-1"]),
+            ("git-nogh", &["git-missing", "git-command-1", "git-switch"]),
+        ] {
+            let rt = git_frame(scene);
+            for key in keys {
+                assert!(rt.presented(key).is_some(), "{scene}: {key}");
+            }
+        }
+        // Too narrow for two columns: unified, and it says why.
+        let mut state = init();
+        git_scene(&mut state, "git-a-split");
+        let rt = frame_with(state);
+        assert!(rt.presented("git-pair-0").is_none());
+        assert!(rt.presented("git-row-0").is_some() || rt.presented("git-row-1").is_some());
     }
 
     #[test]
@@ -2657,9 +2764,9 @@ mod tests {
         state.tabs[0].focused_mut().git = Some(Box::new(gitview::sample()));
         state.tabs[0].layout.focus = 0;
         let mut rt = frame_with(state);
-        let [x, y, w, h] = rect(&rt, "git-header");
-        rt.pointer_down(x + w - 8.0, y + h / 2.0);
-        rt.pointer_up(x + w - 8.0, y + h / 2.0);
+        let [x, y, w, h] = rect(&rt, "git-keys");
+        rt.pointer_down(x + w / 2.0, y + h / 2.0);
+        rt.pointer_up(x + w / 2.0, y + h / 2.0);
         rt.frame(0.1);
         assert_eq!(rt.state.tabs[0].layout.focus, id);
     }

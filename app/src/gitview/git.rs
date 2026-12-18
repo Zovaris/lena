@@ -7,6 +7,7 @@
 //! commit, a push or a partial stage behaves exactly as it does in the shell next to it, and the
 //! binary stays free of a C dependency.
 
+use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -22,18 +23,6 @@ pub enum Section {
     Staged,
     Unstaged,
     Untracked,
-}
-
-impl Section {
-    pub const ALL: [Section; 3] = [Section::Staged, Section::Unstaged, Section::Untracked];
-
-    pub fn title(self) -> &'static str {
-        match self {
-            Section::Staged => "Staged",
-            Section::Unstaged => "Changes",
-            Section::Untracked => "Untracked",
-        }
-    }
 }
 
 /// One file in one list: a file both staged and changed again shows in both.
@@ -59,9 +48,16 @@ pub struct Status {
     pub behind: u32,
     /// Staged first, then unstaged, then untracked, each sorted by path.
     pub files: Vec<File>,
+    /// Lines added and removed per file in its list, from `--numstat`; a binary file has none.
+    pub counts: BTreeMap<(Section, String), (u32, u32)>,
 }
 
 impl Status {
+    /// Lines added and removed in `file`, as its list has it.
+    pub fn lines(&self, file: &File) -> Option<(u32, u32)> {
+        self.counts.get(&(file.section, file.path.clone())).copied()
+    }
+
     pub fn count(&self, section: Section) -> usize {
         self.files.iter().filter(|f| f.section == section).count()
     }
@@ -636,6 +632,190 @@ pub fn dirs(root: &Path) -> Option<(PathBuf, Option<String>)> {
     Some((git_dir, name))
 }
 
+/// Whether `git` can run here: a binary on `PATH` that answers `--version`. On macOS
+/// `/usr/bin/git` is only a stub until the Command Line Tools are installed, so that one counts
+/// only when `xcode-select -p` finds them.
+pub fn available() -> bool {
+    let Ok(out) = Command::new("git").arg("--version").stdin(Stdio::null()).output() else {
+        return false;
+    };
+    if !out.status.success() {
+        return false;
+    }
+    let stub = which("git").is_some_and(|p| p == Path::new("/usr/bin/git"));
+    !stub
+        || Command::new("xcode-select")
+            .arg("-p")
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .stdout(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+}
+
+/// The first `program` on `PATH`.
+pub fn which(program: &str) -> Option<PathBuf> {
+    std::env::var_os("PATH")?
+        .to_str()?
+        .split(':')
+        .map(|d| Path::new(d).join(program))
+        .find(|p| p.is_file())
+}
+
+/// Whether `root` is inside a work tree.
+pub fn in_repo(root: &Path) -> bool {
+    run(root, &["rev-parse", "--is-inside-work-tree"]).is_ok_and(|o| o.trim() == "true")
+}
+
+/// Reads `git diff --numstat -z` output into counts for `section`.
+pub fn parse_numstat(out: &str, section: Section, into: &mut BTreeMap<(Section, String), (u32, u32)>) {
+    let mut fields = out.split('\0');
+    while let Some(rec) = fields.next() {
+        let mut parts = rec.splitn(3, '\t');
+        let (Some(a), Some(r), Some(path)) = (parts.next(), parts.next(), parts.next()) else {
+            continue;
+        };
+        // A rename gives an empty path, then the old and the new.
+        let path = if path.is_empty() {
+            fields.next();
+            fields.next().unwrap_or_default().to_string()
+        } else {
+            path.to_string()
+        };
+        if let (Ok(a), Ok(r)) = (a.parse(), r.parse()) {
+            into.insert((section, path), (a, r));
+        }
+    }
+}
+
+/// Fills `status.counts`: the staged and unstaged numbers from git, an untracked file's from
+/// its line count (only for small files, so a large one never holds the worker up).
+pub fn count_lines(root: &Path, status: &mut Status) {
+    let mut counts = BTreeMap::new();
+    let quiet = ["-c", "core.quotePath=false", "diff", "--numstat", "-z", "--no-ext-diff"];
+    if let Ok(out) = run(root, &[&quiet[..], &["--cached", "-M"]].concat()) {
+        parse_numstat(&out, Section::Staged, &mut counts);
+    }
+    if let Ok(out) = run(root, &quiet) {
+        parse_numstat(&out, Section::Unstaged, &mut counts);
+    }
+    for f in status
+        .files
+        .iter()
+        .filter(|f| f.section == Section::Untracked)
+        .take(200)
+    {
+        let path = root.join(&f.path);
+        if std::fs::metadata(&path).is_ok_and(|m| m.len() <= 1 << 20)
+            && let Ok(bytes) = std::fs::read(&path)
+            && !bytes.contains(&0)
+        {
+            let n =
+                bytes.iter().filter(|&&b| b == b'\n').count() + usize::from(bytes.last().is_some_and(|&b| b != b'\n'));
+            counts.insert((Section::Untracked, f.path.clone()), (n as u32, 0));
+        }
+    }
+    status.counts = counts;
+}
+
+/// One commit of the history.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Commit {
+    pub hash: String,
+    pub subject: String,
+    pub author: String,
+    /// Seconds since the epoch.
+    pub time: i64,
+}
+
+/// Reads `git log --format=%h%x1f%s%x1f%an%x1f%ct%x1e`.
+pub fn parse_log(out: &str) -> Vec<Commit> {
+    out.split('\x1e')
+        .filter_map(|rec| {
+            let mut f = rec.trim_start_matches('\n').split('\x1f');
+            let hash = f.next().filter(|h| !h.is_empty())?.to_string();
+            Some(Commit {
+                hash,
+                subject: f.next()?.to_string(),
+                author: f.next()?.to_string(),
+                time: f.next()?.trim().parse().unwrap_or(0),
+            })
+        })
+        .collect()
+}
+
+/// The last `n` commits on HEAD.
+pub fn log(root: &Path, n: usize) -> Vec<Commit> {
+    let count = format!("-{n}");
+    run(root, &["log", &count, "--format=%h%x1f%s%x1f%an%x1f%ct%x1e"])
+        .map(|o| parse_log(&o))
+        .unwrap_or_default()
+}
+
+/// One file of a commit: its path, its status letter and its diff.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Changed {
+    pub path: String,
+    pub letter: char,
+    pub diff: Diff,
+}
+
+/// Splits a diff of many files, as `git show` writes it, into one diff per file.
+pub fn split_files(out: &str) -> Vec<Changed> {
+    let mut files = Vec::new();
+    let mut chunk = String::new();
+    let mut flush = |chunk: &mut String| {
+        if chunk.is_empty() {
+            return;
+        }
+        let first = chunk.lines().next().unwrap_or("");
+        // `diff --git a/x b/x`: the new path is after the last ` b/`.
+        let path = first.rsplit_once(" b/").map_or("", |(_, p)| p).to_string();
+        let letter = if chunk.contains("\nnew file mode") {
+            'A'
+        } else if chunk.contains("\ndeleted file mode") {
+            'D'
+        } else if chunk.contains("\nrename from") {
+            'R'
+        } else {
+            'M'
+        };
+        files.push(Changed {
+            path,
+            letter,
+            diff: parse_diff(chunk),
+        });
+        chunk.clear();
+    };
+    for line in out.split_inclusive('\n') {
+        if line.starts_with("diff --git ") {
+            flush(&mut chunk);
+        }
+        chunk.push_str(line);
+    }
+    flush(&mut chunk);
+    files
+}
+
+/// The files `hash` changed, with their diffs.
+pub fn show(root: &Path, hash: &str) -> Vec<Changed> {
+    run(
+        root,
+        &[
+            "-c",
+            "core.quotePath=false",
+            "show",
+            "--format=",
+            "--no-color",
+            "--no-ext-diff",
+            "-M",
+            hash,
+        ],
+    )
+    .map(|o| split_files(&o))
+    .unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -970,5 +1150,42 @@ mod tests {
         .unwrap();
         assert_eq!(last_subject(&repo.0), "feat: renamed");
         assert_eq!(dirs(&repo.0).map(|d| d.1), Some(None), "not a linked worktree");
+    }
+
+    #[test]
+    fn numstat_counts_each_file_and_a_rename_by_its_new_path() {
+        let mut c = BTreeMap::new();
+        parse_numstat(
+            "3\t1\tsrc/a.rs\0-\t-\tlogo.png\x002\t0\t\0old.rs\0new.rs\0",
+            Section::Staged,
+            &mut c,
+        );
+        assert_eq!(c.get(&(Section::Staged, "src/a.rs".into())), Some(&(3, 1)));
+        assert_eq!(c.get(&(Section::Staged, "new.rs".into())), Some(&(2, 0)));
+        assert!(
+            !c.contains_key(&(Section::Staged, "logo.png".into())),
+            "binary has no count"
+        );
+    }
+
+    #[test]
+    fn a_log_reads_each_commit() {
+        let log =
+            parse_log("a41c9e2\x1ffix: round\x1fdraugar\x1f1700000000\x1e\n7d02b1f\x1fchore\x1fmo\x1f1699990000\x1e\n");
+        assert_eq!(log.len(), 2);
+        assert_eq!((log[0].hash.as_str(), log[0].time), ("a41c9e2", 1_700_000_000));
+        assert_eq!(log[1].subject, "chore");
+    }
+
+    #[test]
+    fn a_commit_splits_into_its_files() {
+        let out = format!(
+            "{DIFF}diff --git a/n.txt b/n.txt\nnew file mode 100644\n--- /dev/null\n+++ b/n.txt\n@@ -0,0 +1 @@\n+hi\n"
+        );
+        let files = split_files(&out);
+        assert_eq!(files.len(), 2);
+        assert_eq!((files[0].path.as_str(), files[0].letter), ("f.txt", 'M'));
+        assert_eq!((files[1].path.as_str(), files[1].letter), ("n.txt", 'A'));
+        assert_eq!(files[1].diff.added(), 1);
     }
 }

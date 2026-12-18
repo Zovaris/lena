@@ -55,6 +55,17 @@ pub fn view(pane: &Pane, rect: Rect, at: usize, of: usize, focused: bool) -> El 
         None
     };
     let id = pane.id;
+    // The git view puts its header here: the branch and upstream in place of the folder, and
+    // the pull request and layout button before the position.
+    let (context, extra) = match pane
+        .git
+        .as_deref()
+        .and_then(|g| crate::gitview::caption(g, id, focused))
+    {
+        Some((left, right)) => (None, Some((left, right))),
+        None => (context, None),
+    };
+    let (git_left, git_right) = extra.unwrap_or_default();
     row()
         .key(format!("caption-{id}"))
         .absolute(rect[0], rect[1])
@@ -84,8 +95,10 @@ pub fn view(pane: &Pane, rect: Rect, at: usize, of: usize, focused: bool) -> El 
                 .truncate_head()
                 .shrink()
         }))
+        .children(git_left)
         .child(el().grow(1.0))
         .children(state)
+        .children(git_right)
         .child(
             text(format!("{at}/{of}"))
                 .key(format!("caption-position-{id}"))
