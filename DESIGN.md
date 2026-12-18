@@ -37,6 +37,15 @@
   `gh pr status` and `gh pr list`) open in a split at the top of the focused pane's repository.
   A tab keeps one panel per tool: it reopens at the new repository when the shell moved, and
   otherwise the same command closes it. A missing tool says so, with its `brew install` line.
+- **System monitor** (⌘⇧M, or a press on the status bar's CPU, memory, battery or clock): a
+  native pane, not a terminal. Cards for CPU (total and a sparkline per core over the last
+  minute), memory (used, cached, swap and pressure), network (down and up rates) and the
+  machine (GPU, battery and power draw, free disk), over a process table sorted by CPU, memory,
+  pid or name (press a column, or Tab). Typing filters it, ↑ ↓ select, ⌘⌫ asks to end the
+  selected process and Return confirms. Processes running in this terminal's panes are marked.
+  It samples once a second on a background thread, only while it shows, and redraws only when a
+  sample arrives. The Neural Engine and per-cluster power need root (`powermetrics`), so they
+  are left out. "Open btop" in the palette still opens btop in a split.
 - **Context panel** on the right, on in the Full layout and toggled with ⌘⇧B, its button or the
   "Context panel" setting. It tells about the focused tab in sections: Location (folder, git
   branch, worktree, changed/untracked counts and pull request, or the SSH host), Process (the program, or the
