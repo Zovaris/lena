@@ -41,7 +41,7 @@ pub fn boxed(key: &'static str, input: El) -> El {
         .center_y()
         .border(1.0, color(p().line))
         // Drawn over the border, inside the box, so no container's clip cuts it.
-        .focus_within_ring(1.0, -1.0, color(p().accent))
+        .focus_within_ring(1.0, -1.0, color(crate::theme::chrome().brand))
         .child(input)
 }
 
@@ -72,4 +72,80 @@ pub fn hint(t: &str) -> El {
 /// A group of settings under a small heading.
 pub fn group(name: &str, body: El) -> El {
     rune::col().w_full().pt(18.0).gap(8.0).child(label(name)).child(body)
+}
+
+/// The room between two [`section`]s of a page.
+pub const SECTION_GAP: f32 = 28.0;
+/// A row's inset from its group's edges.
+pub const ROW_INSET: f32 = 14.0;
+
+/// A section of a page, as System Settings draws one: its title, then its body.
+pub fn section(key: &str, name: &str, body: El) -> El {
+    rune::col()
+        .key(format!("section-{key}"))
+        .w_full()
+        .gap(10.0)
+        .child(text(name.to_string()).font(ui(13.0, 600.0)).color(color(p().fg)))
+        .child(body)
+}
+
+/// Rows in a rounded box filled a step off the page, a hairline between each two.
+pub fn inset(key: &str, rows: impl IntoIterator<Item = El>) -> El {
+    let pal = p();
+    // A step darker than the page in dark mode, a step lighter in light mode, as macOS draws them.
+    let toward = if pal.light { [0xff; 3] } else { pal.bar };
+    let share = if pal.light { 70 } else { 55 };
+    let fill: [u8; 3] =
+        std::array::from_fn(|i| ((u16::from(toward[i]) * share + u16::from(pal.bg[i]) * (100 - share)) / 100) as u8);
+    rune::col()
+        .key(key.to_string())
+        .w_full()
+        .radius(10.0)
+        .clip_rounded(10.0)
+        .fill(color(fill))
+        .border(1.0, color(pal.line))
+        .children(rows.into_iter().enumerate().map(|(i, r)| {
+            if i == 0 {
+                r
+            } else {
+                r.border_sides([1.0, 0.0, 0.0, 0.0], color(pal.line))
+            }
+        }))
+}
+
+/// A row of an [`inset`] group: `name` and an optional line under it on the left, `end` on the
+/// right.
+pub fn setting(key: impl Into<String>, name: &'static str, about: Option<&'static str>, end: El) -> El {
+    row()
+        .key(key.into())
+        .w_full()
+        .min_h(44.0)
+        .px(ROW_INSET)
+        .py(8.0)
+        .gap(16.0)
+        .center_y()
+        .child(
+            rune::col()
+                .grow(1.0)
+                .shrink()
+                .gap(2.0)
+                .child(text(name).font(ui(13.0, 400.0)).color(color(p().fg)))
+                .children(about.map(|a| text(a).font(ui(11.5, 400.0)).color(color(p().faint)).max_lines(2))),
+        )
+        .child(end)
+}
+
+/// A [`setting`] that is on or off: a press anywhere on the row flips it.
+pub fn switch_setting(
+    key: impl Into<String>,
+    name: &'static str,
+    about: Option<&'static str>,
+    on: bool,
+    flip: Intent,
+) -> El {
+    setting(key, name, about, crate::chrome::controls::switch(on))
+        .role("switch")
+        .checked(on)
+        .label(name)
+        .on_press(ask(flip))
 }

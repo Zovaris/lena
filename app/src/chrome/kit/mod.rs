@@ -3,4 +3,5 @@
 pub mod controls;
 pub mod form;
 pub mod icons;
+pub mod layer;
 pub mod text;

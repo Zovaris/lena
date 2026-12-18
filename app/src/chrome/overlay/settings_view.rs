@@ -14,6 +14,11 @@ use crate::intent::{Intent, Switch};
 use crate::settings::{Layout, Tint};
 use crate::theme::{color, p};
 
+/// The chrome's blue, whatever the theme.
+fn brand() -> crate::theme::Rgb {
+    crate::theme::chrome().brand
+}
+
 pub const W: f32 = 920.0;
 const H: f32 = 680.0;
 const NAV_W: f32 = 216.0;
@@ -22,6 +27,7 @@ const NAV_W: f32 = 216.0;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Section {
     #[default]
+    General,
     Layout,
     Appearance,
     Terminal,
@@ -32,7 +38,8 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Section; 7] = [
+    pub const ALL: [Section; 8] = [
+        Section::General,
         Section::Layout,
         Section::Appearance,
         Section::Terminal,
@@ -44,6 +51,7 @@ impl Section {
 
     fn label(self) -> &'static str {
         match self {
+            Section::General => crate::t!("settings.section.general"),
             Section::Layout => crate::t!("settings.section.layout"),
             Section::Appearance => crate::t!("settings.section.appearance"),
             Section::Terminal => crate::t!("settings.section.terminal"),
@@ -56,6 +64,7 @@ impl Section {
 
     fn key(self) -> &'static str {
         match self {
+            Section::General => "general",
             Section::Layout => "layout",
             Section::Appearance => "appearance",
             Section::Terminal => "terminal",
@@ -68,6 +77,7 @@ impl Section {
 
     fn icon(self) -> &'static Icon {
         match self {
+            Section::General => &icons::SETTINGS,
             Section::Layout => &icons::LAYOUT_DASHBOARD,
             Section::Appearance => &icons::PALETTE,
             Section::Terminal => &icons::SQUARE_TERMINAL,
@@ -81,6 +91,7 @@ impl Section {
 
 /// Closes the modal; the terminal takes the keyboard again.
 pub fn close(s: &mut State, tx: &mut rune::Tx) {
+    tx.instant();
     s.modal = false;
     tx.blur();
 }
@@ -175,6 +186,7 @@ pub fn view(s: &State) -> Option<El> {
         )
         .child(close_button.mr(-12.0));
     let body = match s.section {
+        Section::General => general(s),
         Section::Layout => layout(s),
         Section::Appearance => super::appearance_view::view(s),
         Section::Terminal => terminal(s),
@@ -201,7 +213,7 @@ pub fn view(s: &State) -> Option<El> {
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
-                .scroll(rune::ScrollSpec::default())
+                .scroll(scroll_spec())
                 .child(body.key(format!("section-{}", s.section.key()))),
         );
     let panel = row()
@@ -213,25 +225,32 @@ pub fn view(s: &State) -> Option<El> {
         .radius(12.0)
         .clip_rounded(12.0)
         .fill(color(p().bg))
-        .border(1.0, color(p().line2))
         .role("dialog")
         .label(crate::t!("settings.title"))
         .modal_tx(true, close)
         .child(nav)
         .child(content);
     Some(
-        el().key("settings-scrim")
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
+        crate::chrome::layer::scrim("settings-scrim")
             .center()
             // Clear of the window buttons' strip in a small window.
             .pt(crate::chrome::TOP + 6.0)
             .pb(24.0)
             .px(24.0)
-            .fill(rune::Color::srgb_u8(0x08, 0x09, 0x0a).alpha(if p().light { 0.3 } else { 0.62 }))
-            .child(panel),
+            .child(crate::chrome::layer::panel(panel)),
     )
+}
+
+/// Scenes that show the end of a long page set this, so the page opens scrolled to its end.
+#[cfg(any(test, feature = "tooling"))]
+pub static SCROLL_END: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn scroll_spec() -> rune::ScrollSpec {
+    #[cfg(any(test, feature = "tooling"))]
+    if SCROLL_END.load(std::sync::atomic::Ordering::Relaxed) {
+        return rune::ScrollSpec::stick_bottom();
+    }
+    rune::ScrollSpec::default()
 }
 
 /// A number with buttons to step it down and up.
@@ -273,6 +292,56 @@ pub(super) fn stepper(key: &'static str, value: String, down: Intent, up: Intent
         ))
 }
 
+/// The General page: the language, then the update check.
+fn general(s: &State) -> El {
+    use crate::chrome::form::{SECTION_GAP, inset, section, setting, switch_setting};
+    let languages = crate::chrome::controls::choice(
+        "language",
+        crate::i18n::Language::ALL
+            .into_iter()
+            .map(|l| {
+                (
+                    format!("language-{}", l.key()),
+                    l.label(),
+                    s.settings.language == l,
+                    Intent::SetLanguage(l),
+                )
+            })
+            .collect(),
+    );
+    rune::col()
+        .w_full()
+        .pt(8.0)
+        .gap(SECTION_GAP)
+        .child(section(
+            "language",
+            crate::t!("settings.group.language"),
+            inset(
+                "language-group",
+                [setting(
+                    "language-row",
+                    crate::t!("settings.language.name"),
+                    Some(crate::t!("settings.language.about")),
+                    languages,
+                )],
+            ),
+        ))
+        .child(section(
+            "updates",
+            crate::t!("settings.group.updates"),
+            inset(
+                "updates-group",
+                [switch_setting(
+                    "update-check",
+                    crate::t!("settings.update-check"),
+                    Some(crate::t!("settings.update-check.about")),
+                    s.settings.update_check,
+                    Intent::Flip(Switch::UpdateCheck),
+                )],
+            ),
+        ))
+}
+
 fn layout(s: &State) -> El {
     let card = |preset: Layout| {
         let on = s.settings.layout == preset;
@@ -294,9 +363,13 @@ fn layout(s: &State) -> El {
                 crate::t!("settings.preset.full.about"),
             ),
         };
-        let ink = if on { p().line2 } else { p().raised };
-        let block = |w: f32| el().w(w).h_full().radius(3.0).fill(color(ink));
-        let bar = |h: f32| el().w_full().h(h).radius(3.0).fill(color(ink));
+        let ink = if on {
+            color(brand()).alpha(0.3)
+        } else {
+            color(p().raised)
+        };
+        let block = |w: f32| el().w(w).h_full().radius(3.0).fill(ink);
+        let bar = |h: f32| el().w_full().h(h).radius(3.0).fill(ink);
         let mut sketch = rune::col()
             .w_full()
             .h(78.0)
@@ -331,7 +404,7 @@ fn layout(s: &State) -> El {
                     .shrink()
                     .grow(1.0),
             )
-            .children(on.then(|| icon(&icons::CHECK, 13.0).color(color(p().accent))));
+            .children(on.then(|| icon(&icons::CHECK, 13.0).color(color(brand()))));
         let c = rune::col()
             .key(format!("preset-{}", preset.key()))
             .grow(1.0)
@@ -352,7 +425,7 @@ fn layout(s: &State) -> El {
                     .child(hint(about).w_full().max_lines(2)),
             );
         if on {
-            c.border(1.0, color(p().accent)).fill(color(p().hover))
+            c.border(1.0, color(brand())).fill(color(p().hover))
         } else {
             c.border(1.0, color(p().line2)).hover(color(p().hover))
         }
@@ -407,22 +480,13 @@ fn layout(s: &State) -> El {
 
 /// The Window group of the Layout page.
 fn window(s: &State) -> Option<El> {
-    let body = rune::col()
-        .w_full()
-        .child(switch(
-            "translucent-chrome".into(),
-            crate::t!("settings.translucent-chrome"),
-            Some(crate::t!("settings.translucent-chrome.about")),
-            s.settings.translucent_chrome,
-            ask(Intent::Flip(Switch::TranslucentChrome)),
-        ))
-        .child(switch(
-            "hide-window-buttons".into(),
-            crate::t!("settings.hide-window-buttons"),
-            Some(crate::t!("settings.hide-window-buttons.about")),
-            s.settings.hide_window_buttons,
-            ask(Intent::Flip(Switch::HideWindowButtons)),
-        ));
+    let body = rune::col().w_full().child(switch(
+        "hide-window-buttons".into(),
+        crate::t!("settings.hide-window-buttons"),
+        Some(crate::t!("settings.hide-window-buttons.about")),
+        s.settings.hide_window_buttons,
+        ask(Intent::Flip(Switch::HideWindowButtons)),
+    ));
     Some(group(crate::t!("settings.group.window"), body))
 }
 
@@ -513,7 +577,7 @@ fn status_bar(s: &State) -> El {
                         .grow(1.0)
                         .shrink(),
                 )
-                .child(track(on))
+                .child(crate::chrome::controls::switch(on))
         });
         let (title, about) = if left {
             (
@@ -581,28 +645,9 @@ fn status_bar(s: &State) -> El {
 /// Room for the preview's parts: the page's width less the preview's padding.
 const PREVIEW_W: f32 = W - NAV_W - 56.0 - 18.0 - 16.0;
 
-/// A switch's track and knob, on or off.
-pub(super) fn track(on: bool) -> El {
-    let knob = el()
-        .w(14.0)
-        .h(14.0)
-        .radius(7.0)
-        .fill(color(if on { p().bar } else { p().dim }));
-    row()
-        .w(34.0)
-        .h(20.0)
-        .padding(2.0)
-        .radius(10.0)
-        .fill(color(if on { p().accent } else { p().raised }))
-        .border(1.0, color(if on { p().accent } else { p().line2 }))
-        .center_y()
-        .children(on.then(|| el().grow(1.0)))
-        .child(knob)
-}
-
 /// A setting that is on or off, with a line under its name: its name and what it does, then a
 /// switch.
-fn switch(
+pub(super) fn switch(
     key: String,
     name: &'static str,
     about: Option<&'static str>,
@@ -657,7 +702,7 @@ fn switch_with(
                 .children(about.map(|a| text(a).font(ui(12.0, 400.0)).color(color(p().faint)).max_lines(2))),
         )
         .children(cap.map(keycap))
-        .child(track(on))
+        .child(crate::chrome::controls::switch(on))
 }
 
 /// Every action and its shortcut, from the same table the keys, the palette and the help

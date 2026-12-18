@@ -23,8 +23,10 @@
 //!   hide until the pointer reaches the top-left corner.
 //! - `translucent-chrome = on` shows a blur of the desktop behind the sidebar and the bars
 //!   (off by default).
-//! - `opacity = 0.95` is how opaque the window background is, from 0.5 to 1, over a blur of
-//!   the desktop; text stays opaque.
+//! - `opacity = 0.9` is how opaque the window background is, from 0.5 to 1 (1, opaque, by
+//!   default); text stays opaque.
+//! - `blur = off` shows the desktop behind a translucent window sharp rather than blurred (on by
+//!   default; it does nothing while the window is opaque).
 //! - `show-ip = off` masks the IP addresses in the status bar.
 //! - `status-ssh`, `status-folder`, `status-git`, `status-changes`, `status-pr`,
 //!   `status-command`, `status-agent`, `status-docker`, `status-network`, `status-local-ip`,
@@ -66,7 +68,7 @@ pub const DEFAULT_SCROLLBACK: usize = 10_000;
 const MAX_SCROLLBACK: usize = 1_000_000;
 
 /// Window opacity unless the config says otherwise.
-pub const DEFAULT_OPACITY: f32 = 0.95;
+pub const DEFAULT_OPACITY: f32 = 1.0;
 
 /// How much chrome the window shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -358,6 +360,8 @@ pub struct Settings {
     pub translucent_chrome: bool,
     /// How opaque the window background is, from 0.5 to 1.
     pub opacity: f32,
+    /// Whether the desktop behind a translucent window is blurred.
+    pub blur: bool,
     /// Whether the status bar shows IP addresses rather than a mask.
     pub show_ip: bool,
     /// How the system monitor lays out its readings.
@@ -396,6 +400,7 @@ impl Default for Settings {
             hide_window_buttons: true,
             translucent_chrome: false,
             opacity: DEFAULT_OPACITY,
+            blur: true,
             show_ip: true,
             system_layout: SystemLayout::Strip,
             ssh_tint: Tint::Theme,
@@ -459,6 +464,7 @@ impl Settings {
                 ("shell-integration", v) => on_off(v, &mut s.shell_integration, &mut bad),
                 ("persist-sessions", v) => on_off(v, &mut s.persist_sessions, &mut bad),
                 ("update-check", v) => on_off(v, &mut s.update_check, &mut bad),
+                ("blur", v) => on_off(v, &mut s.blur, &mut bad),
                 ("issue-url", "") => s.issue_url = None,
                 ("issue-url", v) => {
                     if v.contains(crate::links::ID) && (v.starts_with("https://") || v.starts_with("http://")) {
@@ -568,6 +574,7 @@ impl Settings {
             "persist-sessions" => on(self.persist_sessions),
             "update-check" => on(self.update_check),
             "opacity" => plain_number(self.opacity),
+            "blur" => on(self.blur),
             "system-layout" => self.system_layout.key().into(),
             key => on(self.status_items.shows(Item::ALL.into_iter().find(|i| i.key() == key)?)),
         })

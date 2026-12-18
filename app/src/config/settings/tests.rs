@@ -93,6 +93,7 @@ fn values_round_trip_through_the_parser() {
         hide_window_buttons: false,
         translucent_chrome: true,
         opacity: 0.85,
+        blur: false,
         show_ip: false,
         shell_integration: false,
         ..Settings::default()
@@ -111,6 +112,7 @@ fn values_round_trip_through_the_parser() {
         "hide-window-buttons",
         "translucent-chrome",
         "opacity",
+        "blur",
         "show-ip",
     ];
     let pairs: Vec<(&str, String)> = keys.iter().map(|k| (*k, s.value(k).unwrap())).collect();
@@ -252,4 +254,13 @@ fn old_light_theme_reads_as_graphite_in_light() {
     assert_eq!((s.theme, s.appearance), (Theme::Ayu, Appearance::Light));
     assert_eq!(parse("").0.appearance, Appearance::System);
     assert_eq!(parse("appearance = sepia").1, vec![1]);
+}
+
+#[test]
+fn a_config_without_opacity_is_opaque() {
+    let (s, warned) = parse("theme = graphite");
+    assert!(warned.is_empty());
+    assert_eq!(s.opacity, 1.0);
+    assert!(s.blur);
+    assert!(!parse("blur = off").0.blur);
 }

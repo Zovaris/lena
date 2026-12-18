@@ -21,7 +21,7 @@ pub const LABEL: f32 = 12.0;
 /// How a button stands out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tone {
-    /// The one action the view suggests: filled with the accent blue.
+    /// The one action the view suggests: filled with the chrome's blue.
     Primary,
     /// Any other action: a hairline.
     Secondary,
@@ -87,7 +87,7 @@ impl Button {
         let primary = self.tone == Tone::Primary && !self.disabled;
         let ink = match () {
             _ if self.disabled => pal.faint,
-            _ if primary => pal.bg,
+            _ if primary => crate::theme::chrome().knob,
             _ => pal.fg,
         };
         let label_key = format!("{}-label", self.key);
@@ -117,7 +117,7 @@ impl Button {
             b = b.grow(1.0);
         }
         if primary {
-            b.fill(color(pal.accent))
+            b.fill(color(crate::theme::chrome().track))
         } else {
             b.border(1.0, color(pal.line2)).hover(color(pal.hover))
         }
@@ -132,8 +132,9 @@ pub fn keycap(k: impl Into<String>) -> El {
 
 fn keycap_on(k: String, on_primary: bool) -> El {
     let pal = p();
+    let white = crate::theme::chrome().knob;
     let (line, ink) = if on_primary {
-        (pal.bg, pal.bg)
+        (white, white)
     } else {
         (pal.line2, pal.dim)
     };
@@ -279,4 +280,120 @@ pub fn icon_button(key: &'static str, label: &'static str, glyph: &'static Icon)
 /// Every row icon sits in the same 16-point box, so glyphs of different shapes line up.
 pub fn icon_box(glyph: El) -> El {
     el().w(16.0).h(16.0).center().child(glyph)
+}
+
+/// A switch's track, 32 × 18, and its white knob: the chrome's blue while on, a raised hairline
+/// track while off. Pressed, the knob slides over 150 ms; from the keyboard it lands at once.
+pub fn switch(on: bool) -> El {
+    let pal = p();
+    let chrome = crate::theme::chrome();
+    let knob = el().w(14.0).h(14.0).radius(7.0).fill(color(chrome.knob)).shadow(
+        1.0,
+        2.0,
+        rune::Color::srgb_u8(0, 0, 0).alpha(0.3),
+    );
+    row()
+        .w(32.0)
+        .h(18.0)
+        .padding(1.0)
+        .radius(9.0)
+        .motion(crate::chrome::layer::motion::SWITCH)
+        .fill(color(if on { chrome.track } else { pal.raised }))
+        .border(1.0, color(if on { chrome.track } else { pal.line2 }))
+        .center_y()
+        .children(on.then(|| el().grow(1.0)))
+        .child(knob)
+}
+
+/// Room for a [`slider`]'s track.
+pub const SLIDER_W: f32 = 220.0;
+
+/// A horizontal slider over `SLIDER_W` points: `value` from 0 to 1 fills the track in the
+/// chrome's blue up to a white knob. A press or a drag anywhere on it calls `set` with the value
+/// under the pointer; the arrow keys call `step` with -1 or +1 (Page keys ±10).
+pub fn slider(
+    key: impl Into<String>,
+    label: &'static str,
+    value: f32,
+    set: impl Fn(&mut crate::State, f32, &mut rune::Tx) + 'static,
+    step: impl Fn(&mut crate::State, i32, &mut rune::Tx) + 'static,
+) -> El {
+    const KNOB: f32 = 16.0;
+    let pal = p();
+    let chrome = crate::theme::chrome();
+    let value = value.clamp(0.0, 1.0);
+    let room = SLIDER_W - KNOB;
+    let rail = |w: f32, c| el().w(w).h(4.0).radius(2.0).fill(color(c));
+    let knob = el()
+        .absolute(room * value, 0.0)
+        .w(KNOB)
+        .h(KNOB)
+        .radius(KNOB / 2.0)
+        .fill(color(chrome.knob))
+        .border(1.0, color(pal.line2))
+        .shadow(1.0, 2.0, rune::Color::srgb_u8(0, 0, 0).alpha(0.3));
+    row()
+        .key(key.into())
+        .w(SLIDER_W)
+        .h(KNOB)
+        .center_y()
+        .role("slider")
+        .label(label)
+        .range_value(f64::from(value), 0.0, 1.0)
+        .focusable(true)
+        .focus_ring(2.0, 2.0, crate::chrome::layer::focus_color())
+        .on_step(step)
+        .on_drag(move |s: &mut crate::State, d: &mut rune::Drag, tx: &mut rune::Tx| {
+            tx.instant();
+            set(s, ((d.x - KNOB / 2.0) / room).clamp(0.0, 1.0), tx);
+        })
+        .child(
+            row()
+                .absolute(KNOB / 2.0, (KNOB - 4.0) / 2.0)
+                .w(room)
+                .child(rail(room * value, chrome.track))
+                .child(rail(room * (1.0 - value), pal.raised)),
+        )
+        .child(knob)
+}
+
+/// A choice of one among a few, as a segmented control: the chosen segment is filled with the
+/// chrome's blue, its label white. Each item is its key, its label, whether it is chosen and
+/// what a press asks for.
+pub fn choice(key: impl Into<String>, items: Vec<(String, &'static str, bool, crate::intent::Intent)>) -> El {
+    let pal = p();
+    let chrome = crate::theme::chrome();
+    row()
+        .key(key.into())
+        .h(CONTROL_H)
+        .padding(SEGMENT_INSET)
+        .gap(2.0)
+        .center_y()
+        .radius(RADIUS)
+        .fill(color(pal.bg))
+        .border(1.0, color(pal.line2))
+        .role("radiogroup")
+        .children(items.into_iter().map(|(key, label, on, intent)| {
+            let seg = row()
+                .key(key)
+                .h(CONTROL_H - SEGMENT_INSET * 2.0)
+                .px(10.0)
+                .center()
+                .radius(RADIUS - SEGMENT_INSET)
+                .role("radio")
+                .a11y_selected(on)
+                .label(label)
+                .on_press(crate::chrome::ask(intent))
+                .child(
+                    text(label)
+                        .font(ui(LABEL, if on { 500.0 } else { 400.0 }))
+                        .color(color(if on { chrome.knob } else { pal.dim }))
+                        .max_lines(1),
+                );
+            if on {
+                seg.fill(color(chrome.track))
+            } else {
+                seg.hover(color(pal.hover))
+            }
+        }))
 }

@@ -100,3 +100,19 @@ fn light_variants_meet_aa() {
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+/// The chrome's blue is the theme's for no theme: it must read on every palette's surfaces.
+#[test]
+fn chrome_controls_read_on_every_theme() {
+    let mut failures = Vec::new();
+    for (name, p) in variants() {
+        let c = if p.light { &CHROME_LIGHT } else { &CHROME_DARK };
+        for (on, bg) in [("bg", p.bg), ("bar", p.bar), ("hover", p.hover)] {
+            check(&mut failures, &name, &format!("brand on {on}"), c.brand, bg, 3.0);
+            check(&mut failures, &name, &format!("track on {on}"), c.track, bg, 3.0);
+        }
+        check(&mut failures, &name, "brand text on bg", c.brand, p.bg, 4.5);
+        check(&mut failures, &name, "knob on track", c.knob, c.track, 4.5);
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}

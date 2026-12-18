@@ -83,6 +83,32 @@ pub const SCENES: &[Scene] = &[
         s.modal = true;
         s.section = crate::chrome::settings_view::Section::Appearance;
     }),
+    ("settings-general", |s| {
+        chrome_scene(s);
+        s.modal = true;
+        s.section = crate::chrome::settings_view::Section::General;
+    }),
+    ("settings-appearance-end", |s| {
+        chrome_scene(s);
+        s.modal = true;
+        s.section = crate::chrome::settings_view::Section::Appearance;
+        scrolled_to_end();
+    }),
+    ("settings-appearance-end-light", |s| {
+        chrome_scene(s);
+        s.settings.appearance = theme::Appearance::Light;
+        s.modal = true;
+        s.section = crate::chrome::settings_view::Section::Appearance;
+        scrolled_to_end();
+    }),
+    // Ayu's orange must stay in the terminal: the settings' controls keep the chrome's blue.
+    ("settings-appearance-ayu", |s| {
+        chrome_scene(s);
+        s.settings.theme = theme::Theme::Ayu;
+        s.settings.appearance = theme::Appearance::Light;
+        s.modal = true;
+        s.section = crate::chrome::settings_view::Section::Appearance;
+    }),
     ("settings-appearance-light", |s| {
         chrome_scene(s);
         s.settings.appearance = theme::Appearance::Light;
@@ -205,6 +231,19 @@ pub const SCENES: &[Scene] = &[
         s.section = crate::chrome::settings_view::Section::Appearance;
         spanish(s);
     }),
+    ("es-settings-appearance-end", |s| {
+        chrome_scene(s);
+        s.modal = true;
+        s.section = crate::chrome::settings_view::Section::Appearance;
+        scrolled_to_end();
+        spanish(s);
+    }),
+    ("es-settings-general", |s| {
+        chrome_scene(s);
+        s.modal = true;
+        s.section = crate::chrome::settings_view::Section::General;
+        spanish(s);
+    }),
     ("es-status-settings", |s| {
         settings_scene(s);
         spanish(s);
@@ -232,6 +271,11 @@ pub const SCENES: &[Scene] = &[
         }
     }),
 ];
+
+/// Opens the settings page scrolled to its end.
+fn scrolled_to_end() {
+    crate::chrome::settings_view::SCROLL_END.store(true, std::sync::atomic::Ordering::Relaxed);
+}
 
 /// Shows the chrome in Spanish.
 fn spanish(s: &mut State) {

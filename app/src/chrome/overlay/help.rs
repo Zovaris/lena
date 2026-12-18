@@ -49,6 +49,7 @@ pub fn toggle(s: &mut State) {
 }
 
 fn close(s: &mut State, tx: &mut Tx) {
+    tx.instant();
     s.help = None;
     tx.blur();
 }
@@ -179,7 +180,6 @@ pub fn view(s: &State) -> Option<El> {
         .radius(10.0)
         .clip_rounded(10.0)
         .fill(color(p().bg))
-        .border(1.0, color(p().line))
         .role("dialog")
         .label(crate::t!("help.title"))
         .modal_tx(true, close)
@@ -188,13 +188,9 @@ pub fn view(s: &State) -> Option<El> {
         .child(list)
         .child(about(&s.update));
     Some(
-        el().key("help-scrim")
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
+        crate::chrome::layer::scrim("help-scrim")
             .center()
-            .fill(rune::Color::srgb_u8(0, 0, 0).alpha(if p().light { 0.25 } else { 0.45 }))
-            .child(panel),
+            .child(crate::chrome::layer::panel(panel)),
     )
 }
 
@@ -234,7 +230,7 @@ pub(super) fn group(prefix: &str, c: Category, rows: Vec<&'static Entry>) -> El 
 /// The version and the update check.
 fn about(status: &Status) -> El {
     let ink = match status {
-        Status::Available(_) => p().accent,
+        Status::Available(_) => crate::theme::chrome().brand,
         Status::Failed => p().warn,
         _ => p().faint,
     };

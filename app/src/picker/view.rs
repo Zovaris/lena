@@ -13,8 +13,14 @@ fn ui(size: f32, weight: f32) -> TextStyle {
 pub fn view<S: Intents>(picker: &Picker, size: (f32, f32), left: f32) -> [El; 2] {
     let scrim = el()
         .key("picker-scrim")
-        .anchored_rect([0.0, crate::chrome::TOP, 0.0, 0.0], Side::Right, Align::Start, 0.0)
-        .size(size.0, (size.1 - crate::chrome::TOP).max(0.0))
+        .anchored_rect([0.0, 0.0, 0.0, 0.0], Side::Right, Align::Start, 0.0)
+        .size(size.0, size.1)
+        .anchored_margin(0.0)
+        // A click outside closes the picker, but the scrim is not a control of its own.
+        .role("none")
+        .fill(crate::chrome::layer::scrim_color())
+        .transition(rune::Transition::opacity())
+        .transition_motion(crate::chrome::layer::motion::SCRIM, crate::chrome::layer::motion::EXIT)
         .on_press(|s: &mut S| *s.picker() = None);
     let (placeholder, glyph): (&str, &'static Icon) = match picker.kind {
         Kind::Projects => (crate::t!("picker.projects"), &icons::FOLDER),
@@ -74,12 +80,14 @@ pub fn view<S: Intents>(picker: &Picker, size: (f32, f32), left: f32) -> [El; 2]
     let x = left + ((room - W) / 2.0).max(8.0);
     let panel = col()
         .key("picker")
+        .transition(rune::Transition::scale(0.98))
+        .transition_motion(crate::chrome::layer::motion::ENTER, crate::chrome::layer::motion::EXIT)
         .anchored_rect([x, crate::chrome::TOP + 48.0, 0.0, 0.0], Side::Right, Align::Start, 0.0)
         .w(W.min(room - 16.0))
         .radius(10.0)
         .fill(color(p().bar))
         .border(1.0, color(p().line))
-        .shadow(8.0, 32.0, color([0, 0, 0]).alpha(0.45))
+        .shadow(24.0, 64.0, color([0, 0, 0]).alpha(if p().light { 0.18 } else { 0.45 }))
         .clip_rounded(10.0)
         .child(field)
         .child(list)

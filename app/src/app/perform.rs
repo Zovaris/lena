@@ -207,6 +207,11 @@ pub enum Outcome {
 
 /// Runs `action` and does what it leaves for the window; false when it did not apply.
 pub(crate) fn perform(s: &mut State, action: Action, tx: &mut Tx) -> bool {
+    // Only an overlay opened with a click fades in; everything else an action changes (panels,
+    // tabs, splits, zoom) lands at once, from a key or a click.
+    if !opens_overlay(action) {
+        tx.instant();
+    }
     match s.run(action) {
         Outcome::Done => true,
         Outcome::Unhandled => false,
@@ -239,4 +244,18 @@ pub(crate) fn perform(s: &mut State, action: Action, tx: &mut Tx) -> bool {
             true
         }
     }
+}
+
+/// Whether `action` opens an overlay, which may fade in when a click opened it.
+fn opens_overlay(action: Action) -> bool {
+    matches!(
+        action,
+        Action::Settings
+            | Action::Help
+            | Action::Projects
+            | Action::Palette
+            | Action::Connect
+            | Action::PastePassword
+            | Action::Sessions
+    )
 }

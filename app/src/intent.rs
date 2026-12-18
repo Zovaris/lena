@@ -18,6 +18,10 @@ pub enum Switch {
     PaneCaptions,
     GroupTabs,
     TranslucentChrome,
+    /// The blur behind a translucent window.
+    Blur,
+    /// The once-a-day check for a newer release.
+    UpdateCheck,
     HideWindowButtons,
     Ligatures,
     SshTint,
@@ -64,6 +68,10 @@ pub enum Intent {
     SetFont(Font),
     /// Changes the font size by this many points.
     StepFontSize(i8),
+    /// Sets the window's opacity, in percent from 50 to 100.
+    SetOpacity(u8),
+    /// Changes the window's opacity by this many percent.
+    StepOpacity(i8),
     Flip(Switch),
     /// Saves the host being typed in the settings.
     SaveHost,

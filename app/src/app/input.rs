@@ -15,6 +15,9 @@ use crate::vt::{Handle, MouseInput};
 use crate::{chrome, copymode, docker, find, gitview, keys, links, mux, passwords, picker, quick, sysmon};
 
 pub(crate) fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    // A key's result shows in the frame it lands: panels, tabs, splits and overlays don't
+    // animate when the keyboard asks for them.
+    tx.instant();
     if s.groups.renaming.is_some() && ev.key == Key::Escape {
         s.finish_rename(false);
         return true;
