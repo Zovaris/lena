@@ -297,6 +297,7 @@ pub(crate) fn grid_size(size: (f32, f32), sidebar: bool) -> (u16, u16) {
 /// threads read too.
 pub(crate) fn apply(settings: &Settings) {
     theme::set_theme(settings.theme, settings.appearance.light(theme::system_dark()));
+    crate::i18n::set(settings.language);
     theme::set_font(settings.font, settings.font_size);
     theme::set_opacity(settings.opacity);
     theme::set_translucent(settings.translucent_chrome);
@@ -307,9 +308,11 @@ pub(crate) fn apply(settings: &Settings) {
 
 pub(crate) fn init() -> State {
     let mut s = State {
-        // Scenes and tests draw an opaque window, so they don't depend on the desktop behind.
+        // Scenes and tests draw an opaque window, so they don't depend on the desktop behind,
         settings: Settings {
             opacity: 1.0,
+            // And in English, whatever the Mac's language.
+            language: crate::i18n::Language::En,
             ..Settings::default()
         },
         tabs: vec![Tab::new(Vec::new(), None, grid_size(SIZE, true))],

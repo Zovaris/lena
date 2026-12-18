@@ -59,6 +59,8 @@ pub enum Intent {
     SetTheme(Theme),
     /// Light, dark or the system's palette of the theme.
     SetAppearance(Appearance),
+    /// The chrome's language.
+    SetLanguage(crate::i18n::Language),
     SetFont(Font),
     /// Changes the font size by this many points.
     StepFontSize(i8),
