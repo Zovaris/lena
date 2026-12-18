@@ -96,7 +96,7 @@ fn terminal_only_grips(s: &State) -> El {
                 .w(68.0)
                 .h(26.0)
                 .radius(8.0)
-                .fill(color(p().bar).alpha(0.92))
+                .fill(color(p().bar))
                 .border(1.0, color(p().line2))
         }));
     el().key("terminal-only")

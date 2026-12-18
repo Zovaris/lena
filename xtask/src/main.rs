@@ -44,7 +44,7 @@ const SCENES: &[Scene] = &[
         at: 2.5,
     },
     Scene {
-        name: "chrome-closed",
+        name: "sidebar-hidden",
         at: 2.5,
     },
     Scene {
@@ -57,7 +57,22 @@ const SCENES: &[Scene] = &[
         at: 2.5,
     },
     Scene { name: "hover", at: 2.5 },
-    Scene { name: "focus", at: 2.5 },
+    Scene {
+        name: "terminal-only",
+        at: 2.5,
+    },
+    Scene {
+        name: "terminal-only-hover",
+        at: 2.5,
+    },
+    Scene {
+        name: "groups-home",
+        at: 2.5,
+    },
+    Scene {
+        name: "status-bar-settings",
+        at: 2.5,
+    },
     Scene {
         name: "settings",
         at: 2.5,

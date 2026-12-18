@@ -101,15 +101,26 @@ const SCENES: &[Scene] = &[
         s.tabs[0].pointer = Some((8, 0));
     }),
     ("chrome", chrome_scene),
-    ("chrome-closed", |s| {
+    ("sidebar-hidden", |s| {
         chrome_scene(s);
         s.sidebar = false;
     }),
     ("tabs-overflow", tabs_overflow_scene),
     ("ssh", ssh_scene),
-    ("focus", |s| {
+    ("terminal-only", |s| {
         chrome_scene(s);
         s.focus = true;
+    }),
+    ("terminal-only-hover", |s| {
+        chrome_scene(s);
+        s.focus = true;
+        s.lights = true;
+    }),
+    ("groups-home", groups_home_scene),
+    ("status-bar-settings", |s| {
+        chrome_scene(s);
+        s.modal = true;
+        s.section = chrome::settings::Section::StatusBar;
     }),
     ("hover", hover_scene),
     ("settings", |s| {
@@ -174,6 +185,24 @@ const SCENES: &[Scene] = &[
         }
     }),
 ];
+
+/// The chrome's tabs and two more in the home folder, one of them active: Home gathers the
+/// tabs outside a repository, and names the folder only where it is not the home folder.
+fn groups_home_scene(s: &mut State) {
+    chrome_scene(s);
+    let home = tab::home().unwrap_or_else(|| PathBuf::from("/Users/me"));
+    let at = |cwd: PathBuf, command: Option<&str>| Place {
+        cwd: Some(cwd),
+        program: command.and_then(|c| c.split_whitespace().next()).map(Into::into),
+        command: command.map(Into::into),
+        ..Place::default()
+    };
+    s.tabs.push(fixed(sh(PROMPT), at(home.clone(), None)));
+    s.tabs
+        .push(fixed(sh(IDLE), at(home.join(".config"), Some("nvim zshrc"))));
+    s.active = s.tabs.len() - 2;
+    s.groups.sync(&mut s.tabs);
+}
 
 /// The top tabs with more tabs than fit: the chrome's tabs twice over with the sidebar closed,
 /// a tab near the end active.
