@@ -336,6 +336,21 @@ impl State {
         self.groups.sync(&mut self.tabs);
     }
 
+    /// Moves the active tab `by` places along the shown order, without wrapping. Next to a tab
+    /// of another group it joins that group, on the far side of that tab.
+    pub(crate) fn move_tab_by(&mut self, by: isize) {
+        let order = self.order();
+        let Some(at) = order.iter().position(|&i| i == self.active) else {
+            return;
+        };
+        let Some(&target) = at.checked_add_signed(by).and_then(|t| order.get(t)) else {
+            return;
+        };
+        let group = self.tabs[target].group.id;
+        let before = if by < 0 { target } else { target + 1 };
+        self.move_tab(self.active, group, Some(before));
+    }
+
     /// Moves the active tab into a new group named after its folder, right after its old one,
     /// and starts renaming it.
     pub(crate) fn move_to_new_group(&mut self) {
@@ -643,6 +658,29 @@ mod tests {
                 .iter()
                 .any(|i| i.pick == crate::picker::Pick::Group(Some(s.current_group())))
         );
+    }
+
+    #[test]
+    fn move_tab_steps_along_the_shown_order_and_crosses_groups() {
+        let mut s = state();
+        let order = s.order();
+        let first = order[0];
+        s.active = first;
+        let place = |s: &State| s.order().iter().position(|&i| i == s.active).unwrap();
+        let title = s.tabs[first].title();
+        s.run(crate::Action::MoveTab(-1));
+        assert_eq!(place(&s), 0, "the first tab has nowhere further left");
+        for step in 1..order.len() {
+            s.run(crate::Action::MoveTab(1));
+            assert_eq!(place(&s), step);
+            assert_eq!(s.tabs[s.active].title(), title, "the same tab moves");
+        }
+        let last_group = s.tabs[*s.order().last().unwrap()].group.id;
+        assert_eq!(s.current_group(), last_group, "it joined the groups it passed");
+        s.run(crate::Action::MoveTab(1));
+        assert_eq!(place(&s), order.len() - 1, "and stops at the end");
+        s.run(crate::Action::MoveTab(-1));
+        assert_eq!(place(&s), order.len() - 2);
     }
 
     #[test]

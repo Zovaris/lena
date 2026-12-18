@@ -24,6 +24,8 @@ pub enum Action {
     /// Switches to the tab at this index, or the last one when there are fewer.
     GoToTab(usize),
     LastTab,
+    /// Moves the active tab one place left (negative) or right in the shown order.
+    MoveTab(isize),
     ToggleSidebar,
     /// Shows or hides the context panel on the right.
     ContextPanel,
@@ -47,6 +49,8 @@ pub enum Action {
     Focus(Dir),
     Resize(Dir),
     Zoom,
+    /// Moves every pane of the tab one place along, the last one taking the first's spot.
+    RotatePanes,
     Tool(Tool),
     Projects,
     Palette,
@@ -57,6 +61,10 @@ pub enum Action {
     Drawer,
     CopyMode,
     QuickSelect,
+    /// Scrolls through history by screens, up (negative) or down.
+    ScrollPage(isize),
+    /// Scrolls to the top of history (false) or back to the bottom (true).
+    ScrollToEdge(bool),
     PrevPrompt,
     NextPrompt,
     /// Copies the output of the picked command block, or of the last command.
@@ -84,6 +92,10 @@ pub enum K {
     Down,
     Enter,
     Backspace,
+    Home,
+    End,
+    PageUp,
+    PageDown,
 }
 
 /// A key and the modifiers held with it.
@@ -113,6 +125,16 @@ impl Chord {
             cmd: false,
             shift: false,
             alt: true,
+            ctrl: false,
+        }
+    }
+
+    const fn shift_key(key: K) -> Self {
+        Chord {
+            key,
+            cmd: false,
+            shift: true,
+            alt: false,
             ctrl: false,
         }
     }
@@ -153,6 +175,10 @@ impl Chord {
             Key::Down => K::Down,
             Key::Enter => K::Enter,
             Key::Backspace => K::Backspace,
+            Key::Home => K::Home,
+            Key::End => K::End,
+            Key::PageUp => K::PageUp,
+            Key::PageDown => K::PageDown,
             _ => return None,
         };
         Some(Chord {
@@ -181,6 +207,10 @@ impl Chord {
             K::Down => out.push('↓'),
             K::Enter => out.push('↩'),
             K::Backspace => out.push('⌫'),
+            K::Home => out.push('↖'),
+            K::End => out.push('↘'),
+            K::PageUp => out.push('⇞'),
+            K::PageDown => out.push('⇟'),
         }
         out
     }
@@ -212,7 +242,7 @@ const fn unbound(action: Action, title: &'static str) -> Entry {
 }
 
 use Action as A;
-use K::{Backspace, Char, Down, Enter, Left, Right, Up};
+use K::{Backspace, Char, Down, End, Enter, Home, Left, PageDown, PageUp, Right, Up};
 
 /// Every action, in the order the palette lists them with an empty query.
 pub const ACTIONS: &[Entry] = &[
@@ -227,6 +257,8 @@ pub const ACTIONS: &[Entry] = &[
     entry(A::ClosePane, "Close pane", Chord::cmd(Char('w'))),
     entry(A::NextTab, "Next tab", Chord::cmd(Char(']')).shift()),
     entry(A::PrevTab, "Previous tab", Chord::cmd(Char('[')).shift()),
+    entry(A::MoveTab(-1), "Move tab left", Chord::shift_key(PageUp).ctrl()),
+    entry(A::MoveTab(1), "Move tab right", Chord::shift_key(PageDown).ctrl()),
     entry(A::GoToTab(0), "Go to tab 1", Chord::cmd(Char('1'))),
     entry(A::GoToTab(1), "Go to tab 2", Chord::cmd(Char('2'))),
     entry(A::GoToTab(2), "Go to tab 3", Chord::cmd(Char('3'))),
@@ -240,6 +272,7 @@ pub const ACTIONS: &[Entry] = &[
     entry(A::Split(Split::Down), "Split down", Chord::cmd(Char('d')).shift()),
     entry(A::Drawer, "Toggle drawer", Chord::cmd(Char('j'))),
     entry(A::Zoom, "Zoom pane", Chord::cmd(Enter).shift()),
+    unbound(A::RotatePanes, "Rotate panes"),
     entry(A::Focus(Dir::Left), "Focus pane left", Chord::cmd(Left).alt()),
     entry(A::Focus(Dir::Right), "Focus pane right", Chord::cmd(Right).alt()),
     entry(A::Focus(Dir::Up), "Focus pane above", Chord::cmd(Up).alt()),
@@ -279,6 +312,10 @@ pub const ACTIONS: &[Entry] = &[
     entry(A::PastePassword, "Paste password", Chord::cmd(Char('k')).shift()),
     entry(A::CopyMode, "Copy mode", Chord::cmd(Char('c')).shift()),
     entry(A::QuickSelect, "Quick select", Chord::cmd(Char(' ')).shift()),
+    entry(A::ScrollPage(-1), "Scroll up a page", Chord::shift_key(PageUp)),
+    entry(A::ScrollPage(1), "Scroll down a page", Chord::shift_key(PageDown)),
+    entry(A::ScrollToEdge(false), "Scroll to top", Chord::cmd(Home)),
+    entry(A::ScrollToEdge(true), "Scroll to bottom", Chord::cmd(End)),
     entry(A::PrevPrompt, "Scroll to previous prompt", Chord::cmd(Up)),
     entry(A::NextPrompt, "Scroll to next prompt", Chord::cmd(Down)),
     entry(A::CopyOutput, "Copy last command output", Chord::cmd(Char('u')).shift()),
@@ -347,6 +384,7 @@ pub fn category(action: Action) -> Category {
     match action {
         A::Palette | A::Projects | A::Settings | A::Help | A::CheckUpdates => C::General,
         A::NewTab
+        | A::MoveTab(_)
         | A::NewGroup
         | A::MoveToGroup
         | A::RenameGroup
@@ -358,11 +396,15 @@ pub fn category(action: Action) -> Category {
         | A::LastTab
         | A::Sessions
         | A::DetachTab => C::Tabs,
-        A::ClosePane | A::Split(_) | A::Focus(_) | A::Resize(_) | A::Zoom | A::Drawer | A::Tool(_) => C::Panes,
+        A::ClosePane | A::Split(_) | A::Focus(_) | A::Resize(_) | A::Zoom | A::RotatePanes | A::Drawer | A::Tool(_) => {
+            C::Panes
+        }
         A::ToggleSidebar | A::ContextPanel | A::FocusMode => C::Window,
         A::Find | A::FindNext | A::FindPrev => C::Search,
         A::Copy | A::Paste | A::PastePassword | A::CopyMode | A::QuickSelect => C::Clipboard,
-        A::PrevPrompt
+        A::ScrollPage(_)
+        | A::ScrollToEdge(_)
+        | A::PrevPrompt
         | A::NextPrompt
         | A::CopyOutput
         | A::CopyCommand
@@ -444,6 +486,10 @@ mod tests {
     fn tab_and_window_shortcuts() {
         assert_eq!(cmd(Key::Command('{')), Some(A::PrevTab));
         assert_eq!(press(Key::Command(']'), true, true, false, false), Some(A::NextTab));
+        assert_eq!(press(Key::PageUp, false, true, false, true), Some(A::MoveTab(-1)));
+        assert_eq!(press(Key::PageDown, false, true, false, true), Some(A::MoveTab(1)));
+        assert_eq!(cmd(Key::Command('T')), Some(A::NewGroup));
+        assert_eq!(cmd(Key::Command('o')), None, "⌘O stays free");
         assert_eq!(cmd(Key::Command('3')), Some(A::GoToTab(2)));
         assert_eq!(cmd(Key::Command('9')), Some(A::LastTab));
         assert_eq!(cmd(Key::Command('.')), Some(A::FocusMode));
@@ -511,6 +557,61 @@ mod tests {
             let e = ACTIONS.iter().find(|e| e.action == A::Tool(tool)).unwrap();
             assert_eq!((e.title, e.chord), (title, None));
         }
+    }
+
+    #[test]
+    fn shift_page_keys_scroll_history() {
+        assert_eq!(press(Key::PageUp, false, true, false, false), Some(A::ScrollPage(-1)));
+        assert_eq!(press(Key::PageDown, false, true, false, false), Some(A::ScrollPage(1)));
+        assert_eq!(press(Key::PageUp, false, false, false, false), None);
+        assert_eq!(cmd(Key::Home), Some(A::ScrollToEdge(false)));
+        assert_eq!(cmd(Key::End), Some(A::ScrollToEdge(true)));
+        assert_eq!(
+            press(Key::Home, false, false, false, false),
+            None,
+            "Home goes to the program"
+        );
+    }
+
+    /// Shortcuts macOS terminals agree on (Terminal.app, iTerm2, Ghostty, WezTerm), kept so
+    /// nobody has to relearn them.
+    #[test]
+    fn common_terminal_conventions_hold() {
+        let common = [
+            (Key::Command('t'), false, false, false, A::NewTab),
+            (Key::Command('w'), false, false, false, A::ClosePane),
+            (Key::Command(']'), true, false, false, A::NextTab),
+            (Key::Command('['), true, false, false, A::PrevTab),
+            (Key::Command('1'), false, false, false, A::GoToTab(0)),
+            (Key::Command('9'), false, false, false, A::LastTab),
+            (Key::Command('d'), false, false, false, A::Split(Split::Right)),
+            (Key::Command('d'), true, false, false, A::Split(Split::Down)),
+            (Key::Left, false, true, false, A::Focus(Dir::Left)),
+            (Key::Down, false, true, false, A::Focus(Dir::Down)),
+            (Key::Up, false, false, true, A::Resize(Dir::Up)),
+            (Key::Enter, true, false, false, A::Zoom),
+            (Key::Command('f'), false, false, false, A::Find),
+            (Key::Command('g'), false, false, false, A::FindNext),
+            (Key::Command('g'), true, false, false, A::FindPrev),
+            (Key::Command('c'), false, false, false, A::Copy),
+            (Key::Command('v'), false, false, false, A::Paste),
+            (Key::Command('k'), false, false, false, A::Clear),
+            (Key::Command('p'), true, false, false, A::Palette),
+            (Key::Up, false, false, false, A::PrevPrompt),
+            (Key::Down, false, false, false, A::NextPrompt),
+            (Key::Home, false, false, false, A::ScrollToEdge(false)),
+            (Key::End, false, false, false, A::ScrollToEdge(true)),
+            (Key::Left, false, false, false, A::Send("\x01")),
+            (Key::Right, false, false, false, A::Send("\x05")),
+            (Key::Backspace, false, false, false, A::Send("\x15")),
+        ];
+        for (key, shift, alt, ctrl, action) in common {
+            let label = format!("{key:?} shift={shift} alt={alt} ctrl={ctrl}");
+            assert_eq!(press(key, true, shift, alt, ctrl), Some(action), "⌘ {label}");
+        }
+        assert_eq!(press(Key::PageUp, false, true, false, false), Some(A::ScrollPage(-1)));
+        assert_eq!(press(Key::Left, false, false, true, false), Some(A::Send("\x1bb")));
+        assert_eq!(press(Key::Right, false, false, true, false), Some(A::Send("\x1bf")));
     }
 
     #[test]

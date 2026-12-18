@@ -737,6 +737,7 @@ impl State {
             Action::PrevTab => self.step_tab(-1),
             Action::GoToTab(i) => self.active = self.order()[i.min(n - 1)],
             Action::LastTab => self.active = self.order()[n - 1],
+            Action::MoveTab(by) => self.move_tab_by(by),
             Action::ToggleSidebar => self.sidebar = !self.sidebar,
             Action::ContextPanel => chrome::context::toggle(self),
             Action::FocusMode => {
@@ -797,6 +798,9 @@ impl State {
             Action::Zoom => {
                 tab.layout.toggle_zoom();
             }
+            Action::RotatePanes => {
+                tab.layout.rotate();
+            }
             Action::Drawer => {
                 tab.toggle_drawer(self.wake.as_ref());
                 self.watch();
@@ -837,6 +841,16 @@ impl State {
                     copymode::close(pane);
                     quick::open(pane);
                 }
+            }
+            Action::ScrollPage(pages) if !tab.focused_mut().page(pages) => return Outcome::Unhandled,
+            Action::ScrollPage(_) => {}
+            Action::ScrollToEdge(bottom) => {
+                let pane = tab.focused_mut();
+                let Some(term) = pane.term.as_ref().filter(|t| t.scrollable()) else {
+                    return Outcome::Unhandled;
+                };
+                // Past the longest history the setting allows, so it lands on the edge.
+                term.scroll(vt::Scroll::Lines(if bottom { 1 } else { -1 } * 2_000_000));
             }
             Action::PrevPrompt | Action::NextPrompt => {
                 let pane = tab.focused_mut();
@@ -1131,15 +1145,10 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    if ev.mods.shift && !ev.mods.ctrl && !ev.mods.alt && !ev.mods.cmd {
-        let pages = match ev.key {
-            Key::PageUp => -1,
-            Key::PageDown => 1,
-            _ => 0,
-        };
-        if pages != 0 && tab.page(pages) {
-            return true;
-        }
+    if let Some(Action::ScrollPage(pages)) = actions::of(ev)
+        && tab.page(pages)
+    {
+        return true;
     }
     if tab.find.is_some() && !ev.mods.cmd {
         find::on_key(tab, ev);
@@ -1154,7 +1163,8 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    if let Some(action) = actions::of(ev) {
+    // Shift+PageUp/PageDown scrolled above when they could; otherwise the program gets them.
+    if let Some(action) = actions::of(ev).filter(|a| !matches!(a, Action::ScrollPage(_))) {
         return perform(s, action, tx);
     }
     let tab = s.tabs[s.active].focused_mut();

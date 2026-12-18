@@ -613,6 +613,30 @@ impl Layout {
         self.zoomed = !self.zoomed;
         true
     }
+
+    /// Moves every shown pane one place along the tree, the last one taking the first's spot;
+    /// the splits keep their shape and focus stays on the pane it was on. False with one pane.
+    pub fn rotate(&mut self) -> bool {
+        fn relabel(node: &mut Node, map: &dyn Fn(PaneId) -> PaneId) {
+            match node {
+                Node::Leaf(id) => *id = map(*id),
+                Node::Pair { a, b, .. } => {
+                    relabel(a, map);
+                    relabel(b, map);
+                }
+            }
+        }
+        let shown: Vec<PaneId> = self.all().into_iter().filter(|id| Some(*id) != self.hidden).collect();
+        if shown.len() < 2 {
+            return false;
+        }
+        let next = |id: PaneId| match shown.iter().position(|&s| s == id) {
+            Some(i) => shown[(i + shown.len() - 1) % shown.len()],
+            None => id,
+        };
+        relabel(&mut self.root, &next);
+        true
+    }
 }
 
 /// Finds the split whose sides start with panes `a` and `b`, writing its path to `out`.
@@ -1062,6 +1086,22 @@ impl Pane {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rotate_moves_each_pane_one_place_and_skips_the_hidden_drawer() {
+        let mut l = Layout::default();
+        assert!(!l.rotate(), "one pane has nowhere to go");
+        l.split(Split::Right);
+        l.split(Split::Down);
+        assert_eq!(l.ids(), vec![0, 1, 2]);
+        let focus = l.focus;
+        assert!(l.rotate());
+        assert_eq!(l.ids(), vec![2, 0, 1]);
+        assert_eq!(l.focus, focus, "focus follows its pane");
+        l.hidden = Some(1);
+        l.rotate();
+        assert_eq!(l.ids(), vec![0, 2, 1]);
+    }
 
     const AREA: Rect = [0.0, 0.0, 801.0, 401.0];
 
