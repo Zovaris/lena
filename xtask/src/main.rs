@@ -98,6 +98,19 @@ const SCENES: &[Scene] = &[
         name: "blocks",
         at: 4.0,
     },
+    Scene { name: "hosts", at: 2.5 },
+    Scene {
+        name: "hosts-settings",
+        at: 2.5,
+    },
+    Scene {
+        name: "passwords",
+        at: 2.5,
+    },
+    Scene {
+        name: "password-prompt",
+        at: 2.5,
+    },
 ];
 
 /// Full-screen apps, recorded into `snapshots/apps/` and compared with `references/`.
