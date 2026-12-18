@@ -379,6 +379,18 @@ impl View {
         };
         let lines = if whole { None } else { lines };
         let op = match file.section {
+            // Git applies a patch only to a file it knows: an untracked one is added with
+            // intent to add first, so a line or a hunk of it can be staged.
+            Section::Untracked if lines.is_some() || diff.hunks.len() > 1 => {
+                let Some(patch) = git::patch(diff, hunk, lines.as_deref(), Way::Forward) else {
+                    self.say("Nothing to stage on this line", false);
+                    return;
+                };
+                Op::StageNew {
+                    path: file.path.clone(),
+                    patch,
+                }
+            }
             Section::Untracked => Op::Stage(vec![file.path.clone()]),
             section => {
                 let way = if section == Section::Staged {

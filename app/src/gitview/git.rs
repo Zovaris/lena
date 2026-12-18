@@ -398,6 +398,12 @@ pub enum Op {
         cached: bool,
         way: Way,
     },
+    /// Adds untracked `path` with intent to add (`git add -N`), then applies `patch` of it to
+    /// the index: staging part of a new file.
+    StageNew {
+        path: String,
+        patch: String,
+    },
     /// Throws away a file's unstaged changes, or deletes it when untracked.
     Discard {
         path: String,
@@ -424,6 +430,7 @@ impl Op {
             } => "Staged the selection".into(),
             Op::Apply { cached: true, .. } => "Unstaged the selection".into(),
             Op::Apply { .. } => "Discarded the selection".into(),
+            Op::StageNew { .. } => "Staged the selection".into(),
             Op::Discard { path, .. } => format!("Discarded {path}"),
             Op::Commit { amend: true, .. } => "Amended the last commit".into(),
             Op::Commit { .. } => "Committed".into(),
@@ -533,6 +540,13 @@ pub fn perform(root: &Path, op: &Op) -> Result<String, String> {
             }
         }
         Op::Apply { patch, cached, way } => apply(root, patch, *cached, *way),
+        Op::StageNew { path, patch } => {
+            with(&["add", "-N"], std::slice::from_ref(path))?;
+            apply(root, patch, true, Way::Forward).inspect_err(|_| {
+                // Leave the file untracked as it was rather than half added.
+                let _ = with(&["rm", "--cached", "-q"], std::slice::from_ref(path));
+            })
+        }
         Op::Discard { path, untracked: true } => with(&["clean", "-f", "-q"], std::slice::from_ref(path)),
         Op::Discard { path, .. } => with(&["restore", "--worktree"], std::slice::from_ref(path)),
         Op::Commit { message, amend } => {
@@ -864,6 +878,36 @@ mod tests {
             std::fs::read_to_string(repo.0.join("f.txt")).unwrap(),
             "a\nB\nc\nd\ne\nf\ng\nh\n"
         );
+    }
+
+    #[test]
+    fn a_line_of_an_untracked_file_stages_with_intent_to_add() {
+        let repo = Repo::new("intent");
+        repo.write("init.txt", "x\n");
+        repo.git(&["add", "init.txt"]);
+        repo.git(&["commit", "-q", "-m", "init"]);
+        repo.write("new.txt", "one\ntwo\nthree\n");
+        let d = diff(&repo.0, &repo.file(Section::Untracked, "new.txt"));
+        let two = d.hunks[0].lines.iter().position(|l| l.text == "two").unwrap();
+        let patch = patch(&d, 0, Some(&[two]), Way::Forward).unwrap();
+        perform(
+            &repo.0,
+            &Op::StageNew {
+                path: "new.txt".into(),
+                patch,
+            },
+        )
+        .unwrap();
+        assert_eq!(repo.git(&["show", ":new.txt"]), "two\n");
+        repo.file(Section::Staged, "new.txt");
+        repo.file(Section::Unstaged, "new.txt");
+        let bad = Op::StageNew {
+            path: "other.txt".into(),
+            patch: "not a patch".into(),
+        };
+        repo.write("other.txt", "a\n");
+        assert!(perform(&repo.0, &bad).is_err());
+        repo.file(Section::Untracked, "other.txt");
     }
 
     #[test]
