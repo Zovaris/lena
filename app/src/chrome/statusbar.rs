@@ -33,8 +33,7 @@ pub fn view(s: &State) -> El {
             text(tilde(cwd))
                 .font(mono(11.0, 400.0))
                 .color(color(p().faint))
-                .max_lines(1)
-                .elide_head()
+                .truncate_head()
                 .shrink(),
         )
     });

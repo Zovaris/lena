@@ -402,8 +402,7 @@ fn line(i: usize, item: &Item, selected: bool, kind: Kind, glyph: &'static Icon)
         Kind::Projects | Kind::Hosts | Kind::Passwords | Kind::Sessions => text(item.detail.as_str())
             .font(ui(12.0, 400.0))
             .color(color(p().faint))
-            .max_lines(1)
-            .elide_head()
+            .truncate_head()
             .shrink(),
         Kind::Palette => text(item.detail.as_str()).font(ui(12.0, 400.0)).color(color(p().faint)),
     };

@@ -7,6 +7,7 @@
 //! all of it.
 
 pub mod context;
+mod elision;
 pub mod help;
 pub mod hosts;
 pub mod icons;
@@ -261,13 +262,7 @@ pub fn hover_card(s: &State) -> Option<El> {
             (at, p().faint)
         }),
     };
-    let at = at.map(|(at, ink)| {
-        text(at)
-            .font(mono(11.0, 400.0))
-            .color(color(ink))
-            .max_lines(1)
-            .elide_head()
-    });
+    let at = at.map(|(at, ink)| text(at).font(mono(11.0, 400.0)).color(color(ink)).truncate_head());
     let waiting = (a.agent.is_some() && (a.waiting || a.reason.is_some())).then(|| {
         let reason = a.reason.clone().unwrap_or_else(|| "Waiting for you".into());
         rune::row()

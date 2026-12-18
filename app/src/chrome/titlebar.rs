@@ -15,8 +15,7 @@ pub fn view(s: &State) -> El {
         text(format!("· {p}"))
             .font(ui(12.0, 400.0))
             .color(color(crate::theme::p().faint))
-            .max_lines(1)
-            .elide_head()
+            .truncate_head()
             .shrink()
     });
     row()

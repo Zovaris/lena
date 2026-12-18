@@ -76,6 +76,9 @@
   - amber dot: an agent waiting for you (and warnings such as a low battery),
   - SSH red: a remote host, on its icon, group and status bar.
   Everything else stays in greys.
+- Text cut at its start (paths, addresses) uses Rune's single-line `truncate_head`, never
+  `max_lines(1).elide_head()`: in the Rune revision we build on, that path cuts the first
+  character of some strings that fit (`…it@github.com`, `…R #128`), so it stays out of the app.
 - UI text uses the system font; terminal content stays JetBrains Mono. Numbers in the status bar
   use the mono font so they do not jump.
 

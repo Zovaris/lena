@@ -321,8 +321,7 @@ fn file_row(v: &View, id: PaneId, i: usize, w: f32, focused: bool) -> El {
             text(d.to_string())
                 .font(ui(11.0, 400.0))
                 .color(color(p().faint))
-                .max_lines(1)
-                .elide_head()
+                .truncate_head()
                 .shrink()
                 .grow(1.0)
         }));
@@ -462,8 +461,7 @@ fn diff_head(f: &File, counts: Option<(usize, usize)>, split: bool, w: f32) -> E
             text(path)
                 .font(mono(11.5, 500.0))
                 .color(color(p().fg))
-                .max_lines(1)
-                .elide_head()
+                .truncate_head()
                 .shrink(),
         )
         .children(counts.map(|(a, r)| {

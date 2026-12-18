@@ -340,8 +340,7 @@ fn line(f: Fact) -> El {
             text(f.value)
                 .font(mono(11.0, 400.0))
                 .color(ink)
-                .max_lines(1)
-                .elide_head()
+                .truncate_head()
                 .shrink()
                 .grow(1.0),
         )
