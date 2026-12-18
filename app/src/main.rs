@@ -563,11 +563,13 @@ impl State {
     /// Picks a layout preset: Minimal closes the sidebar and hides the status bar, the others
     /// show both.
     pub fn set_layout(&mut self, layout: settings::Layout) {
-        let full = layout != settings::Layout::Minimal;
+        use settings::Layout::{Full, Minimal, TerminalOnly};
+        let full = !matches!(layout, Minimal | TerminalOnly);
         self.settings.layout = layout;
         self.settings.status_bar = full;
-        self.settings.context_panel = layout == settings::Layout::Full;
+        self.settings.context_panel = layout == Full;
         self.sidebar = full;
+        self.focus = layout == TerminalOnly;
         self.changed(&["layout", "status-bar", "context-panel"]);
     }
 
@@ -984,7 +986,11 @@ fn setup(s: &mut State, wake: Waker) {
     if s.probing {
         s.settings = Settings::load();
         s.config = settings::path();
-        s.sidebar = s.settings.layout != settings::Layout::Minimal;
+        s.sidebar = !matches!(
+            s.settings.layout,
+            settings::Layout::Minimal | settings::Layout::TerminalOnly
+        );
+        s.focus = s.settings.layout == settings::Layout::TerminalOnly;
         for tab in &mut s.tabs {
             tab.scrollback = s.settings.scrollback;
         }
@@ -2225,7 +2231,7 @@ mod tests {
         rt.click("preset-minimal");
         rt.frame(0.2);
         assert!(!rt.state.sidebar && !rt.state.settings.status_bar);
-        rt.click("settings-nav-font");
+        rt.click("settings-nav-appearance");
         rt.frame(0.3);
         rt.click("font-size-up");
         rt.frame(0.4);

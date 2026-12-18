@@ -3,8 +3,9 @@
 //! modal writes back only the keys it changes, so comments, order and keys this version does not
 //! know are kept.
 //!
-//! - `layout = minimal | balanced | full`: tabs on top only with no status bar, the sidebar with
-//!   the status bar (default), or that plus the context panel on the right.
+//! - `layout = terminal-only | minimal | balanced | full`: only the terminal, tabs on top only
+//!   with no status bar, the sidebar with the status bar (default), or that plus the context
+//!   panel on the right.
 //! - `context-panel = on` shows the context panel whatever the layout; it follows the layout
 //!   (on only for `full`) unless set.
 //! - `theme = graphite | graphite-light | rose-pine | ayu` colors the chrome and the terminal.
@@ -45,6 +46,9 @@ pub const DEFAULT_OPACITY: f32 = 0.95;
 /// How much chrome the window shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Layout {
+    /// Only the terminal: no sidebar, tabs, captions or status bar, and the window buttons
+    /// hidden until the pointer reaches the top-left corner.
+    TerminalOnly,
     /// Tabs on top, no sidebar and no status bar.
     Minimal,
     /// The sidebar and the status bar.
@@ -56,10 +60,11 @@ pub enum Layout {
 }
 
 impl Layout {
-    pub const ALL: [Layout; 3] = [Layout::Minimal, Layout::Balanced, Layout::Full];
+    pub const ALL: [Layout; 4] = [Layout::TerminalOnly, Layout::Minimal, Layout::Balanced, Layout::Full];
 
     pub fn key(self) -> &'static str {
         match self {
+            Layout::TerminalOnly => "terminal-only",
             Layout::Minimal => "minimal",
             Layout::Balanced => "balanced",
             Layout::Full => "full",
@@ -284,7 +289,7 @@ impl Settings {
                 },
                 ("layout", v) => match Layout::from_key(v) {
                     Some(l) => s.layout = l,
-                    None => bad("`minimal`, `balanced` or `full`"),
+                    None => bad("`terminal-only`, `minimal`, `balanced` or `full`"),
                 },
                 ("theme", v) => match Theme::from_key(v) {
                     Some(t) => s.theme = t,
