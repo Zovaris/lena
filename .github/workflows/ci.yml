@@ -14,6 +14,7 @@ env:
 jobs:
   check:
     runs-on: macos-15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Install toolchain from rust-toolchain.toml
@@ -26,4 +27,6 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - name: Test
+        timeout-minutes: 10
+        # libtest names any test still running after 60 s, so a hang shows which one.
         run: cargo test --workspace --locked
