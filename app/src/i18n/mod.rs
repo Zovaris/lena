@@ -73,6 +73,10 @@ impl Language {
 fn system() -> usize {
     static SYSTEM: OnceLock<usize> = OnceLock::new();
     *SYSTEM.get_or_init(|| {
+        // Tests never ask the machine: they run as if macOS preferred English.
+        #[cfg(test)]
+        let preferred = vec![String::from("en")];
+        #[cfg(not(test))]
         let preferred = rune_i18n::system_languages();
         I18N.negotiate(preferred.iter().map(String::as_str))
     })
