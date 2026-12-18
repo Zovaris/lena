@@ -20,6 +20,7 @@ pub fn chrome_scene(s: &mut State) {
             root: PathBuf::from(root),
             repo: "terminal".into(),
             worktree: worktree.map(Into::into),
+            ahead_behind: None,
             pr: None,
         })
     };
@@ -96,6 +97,7 @@ pub fn chrome_scene(s: &mut State) {
         }),
         clock: "14:32".into(),
         containers: Some(3),
+        ports: vec![("postgres".into(), "5432".into())],
         date: "Wed 16 Dec".into(),
         network: probe::Network {
             local: Some("192.168.1.23".into()),

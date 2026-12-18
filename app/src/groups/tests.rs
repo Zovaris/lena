@@ -16,6 +16,7 @@ fn tab(cwd: &str, repo: Option<&str>, ssh: Option<&str>) -> Tab {
             root: PathBuf::from(root),
             repo: "app".into(),
             worktree: None,
+            ahead_behind: None,
             pr: None,
         }),
         ..Place::default()

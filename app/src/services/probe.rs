@@ -41,6 +41,8 @@ pub struct Git {
     pub repo: String,
     /// The linked worktree's name, when the folder is in one rather than the main work tree.
     pub worktree: Option<String>,
+    /// Commits ahead of and behind the upstream branch; `None` without an upstream.
+    pub ahead_behind: Option<(u32, u32)>,
     /// The branch's pull request, as `gh` last reported it.
     pub pr: Option<crate::pr::Pr>,
 }
@@ -64,6 +66,8 @@ pub struct System {
     pub clock: String,
     /// Docker containers running; `None` without Docker.
     pub containers: Option<u32>,
+    /// Each running container that publishes ports, by name, with those ports.
+    pub ports: Vec<(String, String)>,
     /// The date as `Wed 16 Dec`.
     pub date: String,
     pub network: Network,
@@ -236,13 +240,18 @@ fn system() -> System {
     let now = chrono::Local::now();
     let clock = now.format("%H:%M").to_string();
     let date = now.format("%a %-d %b").to_string();
-    let containers = run("docker", &["ps", "-q"]).map(|s| s.lines().filter(|l| !l.trim().is_empty()).count() as u32);
+    let ps = run("docker", &["ps", "--format", "{{.Names}}\t{{.Ports}}"]);
+    let containers = ps
+        .as_deref()
+        .map(|s| s.lines().filter(|l| !l.trim().is_empty()).count() as u32);
+    let ports = ps.as_deref().map(docker_ports).unwrap_or_default();
     System {
         cpu,
         ram,
         battery,
         clock,
         containers,
+        ports,
         date,
         network: network(),
         ..System::default()
@@ -475,11 +484,14 @@ fn git(status: &str, dirs: &str) -> Option<Git> {
     let mut head = None;
     let mut oid = None;
     let (mut changed, mut untracked) = (0, 0);
+    let mut ahead_behind = None;
     for line in status.lines() {
         if let Some(h) = line.strip_prefix("# branch.head ") {
             head = Some(h.to_string());
         } else if let Some(o) = line.strip_prefix("# branch.oid ") {
             oid = Some(o.chars().take(7).collect::<String>());
+        } else if let Some(ab) = line.strip_prefix("# branch.ab ") {
+            ahead_behind = ahead_behind_of(ab);
         } else if line.starts_with("? ") {
             untracked += 1;
         } else if !line.starts_with('#') && !line.starts_with("! ") && !line.is_empty() {
@@ -508,8 +520,37 @@ fn git(status: &str, dirs: &str) -> Option<Git> {
         root: root.to_path_buf(),
         repo,
         worktree: if linked { name(git_dir) } else { None },
+        ahead_behind,
         pr: None,
     })
+}
+
+/// `+2 -1` from `# branch.ab` as (2, 1).
+fn ahead_behind_of(ab: &str) -> Option<(u32, u32)> {
+    let mut parts = ab.split_whitespace();
+    let ahead = parts.next()?.strip_prefix('+')?.parse().ok()?;
+    let behind = parts.next()?.strip_prefix('-')?.parse().ok()?;
+    Some((ahead, behind))
+}
+
+/// The host ports each container publishes, from `docker ps --format '{{.Names}}\t{{.Ports}}'`:
+/// `0.0.0.0:5432->5432/tcp, :::5432->5432/tcp` becomes `5432`. Containers that publish none are
+/// left out.
+fn docker_ports(ps: &str) -> Vec<(String, String)> {
+    ps.lines()
+        .filter_map(|line| {
+            let (name, ports) = line.split_once('\t')?;
+            let mut host: Vec<&str> = Vec::new();
+            for p in ports.split(", ") {
+                let Some((from, _)) = p.split_once("->") else { continue };
+                let port = from.rsplit(':').next().unwrap_or(from);
+                if !port.is_empty() && !host.contains(&port) {
+                    host.push(port);
+                }
+            }
+            (!host.is_empty()).then(|| (name.trim().to_string(), host.join(", ")))
+        })
+        .collect()
 }
 
 /// Sum of `ps -o %cpu=` over all processes, as a share of `cores`.
@@ -607,6 +648,21 @@ mod tests {
             ("app", Some("fix"))
         );
         assert_eq!(git("", main), None);
+        assert_eq!(clean.ahead_behind, None);
+        let tracking = git("# branch.oid 0123456\n# branch.head main\n# branch.ab +2 -1\n", main).unwrap();
+        assert_eq!(tracking.ahead_behind, Some((2, 1)));
+    }
+
+    #[test]
+    fn docker_ports_keep_published_host_ports() {
+        let ps = "db\t0.0.0.0:5432->5432/tcp, :::5432->5432/tcp\nworker\t\nweb\t0.0.0.0:3000->80/tcp, 0.0.0.0:3001->443/tcp\ncache\t6379/tcp\n";
+        assert_eq!(
+            docker_ports(ps),
+            [
+                ("db".to_string(), "5432".to_string()),
+                ("web".into(), "3000, 3001".into())
+            ]
+        );
     }
 
     #[test]

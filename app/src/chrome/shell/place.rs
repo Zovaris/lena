@@ -75,6 +75,7 @@ fn repository(shell: &Place, view: &View, root: &Path) -> Place {
         root: root.to_path_buf(),
         repo,
         worktree: view.worktree.clone(),
+        ahead_behind: same.and_then(|g| g.ahead_behind),
         pr: view.pr.or_else(|| same.and_then(|g| g.pr)),
     });
     place

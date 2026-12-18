@@ -1,7 +1,8 @@
 //! The context panel on the right of the Full layout: what the focused tab is about, calmly. On
 //! top, while an agent waits, a "needs you" block with its question and buttons that answer it.
 //! Then one section per subject, each with one header and at most three rows, separated by space
-//! alone: Git (branch, changes, pull request) or the SSH host, Docker (running containers),
+//! alone: Git (branch, changes, pull request, commits ahead of and behind the upstream) or the
+//! SSH host, Docker (running containers and the ports they publish),
 //! System (CPU, memory and battery with meters) and Network (the Tailscale and local addresses,
 //! masked when the settings hide them). A section with nothing to say is not drawn. It reads only
 //! what the probe and the activity tracker already sampled, so drawing it runs no command.
@@ -123,7 +124,7 @@ pub fn sections(place: &Place, system: &System, show_ip: bool, tailnet: Option<&
         out.push(Section {
             title: "Git",
             icon: &icons::GIT_BRANCH,
-            note: None,
+            note: git.ahead_behind.and_then(|(a, b)| sync(a, b)),
             facts,
         });
     }
@@ -132,7 +133,16 @@ pub fn sections(place: &Place, system: &System, show_ip: bool, tailnet: Option<&
             title: "Docker",
             icon: &icons::CONTAINER,
             note: Some(format!("{n} running")),
-            facts: Vec::new(),
+            facts: system
+                .ports
+                .iter()
+                .take(3)
+                .map(|(name, ports)| {
+                    let mut f = label("context-container", name.clone(), Some(ports.clone()));
+                    (f.mono, f.ink) = (true, Ink::Fg);
+                    f
+                })
+                .collect(),
         });
     }
     let machine = machine(system);
@@ -157,6 +167,18 @@ pub fn sections(place: &Place, system: &System, show_ip: bool, tailnet: Option<&
         });
     }
     out
+}
+
+/// How far the branch is from its upstream, as `↑2 ↓1`; nothing when in step.
+fn sync(ahead: u32, behind: u32) -> Option<String> {
+    let mut parts = Vec::new();
+    if ahead > 0 {
+        parts.push(format!("↑{ahead}"));
+    }
+    if behind > 0 {
+        parts.push(format!("↓{behind}"));
+    }
+    (!parts.is_empty()).then(|| parts.join(" "))
 }
 
 /// The work tree's changes, as `3 changed` over `2 modified, 1 new`, or that it is clean.
@@ -281,13 +303,8 @@ fn needs_you(a: &Activity) -> Option<El> {
             .center_y()
             .hover(color(p().hover))
             .label(name)
-            .on_press(move |s: &mut State| {
-                let pane = s.tabs[s.active].focused_mut();
-                if let Some(term) = &pane.term {
-                    term.text(bytes.into());
-                }
-            })
-            .child(crate::chrome::controls::shortcut(cap))
+            .on_press(crate::chrome::intent(crate::actions::Action::Send(bytes)))
+            .child(crate::chrome::controls::keycap(cap))
             .child(text(name).font(ui(12.0, 400.0)).color(color(p().dim)))
     };
     Some(
@@ -416,6 +433,7 @@ mod tests {
                 charging: false,
             }),
             containers: Some(3),
+            ports: vec![("db".into(), "5432".into())],
             network: Network {
                 local: Some("192.168.1.23".into()),
                 tailscale: Some("100.101.7.42".into()),
@@ -435,6 +453,7 @@ mod tests {
                 root: PathBuf::from("/src/app"),
                 repo: "app".into(),
                 worktree: Some("fix".into()),
+                ahead_behind: Some((2, 0)),
                 pr: None,
             }),
             ..Place::default()
@@ -447,6 +466,9 @@ mod tests {
         assert_eq!(lefts(&secs, "Git"), ["main", "3 changed"]);
         assert_eq!(rights(&secs, "Git"), ["fix", "2 modified, 1 new"]);
         assert!(secs.iter().all(|s| s.facts.len() <= 3));
+        assert_eq!(secs[0].note.as_deref(), Some("↑2"));
+        assert_eq!(sync(0, 0), None);
+        assert_eq!(sync(1, 3).as_deref(), Some("↑1 ↓3"));
         assert_eq!(changes(0, 0).left, "Clean");
         assert!(lefts(&secs, "Docker").is_empty() && !secs.iter().any(|s| s.title == "Docker"));
     }
@@ -467,6 +489,8 @@ mod tests {
         let secs = sections(&Place::default(), &system(), false, None);
         let docker = secs.iter().find(|s| s.title == "Docker").unwrap();
         assert_eq!(docker.note.as_deref(), Some("3 running"));
+        assert_eq!(lefts(&secs, "Docker"), ["db"]);
+        assert_eq!(rights(&secs, "Docker"), ["5432"]);
         assert_eq!(lefts(&secs, "System"), ["CPU", "Battery"]);
         let battery = &secs.iter().find(|s| s.title == "System").unwrap().facts[1];
         assert_eq!((battery.ink, battery.meter), (Ink::Warn, Some(0.15)));
