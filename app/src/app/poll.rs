@@ -1,0 +1,176 @@
+//! The window's lifecycle: setup, restoring and saving sessions, and each poll.
+
+use std::time::Duration;
+
+use rune::{Tx, Waker};
+
+use crate::app::*;
+use crate::panes::Pane;
+use crate::probe::Probe;
+use crate::settings::{self, Settings};
+use crate::{chrome, docker, groups, hosts, keymap, mux, notify, passwords, sysmon};
+
+pub(crate) fn setup(s: &mut State, wake: Waker) {
+    if s.probing {
+        s.settings = Settings::load();
+        s.config = settings::path();
+        s.sidebar = !matches!(
+            s.settings.layout,
+            settings::Layout::Minimal | settings::Layout::TerminalOnly
+        );
+        s.focus = s.settings.layout == settings::Layout::TerminalOnly;
+        for tab in &mut s.tabs {
+            tab.scrollback = s.settings.scrollback;
+        }
+    }
+    apply(&s.settings);
+    if s.probing {
+        let conflicts = keymap::install(&s.settings.keybinds);
+        for c in &conflicts {
+            eprintln!("lena: keybind: {}", c.message());
+        }
+        s.notice = match conflicts.as_slice() {
+            [] => None,
+            [one] => Some(one.message()),
+            [first, rest @ ..] => Some(format!("{} (and {} more; see the log)", first.message(), rest.len())),
+        }
+        .map(|m| (m, std::time::Instant::now()));
+    }
+    if s.probing && s.settings.persist_sessions && mux::enable() {
+        restore(s);
+    }
+    for tab in &mut s.tabs {
+        tab.start(wake.clone());
+    }
+    if s.probing {
+        match Probe::start(wake.clone()) {
+            Ok(probe) => s.probe = Some(probe),
+            Err(e) => eprintln!("lena: cannot start the status probe: {e}"),
+        }
+        notify::listen(wake.clone());
+        s.hosts = hosts::Hosts::load(wake.clone());
+        s.vault = passwords::Vault::load();
+        s.channels.push(Box::new(notify::System));
+    }
+    s.wake = Some(wake);
+    s.watch();
+}
+
+/// Puts back the tabs and splits saved when the app last quit with its shells detached; each
+/// pane attaches to its session when it starts.
+fn restore(s: &mut State) {
+    let Some(saved) = mux::layout::path()
+        .and_then(|p| mux::layout::take(&p))
+        .or_else(|| mux::layout::legacy_path().and_then(|p| mux::layout::take(&p)))
+    else {
+        return;
+    };
+    let size = s.tabs[0].requested.get();
+    s.active = saved.active;
+    let (saved_groups, members) = (saved.groups.clone(), saved.members());
+    s.tabs = saved.into_tabs(size, s.settings.scrollback);
+    s.groups.restore(saved_groups, &mut s.tabs, &members);
+}
+
+/// When the window closes: with sessions in the server, saves the layout and detaches from its
+/// shells, unless the last tab closed on purpose, which ends them.
+pub(crate) fn on_close(s: &mut State, _: &mut Tx) {
+    let Some(socket) = mux::active() else { return };
+    let panes = || s.tabs.iter().flat_map(|t| t.panes.iter());
+    if s.ending {
+        for id in panes().filter_map(|p| p.term.as_ref()?.session) {
+            let _ = mux::client::kill(socket, id);
+        }
+        return;
+    }
+    for term in panes().filter_map(|p| p.term.as_ref()) {
+        term.detach();
+    }
+    if let Some(path) = mux::layout::path() {
+        let saved = mux::layout::Saved::of(&s.tabs, s.active).with_groups(&s.groups, &s.tabs);
+        if let Err(e) = mux::layout::save(&path, &saved) {
+            eprintln!("lena: cannot save the layout: {e}");
+        }
+    }
+}
+
+pub(crate) fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
+    let mut changed = false;
+    for tab in &mut s.tabs {
+        changed |= tab.pump();
+    }
+    if s.tabs.iter().any(|t| t.panes.iter().any(Pane::exited)) {
+        if let Some(i) = s.tabs.iter_mut().position(|t| !t.reap()) {
+            s.close_or_quit(i, tx);
+        }
+        s.watch();
+        changed = true;
+    }
+    if let Some(report) = s.probe.as_ref().and_then(Probe::latest) {
+        for pane in s.tabs.iter_mut().flat_map(|t| t.panes.iter_mut()) {
+            if let Some(place) = pane.pid().and_then(|pid| report.places.get(&pid)) {
+                if let Some(host) = place.ssh.as_deref().filter(|_| place.ssh != pane.place.ssh) {
+                    s.hosts.remember(host);
+                }
+                pane.place = place.clone();
+            }
+        }
+        s.system = report.system;
+        changed = true;
+    }
+    changed |= track(s);
+    if s.notice.as_ref().is_some_and(|(_, at)| at.elapsed() > NOTICE_FOR) {
+        s.notice = None;
+        changed = true;
+    }
+    changed |= groups::poll(s) | s.groups.sync(&mut s.tabs);
+    changed |= chrome::help::poll(s);
+    changed |= sysmon::poll(s);
+    changed |= docker::poll(s);
+    changed |= s.hosts.poll();
+    let title = s.tabs[s.active].title();
+    if title != s.title {
+        tx.set_title(title.clone());
+        s.title = title;
+    }
+    changed
+}
+
+/// Updates each pane's activity, posts the notifications they ask for, and switches to the
+/// pane whose notification was clicked; true when any activity changed. A tab shows its focused
+/// pane's activity.
+fn track(s: &mut State) -> bool {
+    let clicked = notify::take_clicks();
+    if let Some((i, id)) = clicked.iter().rev().find_map(|pid| {
+        s.tabs
+            .iter()
+            .enumerate()
+            .find_map(|(i, t)| t.panes.iter().find(|p| p.pid() == Some(*pid)).map(|p| (i, p.id)))
+    }) {
+        s.active = i;
+        s.tabs[i].layout.focus = id;
+        notify::bring_to_front();
+    }
+    let now = std::time::Instant::now();
+    let mut changed = !clicked.is_empty();
+    let mut focused = None;
+    for (i, tab) in s.tabs.iter_mut().enumerate() {
+        let focus = tab.layout.focus;
+        for pane in &mut tab.panes {
+            let before = pane.activity().clone();
+            let active = i == s.active && pane.id == focus;
+            for notice in pane.track(active, now) {
+                if !s.channels.is_empty()
+                    && notify::should_post(active, *focused.get_or_insert_with(notify::app_focused))
+                {
+                    notify::post(&s.channels, &notice, pane.pid());
+                }
+            }
+            changed |= *pane.activity() != before;
+        }
+    }
+    changed
+}
+
+/// How long a notice stays.
+const NOTICE_FOR: Duration = Duration::from_secs(8);

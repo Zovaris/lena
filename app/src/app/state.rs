@@ -1,0 +1,329 @@
+//! The window's state, how it starts, and the geometry the chrome leaves for the panes.
+
+use std::path::PathBuf;
+
+use rune::{Tx, Waker};
+
+use crate::panes::{self, Rect, Split, Tool};
+use crate::picker::Picker;
+use crate::probe::{Probe, System};
+use crate::settings::{self, Settings};
+use crate::tab::Tab;
+use crate::theme::{self, Rgb, p};
+use crate::{chrome, docker, groups, hosts, links, notify, passwords, shell, sysmon, tab, update};
+
+/// Window size in points.
+pub(crate) const SIZE: (f32, f32) = (960.0, 600.0);
+
+pub struct State {
+    pub(crate) settings: Settings,
+    /// Set when the last tab closed on purpose, so quitting ends its shells rather than
+    /// detaching from them.
+    pub(crate) ending: bool,
+    pub(crate) tabs: Vec<Tab>,
+    pub(crate) active: usize,
+    pub(crate) system: System,
+    /// Whether the probe samples the shells; scenes turn it off and set fixed readings.
+    pub(crate) probing: bool,
+    pub(crate) probe: Option<Probe>,
+    pub(crate) wake: Option<Waker>,
+    /// The window title last set.
+    pub(crate) title: String,
+    /// Where notifications go; none in scenes and tests.
+    pub(crate) channels: Vec<Box<dyn notify::Channel>>,
+    /// Whether the sidebar is open; closed, the tabs run along the top.
+    pub(crate) sidebar: bool,
+    /// Terminal only (⌘.): no sidebar, tabs, captions or status bar, only the terminal.
+    pub(crate) focus: bool,
+    /// Whether the pointer is at (or just left) the window buttons' corner in Terminal only.
+    pub(crate) lights: bool,
+    /// The tab whose preview card is open, while the pointer rests on its row.
+    pub(crate) hovered: Option<usize>,
+    /// The top tab whose close button the pointer is on; an inactive tab's button only shows
+    /// then, so only then does it close the tab.
+    pub(crate) over_close: Option<usize>,
+    /// Whether the settings modal is open, and the section it shows.
+    pub(crate) modal: bool,
+    pub(crate) section: chrome::settings::Section,
+    /// The config file the settings modal writes to; `None` in scenes and tests.
+    pub(crate) config: Option<PathBuf>,
+    /// The projects picker or the command palette, while one is open.
+    pub(crate) picker: Option<Picker>,
+    /// The help overlay (⌘/), while it is open.
+    pub(crate) help: Option<chrome::help::Help>,
+    /// The system monitor's readings, sampled while a system pane shows.
+    pub(crate) monitor: sysmon::Monitor,
+    /// The Docker panel's containers and logs, asked for while a docker pane shows.
+    pub(crate) docker: docker::Docker,
+    /// The last update check's answer, and the check while it runs.
+    pub(crate) update: update::Status,
+    pub(crate) check: Option<update::Check>,
+    /// The hosts to connect to, and the Tailscale status.
+    pub(crate) hosts: hosts::Hosts,
+    /// The saved passwords' labels; their secrets stay in the Keychain.
+    pub(crate) vault: passwords::Vault,
+    /// The tab groups.
+    pub(crate) groups: groups::Groups,
+    /// A message shown at the bottom of the window until it expires, such as a keybinding that
+    /// took over a default shortcut.
+    pub(crate) notice: Option<(String, std::time::Instant)>,
+}
+
+impl State {
+    /// The window background: the SSH tint while the active tab is on SSH, if set.
+    pub(crate) fn surface(&self) -> Rgb {
+        match (&self.tabs[self.active].place.ssh, self.settings.ssh_tint()) {
+            (Some(_), Some(tint)) => tint,
+            _ => p().bg,
+        }
+    }
+
+    /// Applies the settings after `keys` changed in the modal or from a shortcut: the theme,
+    /// font and opacity for every pane of every tab, then writes those keys to the config.
+    pub(crate) fn changed(&mut self, keys: &[&str]) {
+        apply(&self.settings);
+        for tab in &mut self.tabs {
+            for pane in &mut tab.panes {
+                pane.restyle();
+            }
+        }
+        if let Some(path) = &self.config
+            && let Err(e) = settings::save(path, &self.settings, keys)
+        {
+            eprintln!("lena: cannot save {}: {e}", path.display());
+        }
+    }
+
+    /// Picks a layout preset: Minimal closes the sidebar and keeps a short status bar, Terminal
+    /// only hides both, the others show both.
+    pub(crate) fn set_layout(&mut self, layout: settings::Layout) {
+        use settings::Layout::{Full, Minimal, TerminalOnly};
+        let full = !matches!(layout, Minimal | TerminalOnly);
+        self.settings.layout = layout;
+        self.settings.status_bar = layout != TerminalOnly;
+        self.settings.context_panel = layout == Full;
+        self.sidebar = full;
+        self.focus = layout == TerminalOnly;
+        self.changed(&["layout", "status-bar", "context-panel"]);
+    }
+
+    /// Changes the font size by `by` points, within the allowed range.
+    pub(crate) fn step_font_size(&mut self, by: f32) {
+        self.set_font_size(self.settings.font_size + by);
+    }
+
+    pub(crate) fn set_font_size(&mut self, size: f32) {
+        let size = size.round().clamp(theme::MIN_SIZE, theme::MAX_SIZE);
+        if size != self.settings.font_size {
+            self.settings.font_size = size;
+            self.changed(&["font-size"]);
+        }
+    }
+
+    /// Changes the window opacity by `by`, from 0.5 to 1.
+    // Only the window tests call this today.
+    #[cfg_attr(not(test), expect(dead_code))]
+    pub(crate) fn step_opacity(&mut self, by: f32) {
+        let opacity = ((self.settings.opacity + by) * 100.0).round() / 100.0;
+        self.settings.opacity = opacity.clamp(0.5, 1.0);
+        self.changed(&["opacity"]);
+    }
+
+    /// Whether each pane shows its caption: on in the settings, and not in Terminal only.
+    pub(crate) fn captions_shown(&self) -> bool {
+        self.settings.pane_captions && !self.focus
+    }
+
+    /// What the chrome takes from each side of the window.
+    pub(crate) fn insets(&self) -> chrome::Insets {
+        if self.focus {
+            chrome::Insets::NONE
+        } else {
+            chrome::Insets::new(self.sidebar, self.status_bar_shown(), chrome::context::shown(self))
+        }
+    }
+
+    /// Whether the status bar shows: on in the settings, and not in Terminal only.
+    pub(crate) fn status_bar_shown(&self) -> bool {
+        self.settings.status_bar && !self.focus
+    }
+
+    /// The tabs' indices in the order the sidebar and the top tabs show them.
+    pub(crate) fn order(&self) -> Vec<usize> {
+        self.groups.order(&self.tabs, self.settings.group_tabs)
+    }
+
+    /// Goes to the tab `by` places from the active one in the shown order, wrapping around.
+    pub(crate) fn step_tab(&mut self, by: isize) {
+        let order = self.order();
+        let n = order.len() as isize;
+        let at = order.iter().position(|&i| i == self.active).unwrap_or(0) as isize;
+        self.active = order[(at + by).rem_euclid(n) as usize];
+    }
+
+    /// Opens a tab after the active one, in the active tab's folder, and switches to it.
+    pub(crate) fn open_tab(&mut self) {
+        let here = self.tabs.get(self.active).and_then(|t| t.place.cwd.clone());
+        self.open_tab_with(Vec::new(), here);
+    }
+
+    /// Opens a tab after the active one in `here` (the app's folder when `None`) and switches
+    /// to it.
+    /// The tab joins the group for the project `here` is in.
+    pub(crate) fn open_tab_in(&mut self, here: Option<PathBuf>) {
+        let origin = groups::Origin::at(here.as_deref());
+        self.open_tab_with(Vec::new(), here);
+        self.tabs[self.active].group.id = self.groups.for_origin(origin);
+    }
+
+    /// Opens a tab after the active one running `argv` (an `ssh` command, say) and switches to it.
+    pub(crate) fn open_tab_running(&mut self, argv: Vec<String>) {
+        self.open_tab_with(argv, None);
+    }
+
+    pub(crate) fn open_tab_with(&mut self, argv: Vec<String>, here: Option<PathBuf>) {
+        let mut tab = Tab::new(argv, here, self.tabs[self.active].requested.get());
+        tab.scrollback = self.settings.scrollback;
+        tab.group.id = self.current_group();
+        if let Some(wake) = &self.wake {
+            tab.start(wake.clone());
+        }
+        self.active += 1;
+        self.tabs.insert(self.active, tab);
+        self.hovered = None;
+        self.watch();
+    }
+
+    /// Opens a tab after the active one attached to server session `id`, and switches to it.
+    pub(crate) fn attach_tab(&mut self, id: u64) {
+        let mut tab = Tab::new(Vec::new(), None, self.tabs[self.active].requested.get());
+        tab.scrollback = self.settings.scrollback;
+        tab.panes[0].session = Some(id);
+        if let Some(wake) = &self.wake {
+            tab.start(wake.clone());
+        }
+        self.active += 1;
+        self.tabs.insert(self.active, tab);
+        self.hovered = None;
+        self.watch();
+    }
+
+    /// Closes tab `i`, ending its shell; false when it is the last one, which leaves the window
+    /// with nothing to show.
+    pub(crate) fn close(&mut self, i: usize) -> bool {
+        if self.tabs.len() == 1 {
+            return false;
+        }
+        if i < self.tabs.len() {
+            self.tabs.remove(i);
+            self.hovered = None;
+            if self.active > i || self.active == self.tabs.len() {
+                self.active -= 1;
+            }
+            self.watch();
+        }
+        true
+    }
+
+    /// Opens the settings, closing the help overlay or a picker first: one modal at a time.
+    pub(crate) fn open_settings(&mut self) {
+        self.help = None;
+        self.picker = None;
+        self.modal = true;
+    }
+
+    /// [`Self::close`], quitting after the last tab.
+    pub(crate) fn close_or_quit(&mut self, i: usize, tx: &mut Tx) {
+        if !self.close(i) {
+            self.ending = true;
+            tx.quit();
+        }
+    }
+
+    /// Tells the probe which shells to sample.
+    pub(crate) fn watch(&self) {
+        if let Some(probe) = &self.probe {
+            probe.watch(self.tabs.iter().flat_map(Tab::pids).collect());
+        }
+    }
+
+    /// Opens `tool` in a pane split off the active tab's focused pane in `split`'s direction, or
+    /// closes it when the tab already shows it.
+    pub(crate) fn open_tool(&mut self, tool: Tool, split: Split) {
+        self.tabs[self.active].open_tool(tool, split, self.wake.as_ref());
+        self.watch();
+    }
+}
+
+/// The room for the panes in a window of `w` × `h` points, inside what the chrome takes, in the
+/// body's own points.
+pub(crate) fn body_area((w, h): (f32, f32), i: chrome::Insets) -> Rect {
+    [
+        0.0,
+        0.0,
+        (w - i.left - i.right).max(0.0),
+        (h - i.top - i.bottom).max(0.0),
+    ]
+}
+
+/// The room for the panes with the sidebar (else the tab row), the status bar and the context
+/// panel as given.
+pub(crate) fn area_with(size: (f32, f32), sidebar: bool, status_bar: bool, context: bool) -> Rect {
+    body_area(size, chrome::Insets::new(sidebar, status_bar, context))
+}
+
+/// The grid that fits a window of `w` × `h` points with a single pane and the status bar.
+pub(crate) fn grid_size(size: (f32, f32), sidebar: bool) -> (u16, u16) {
+    panes::cells(area_with(size, sidebar, true, false))
+}
+
+/// Points the settings at the theme, the font and the window opacity, which the terminal
+/// threads read too.
+pub(crate) fn apply(settings: &Settings) {
+    theme::set_theme(settings.theme);
+    theme::set_font(settings.font, settings.font_size);
+    theme::set_opacity(settings.opacity);
+    theme::set_translucent(settings.translucent_chrome);
+    tab::LIGATURES.store(settings.ligatures, std::sync::atomic::Ordering::Relaxed);
+    shell::ENABLED.store(settings.shell_integration, std::sync::atomic::Ordering::Relaxed);
+    links::set_issue_url(settings.issue_url.clone());
+}
+
+pub(crate) fn init() -> State {
+    let mut s = State {
+        // Scenes and tests draw an opaque window, so they don't depend on the desktop behind.
+        settings: Settings {
+            opacity: 1.0,
+            ..Settings::default()
+        },
+        tabs: vec![Tab::new(Vec::new(), None, grid_size(SIZE, true))],
+        active: 0,
+        system: System::default(),
+        probing: true,
+        probe: None,
+        wake: None,
+        title: String::new(),
+        channels: Vec::new(),
+        sidebar: true,
+        focus: false,
+        lights: false,
+        hovered: None,
+        over_close: None,
+        modal: false,
+        section: chrome::settings::Section::default(),
+        config: None,
+        picker: None,
+        help: None,
+        monitor: sysmon::Monitor::default(),
+        docker: docker::Docker::default(),
+        update: update::Status::default(),
+        check: None,
+        hosts: hosts::Hosts::default(),
+        vault: passwords::Vault::default(),
+        ending: false,
+        groups: groups::Groups::default(),
+        notice: None,
+    };
+    s.groups.sync(&mut s.tabs);
+    s
+}
