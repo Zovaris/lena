@@ -29,6 +29,8 @@ pub enum Action {
     ToggleSidebar,
     /// Shows or hides the context panel on the right.
     ContextPanel,
+    /// Shows or hides the status bar.
+    StatusBar,
     /// Hides the sidebar, title bar and status bar, leaving the terminal; again restores them.
     FocusMode,
     Settings,
@@ -298,6 +300,7 @@ pub const ACTIONS: &[Entry] = &[
     unbound(A::Tool(Tool::Btop), "Open btop"),
     entry(A::ToggleSidebar, "Toggle sidebar", Chord::cmd(Char('b'))),
     entry(A::ContextPanel, "Toggle context panel", Chord::cmd(Char('b')).shift()),
+    entry(A::StatusBar, "Toggle status bar", Chord::cmd(Char('j')).shift()),
     entry(A::FocusMode, "Toggle focus mode", Chord::cmd(Char('.'))),
     entry(A::Settings, "Settings", Chord::cmd(Char(','))),
     entry(A::Help, "Keyboard shortcuts and help", Chord::cmd(Char('/'))),
@@ -399,7 +402,7 @@ pub fn category(action: Action) -> Category {
         A::ClosePane | A::Split(_) | A::Focus(_) | A::Resize(_) | A::Zoom | A::RotatePanes | A::Drawer | A::Tool(_) => {
             C::Panes
         }
-        A::ToggleSidebar | A::ContextPanel | A::FocusMode => C::Window,
+        A::ToggleSidebar | A::ContextPanel | A::StatusBar | A::FocusMode => C::Window,
         A::Find | A::FindNext | A::FindPrev => C::Search,
         A::Copy | A::Paste | A::PastePassword | A::CopyMode | A::QuickSelect => C::Clipboard,
         A::ScrollPage(_)
@@ -494,6 +497,7 @@ mod tests {
         assert_eq!(cmd(Key::Command('9')), Some(A::LastTab));
         assert_eq!(cmd(Key::Command('.')), Some(A::FocusMode));
         assert_eq!(cmd(Key::Command('B')), Some(A::ContextPanel));
+        assert_eq!(cmd(Key::Command('J')), Some(A::StatusBar));
         assert_eq!(cmd(Key::Command('p')), Some(A::Projects));
         assert_eq!(cmd(Key::Command('P')), Some(A::Palette));
         assert_eq!(cmd(Key::Command('j')), Some(A::Drawer));

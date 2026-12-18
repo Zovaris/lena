@@ -752,6 +752,10 @@ impl State {
             Action::MoveTab(by) => self.move_tab_by(by),
             Action::ToggleSidebar => self.sidebar = !self.sidebar,
             Action::ContextPanel => chrome::context::toggle(self),
+            Action::StatusBar => {
+                self.settings.status_bar = !self.settings.status_bar;
+                self.changed(&["status-bar"]);
+            }
             Action::FocusMode => {
                 self.focus = !self.focus;
                 self.hovered = None;
@@ -2042,9 +2046,13 @@ mod tests {
         };
         let open = full(true);
         assert!(open.presented("context-ip-local").is_some());
-        assert!(open.presented("network").is_none(), "not twice");
+        assert!(open.presented("tailscale-ip").is_none(), "not twice");
         let closed = full(false);
-        assert!(closed.presented("network").is_some(), "back in the bar");
+        assert!(closed.presented("tailscale-ip").is_some(), "back in the bar");
+        assert!(
+            closed.presented("local-ip").is_some(),
+            "both addresses, each its own part"
+        );
     }
 
     #[test]

@@ -21,17 +21,19 @@ pub enum Section {
     Theme,
     Font,
     Terminal,
+    StatusBar,
     Shortcuts,
     SshHosts,
     Passwords,
 }
 
 impl Section {
-    pub const ALL: [Section; 7] = [
+    pub const ALL: [Section; 8] = [
         Section::Layout,
         Section::Theme,
         Section::Font,
         Section::Terminal,
+        Section::StatusBar,
         Section::Shortcuts,
         Section::SshHosts,
         Section::Passwords,
@@ -43,6 +45,7 @@ impl Section {
             Section::Theme => "Theme",
             Section::Font => "Font",
             Section::Terminal => "Terminal",
+            Section::StatusBar => "Status bar",
             Section::Shortcuts => "Shortcuts",
             Section::SshHosts => "Hosts",
             Section::Passwords => "Passwords",
@@ -55,6 +58,7 @@ impl Section {
             Section::Theme => "theme",
             Section::Font => "font",
             Section::Terminal => "terminal",
+            Section::StatusBar => "status-bar",
             Section::Shortcuts => "shortcuts",
             Section::SshHosts => "hosts",
             Section::Passwords => "passwords",
@@ -67,6 +71,7 @@ impl Section {
             Section::Theme => &icons::PALETTE,
             Section::Font => &icons::TYPE,
             Section::Terminal => &icons::SQUARE_TERMINAL,
+            Section::StatusBar => &icons::PANEL_BOTTOM,
             Section::Shortcuts => &icons::KEYBOARD,
             Section::SshHosts => &icons::SERVER,
             Section::Passwords => &icons::KEY_ROUND,
@@ -151,6 +156,7 @@ pub fn view(s: &State) -> Option<El> {
         Section::Theme => theme_section(s),
         Section::Font => font(s),
         Section::Terminal => terminal(s),
+        Section::StatusBar => status_bar(s),
         Section::Shortcuts => shortcuts(),
         Section::SshHosts => super::hosts::section(s),
         Section::Passwords => super::passwords::section(s),
@@ -529,6 +535,78 @@ fn terminal(s: &State) -> El {
                 "{rows} rows per pane. Set `scrollback` in ~/.config/terminal/config; new panes use it."
             )),
         ))
+}
+
+/// A switch per part of the status bar, under the bar's own switch.
+fn status_bar(s: &State) -> El {
+    let items = crate::settings::Item::ALL.into_iter().map(|item| {
+        let on = s.settings.status_items.shows(item);
+        let (name, about) = item.label();
+        switch(item.key().to_string(), name, Some(about), on, move |s: &mut State| {
+            let on = s.settings.status_items.shows(item);
+            s.settings.status_items.set(item, !on);
+            s.changed(&[item.key()]);
+        })
+    });
+    rune::col()
+        .w_full()
+        .child(switch(
+            "status-bar".into(),
+            "Status bar",
+            Some("⇧⌘J shows or hides it"),
+            s.settings.status_bar,
+            |s: &mut State| {
+                s.settings.status_bar = !s.settings.status_bar;
+                s.changed(&["status-bar"]);
+            },
+        ))
+        .children(items)
+}
+
+/// A setting that is on or off, with a line under its name: its name and what it does, then a
+/// switch.
+fn switch(
+    key: String,
+    name: &'static str,
+    about: Option<&'static str>,
+    on: bool,
+    flip: impl Fn(&mut State) + 'static,
+) -> El {
+    let knob = el()
+        .w(14.0)
+        .h(14.0)
+        .radius(7.0)
+        .fill(color(if on { p().bar } else { p().dim }));
+    let track = row()
+        .w(34.0)
+        .h(20.0)
+        .padding(2.0)
+        .radius(10.0)
+        .fill(color(if on { p().accent } else { p().raised }))
+        .border(1.0, color(if on { p().accent } else { p().line2 }))
+        .center_y()
+        .children(on.then(|| el().grow(1.0)))
+        .child(knob);
+    row()
+        .key(key)
+        .w_full()
+        .min_h(40.0)
+        .py(4.0)
+        .gap(12.0)
+        .center_y()
+        .border_sides([1.0, 0.0, 0.0, 0.0], color(p().line))
+        .role("switch")
+        .checked(on)
+        .label(name)
+        .on_press(flip)
+        .child(
+            rune::col()
+                .grow(1.0)
+                .shrink()
+                .child(text(name).font(ui(13.0, 400.0)).color(color(p().fg)))
+                .children(about.map(|a| text(a).font(ui(12.0, 400.0)).color(color(p().faint)).max_lines(2))),
+        )
+        .child(track)
 }
 
 /// Every action and its shortcut, from the same table the keys, the palette and the help

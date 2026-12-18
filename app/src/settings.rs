@@ -16,6 +16,9 @@
 //! - `opacity = 0.95` is how opaque the window background is, from 0.5 to 1, over a blur of
 //!   the desktop; text stays opaque.
 //! - `show-ip = off` masks the IP addresses in the status bar.
+//! - `status-folder`, `status-git`, `status-pr`, `status-docker`, `status-local-ip`,
+//!   `status-tailscale-ip`, `status-cpu`, `status-memory`, `status-battery`, `status-clock`:
+//!   `off` hides that part of the status bar; all show by default.
 //! - `ssh-tint = #3a3034` tints the window while the active tab is on SSH; `off` keeps the
 //!   normal background, `theme` (default) takes the theme's tint.
 //! - `scrollback = 10000` is how many rows of history each tab keeps; `0` keeps none. A change
@@ -68,6 +71,99 @@ impl Layout {
     }
 }
 
+/// The parts of the status bar, each with its own switch (`status-<name> = off` hides it).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Item {
+    Folder,
+    Git,
+    PullRequest,
+    Docker,
+    LocalIp,
+    TailscaleIp,
+    Cpu,
+    Memory,
+    Battery,
+    Clock,
+}
+
+impl Item {
+    pub const ALL: [Item; 10] = [
+        Item::Folder,
+        Item::Git,
+        Item::PullRequest,
+        Item::Docker,
+        Item::LocalIp,
+        Item::TailscaleIp,
+        Item::Cpu,
+        Item::Memory,
+        Item::Battery,
+        Item::Clock,
+    ];
+
+    /// Its config key.
+    pub fn key(self) -> &'static str {
+        match self {
+            Item::Folder => "status-folder",
+            Item::Git => "status-git",
+            Item::PullRequest => "status-pr",
+            Item::Docker => "status-docker",
+            Item::LocalIp => "status-local-ip",
+            Item::TailscaleIp => "status-tailscale-ip",
+            Item::Cpu => "status-cpu",
+            Item::Memory => "status-memory",
+            Item::Battery => "status-battery",
+            Item::Clock => "status-clock",
+        }
+    }
+
+    /// Its name in the settings, and what it shows.
+    pub fn label(self) -> (&'static str, &'static str) {
+        match self {
+            Item::Folder => ("Folder", "The focused pane's folder, or the SSH host"),
+            Item::Git => (
+                "Git branch and changes",
+                "The branch, its worktree and the changed files",
+            ),
+            Item::PullRequest => ("Pull request", "The branch's pull request and its checks, from gh"),
+            Item::Docker => ("Docker", "How many containers run"),
+            Item::LocalIp => ("Local IP address", "The machine's address on the local network"),
+            Item::TailscaleIp => ("Tailscale IP address", "While Tailscale is connected"),
+            Item::Cpu => ("CPU", "Use across all cores"),
+            Item::Memory => ("Memory", "Used over installed"),
+            Item::Battery => ("Battery", "Charge, in the warning color when low"),
+            Item::Clock => ("Clock", "The time, and the date in the Full layout"),
+        }
+    }
+
+    fn bit(self) -> u16 {
+        1 << Item::ALL.iter().position(|i| *i == self).unwrap_or(0)
+    }
+}
+
+/// Which parts of the status bar show; all of them by default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Items(u16);
+
+impl Default for Items {
+    fn default() -> Self {
+        Items(u16::MAX)
+    }
+}
+
+impl Items {
+    pub fn shows(self, item: Item) -> bool {
+        self.0 & item.bit() != 0
+    }
+
+    pub fn set(&mut self, item: Item, on: bool) {
+        if on {
+            self.0 |= item.bit();
+        } else {
+            self.0 &= !item.bit();
+        }
+    }
+}
+
 /// The SSH tint: the theme's, none, or a color of the user's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Tint {
@@ -87,6 +183,8 @@ pub struct Settings {
     /// Whether the grid draws ligatures.
     pub ligatures: bool,
     pub status_bar: bool,
+    /// The parts of the status bar that show.
+    pub status_items: Items,
     /// Whether the context panel shows on the right.
     pub context_panel: bool,
     /// Whether the sidebar groups tabs by project.
@@ -116,6 +214,7 @@ impl Default for Settings {
             font_size: theme::DEFAULT_SIZE,
             ligatures: true,
             status_bar: true,
+            status_items: Items::default(),
             context_panel: false,
             group_tabs: true,
             pane_captions: true,
@@ -203,6 +302,13 @@ impl Settings {
                     Ok(o) if (0.5..=1.0).contains(&o) => s.opacity = o,
                     _ => bad("a number from 0.5 to 1"),
                 },
+                (key, v) if key.starts_with("status-") && Item::ALL.iter().any(|i| i.key() == key) => {
+                    let item = Item::ALL.into_iter().find(|i| i.key() == key).expect("known");
+                    match flag(v) {
+                        Some(on) => s.status_items.set(item, on),
+                        None => bad("`on` or `off`"),
+                    }
+                }
                 (key, _) => warn(n + 1, &format!("unknown setting `{key}`")),
             }
         }
@@ -236,7 +342,7 @@ impl Settings {
             "shell-integration" => on(self.shell_integration),
             "persist-sessions" => on(self.persist_sessions),
             "opacity" => trim(self.opacity),
-            _ => return None,
+            key => on(self.status_items.shows(Item::ALL.into_iter().find(|i| i.key() == key)?)),
         })
     }
 }
@@ -437,6 +543,16 @@ mod tests {
         assert!(!parse("shell-integration = off").0.shell_integration);
         let (s, warned) = parse("shell-integration = later");
         assert_eq!((s.shell_integration, warned), (true, vec![1]));
+    }
+
+    #[test]
+    fn status_bar_parts_turn_off_one_by_one() {
+        let (s, warned) = parse("status-local-ip = off\nstatus-git = off\nstatus-cpu = maybe");
+        assert_eq!(warned, vec![3]);
+        assert!(!s.status_items.shows(Item::LocalIp) && !s.status_items.shows(Item::Git));
+        assert!(s.status_items.shows(Item::TailscaleIp) && s.status_items.shows(Item::Cpu));
+        assert_eq!(s.value("status-git").as_deref(), Some("off"));
+        assert_eq!(s.value("status-clock").as_deref(), Some("on"));
     }
 
     #[test]
