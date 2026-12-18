@@ -18,11 +18,37 @@ const MIN_MACOS: &str = "13.0";
 /// Icon sizes in points; each is written at 1x and 2x.
 const ICON_SIZES: &[u32] = &[16, 32, 128, 256, 512];
 
-/// Builds `target/release/<APP_NAME>.app`; returns its path.
-pub fn bundle(root: &Path) -> Result<PathBuf, String> {
-    run(Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
-        .current_dir(root)
-        .args(["build", "--release", "-p", EXECUTABLE]))?;
+/// The CPU targets of a universal build.
+const UNIVERSAL: [&str; 2] = ["aarch64-apple-darwin", "x86_64-apple-darwin"];
+
+/// Builds `target/release/<APP_NAME>.app` for this Mac's CPU, or for both Apple silicon and
+/// Intel with `universal` (the executable is joined with `lipo`); returns its path.
+pub fn bundle(root: &Path, universal: bool) -> Result<PathBuf, String> {
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+    let exe = if universal {
+        let mut lipo = Command::new("lipo");
+        lipo.arg("-create");
+        for target in UNIVERSAL {
+            run(Command::new(&cargo).current_dir(root).args([
+                "build",
+                "--release",
+                "-p",
+                EXECUTABLE,
+                "--target",
+                target,
+            ]))?;
+            lipo.arg(root.join(format!("target/{target}/release/{EXECUTABLE}")));
+        }
+        let out = root.join(format!("target/release/{EXECUTABLE}-universal"));
+        mkdir(out.parent().unwrap())?;
+        run(lipo.arg("-output").arg(&out))?;
+        out
+    } else {
+        run(Command::new(&cargo)
+            .current_dir(root)
+            .args(["build", "--release", "-p", EXECUTABLE]))?;
+        root.join(format!("target/release/{EXECUTABLE}"))
+    };
     let app = root.join(format!("target/release/{APP_NAME}.app"));
     if app.exists() {
         std::fs::remove_dir_all(&app).map_err(|e| format!("{}: {e}", app.display()))?;
@@ -36,10 +62,7 @@ pub fn bundle(root: &Path) -> Result<PathBuf, String> {
     ] {
         mkdir(&dir)?;
     }
-    copy(
-        &root.join(format!("target/release/{EXECUTABLE}")),
-        &contents.join("MacOS").join(EXECUTABLE),
-    )?;
+    copy(&exe, &contents.join("MacOS").join(EXECUTABLE))?;
     let version = package_version(&root.join("app/Cargo.toml"))?;
     write(&contents.join("Info.plist"), &info_plist(&version))?;
     write(&contents.join("PkgInfo"), "APPL????")?;
@@ -63,7 +86,7 @@ pub fn bundle(root: &Path) -> Result<PathBuf, String> {
 
 /// Builds the bundle and copies it to `~/Applications`; returns the installed path.
 pub fn install(root: &Path) -> Result<PathBuf, String> {
-    let app = bundle(root)?;
+    let app = bundle(root, false)?;
     let home = std::env::var_os("HOME").ok_or("HOME is not set")?;
     let dir = Path::new(&home).join("Applications");
     mkdir(&dir)?;
@@ -124,7 +147,7 @@ fn escape(s: &str) -> String {
 }
 
 /// The `version` in the `[package]` table of the manifest at `path`.
-fn package_version(path: &Path) -> Result<String, String> {
+pub fn package_version(path: &Path) -> Result<String, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     text.lines()
         .find_map(|l| l.strip_prefix("version = \"")?.strip_suffix('"'))
@@ -159,7 +182,7 @@ fn icon(svg: &Path, icns: &Path) -> Result<(), String> {
     std::fs::remove_dir_all(&set).map_err(|e| e.to_string())
 }
 
-fn mkdir(dir: &Path) -> Result<(), String> {
+pub fn mkdir(dir: &Path) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))
 }
 
@@ -169,12 +192,12 @@ fn copy(from: &Path, to: &Path) -> Result<(), String> {
         .map_err(|e| format!("{} -> {}: {e}", from.display(), to.display()))
 }
 
-fn write(path: &Path, text: &str) -> Result<(), String> {
+pub fn write(path: &Path, text: &str) -> Result<(), String> {
     std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// Runs `cmd` quietly, failing with its output when it fails.
-fn run(cmd: &mut Command) -> Result<(), String> {
+pub fn run(cmd: &mut Command) -> Result<(), String> {
     let out = cmd.output().map_err(|e| format!("{cmd:?}: {e}"))?;
     if out.status.success() {
         Ok(())
