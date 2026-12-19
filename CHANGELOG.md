@@ -58,3 +58,8 @@ hoc and not notarized.
 
 - Homebrew cask in `sthbryan/tap`, an `install.sh` that checks the release's checksums, and a
   once-a-day update check that shows the upgrade command (`update-check = off` to disable).
+
+### Development
+
+- `scripts/bench/idle.sh` measures what a built Lena.app costs at idle (CPU time, wakeups and
+  memory footprint over a minute) or while a shell prints two million lines, in a throwaway HOME.
