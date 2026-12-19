@@ -22,6 +22,10 @@ const SLOW: Duration = Duration::from_secs(10);
 /// the system for purgeable space, the probe's most costly reading.
 const DISK: Duration = Duration::from_secs(60);
 
+/// How often the IP addresses are read again when the system reports no network change, for a
+/// change it misses (a VPN that comes up without moving the default route).
+const ADDRESSES: Duration = Duration::from_secs(60);
+
 /// How long a folder's git state is kept while its shell stays there running the same program.
 const GIT_FOR: Duration = Duration::from_secs(10);
 
@@ -58,6 +62,8 @@ enum Msg {
     Mode(Mode),
     /// Whether to read the network rate.
     Rate(bool),
+    /// The network changed: read the addresses again.
+    Network,
 }
 
 /// Where one shell is and what it runs.
@@ -253,6 +259,7 @@ impl Probe {
                             mode = next;
                         }
                         Msg::Rate(on) => rate = on,
+                        Msg::Network => sampler.network = None,
                     }
                 }
                 let report = sampler.sample(&pids, mode, rate, last.as_ref());
@@ -278,6 +285,11 @@ impl Probe {
     /// Samples these shells from now on, starting with a report right away.
     pub fn watch(&self, pids: Vec<u32>) {
         let _ = self.msgs.send(Msg::Watch(pids));
+    }
+
+    /// Reads the IP addresses again right away, after the system reported a network change.
+    pub fn network_changed(&self) {
+        let _ = self.msgs.send(Msg::Network);
     }
 
     /// Reads the network rate only while `on`, when the status bar shows it.
@@ -316,6 +328,9 @@ struct Sampler {
     prs: crate::pr::Prs,
     /// The readings that need a program, and when they were taken.
     slow: Option<(std::time::Instant, System)>,
+    /// The IP addresses, and when they were read: again when the network changes, or after
+    /// [`ADDRESSES`].
+    network: Option<(std::time::Instant, Network)>,
     /// The startup disk's free and total bytes, and when they were read.
     disk: Option<(std::time::Instant, Option<(u64, u64)>)>,
     /// Installed memory, which does not change while the app runs.
@@ -333,6 +348,7 @@ impl Sampler {
     fn stale(&mut self) {
         self.slow = None;
         self.disk = None;
+        self.network = None;
         self.gits.clear();
     }
 
@@ -360,7 +376,15 @@ impl Sampler {
         if self.disk.as_ref().is_none_or(|(at, _)| now.duration_since(*at) >= DISK) {
             self.disk = Some((now, disk()));
         }
+        if self
+            .network
+            .as_ref()
+            .is_none_or(|(at, _)| now.duration_since(*at) >= ADDRESSES)
+        {
+            self.network = Some((now, network()));
+        }
         let mut system = self.slow.as_ref().map(|(_, s)| s.clone()).unwrap_or_default();
+        system.network = self.network.as_ref().map(|(_, n)| n.clone()).unwrap_or_default();
         system.disk = self.disk.and_then(|(_, d)| d);
         if self.sys.is_none() {
             self.sys = sysinfo::System::new().ok();
@@ -514,7 +538,7 @@ fn foreground(_: &[u32]) -> BTreeMap<u32, u32> {
     BTreeMap::new()
 }
 
-/// The readings that need a program; `memsize` is the installed memory.
+/// The readings that need a program but the addresses; `memsize` is the installed memory.
 fn slow(memsize: Option<u64>) -> System {
     let ram = run("vm_stat", &[])
         .zip(memsize)
@@ -530,7 +554,6 @@ fn slow(memsize: Option<u64>) -> System {
         battery,
         containers,
         ports,
-        network: network(),
         ..System::default()
     }
 }
