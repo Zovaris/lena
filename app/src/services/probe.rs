@@ -26,8 +26,17 @@ const DISK: Duration = Duration::from_secs(60);
 /// change it misses (a VPN that comes up without moving the default route).
 const ADDRESSES: Duration = Duration::from_secs(60);
 
-/// How long a folder's git state is kept while its shell stays there running the same program.
+/// How long a folder's git state is kept while its shell stays there running the same program,
+/// when its work tree can't be watched.
 const GIT_FOR: Duration = Duration::from_secs(10);
+
+/// How long a watched work tree's git state is kept when nothing in it changes, in case the
+/// system drops an event.
+const GIT_WATCHED_FOR: Duration = Duration::from_secs(60);
+
+/// How long a watched work tree's git state is kept after a file outside `.git` changed, so a
+/// build writing many files reads it at most this often.
+const GIT_EDITED_FOR: Duration = Duration::from_secs(5);
 
 /// How much longer every period is while the window is on screen but another app has focus.
 const UNFOCUSED: u32 = 3;
@@ -337,6 +346,9 @@ struct Sampler {
     memsize: Option<u64>,
     /// Each folder's git state, and when it was read.
     gits: BTreeMap<PathBuf, (std::time::Instant, Option<Git>)>,
+    /// The work trees watched for changes, so their git state is read again when one comes
+    /// rather than on a timer.
+    trees: Trees,
     /// Each shell's folder and foreground program in the last sample: when either changes,
     /// the folder's git state is read again.
     seen: BTreeMap<u32, (Option<PathBuf>, Option<u32>)>,
@@ -453,17 +465,48 @@ impl Sampler {
                 self.seen.insert(*pid, state);
             }
         }
-        // While hidden a folder's git state is kept however old it is, and one the shell moved
-        // to waits until the window shows.
-        let git_for = GIT_FOR * mode.stretch();
+        // While hidden a folder's git state is kept however old it is or whatever changed in
+        // it, and one the shell moved to waits until the window shows.
         let hidden = mode == Mode::Hidden;
-        self.gits
-            .retain(|dir, (at, _)| (hidden || now.duration_since(*at) < git_for) && cwds.values().any(|c| c == dir));
+        let (git_dirs, edited) = if hidden {
+            (BTreeSet::new(), BTreeSet::new())
+        } else {
+            self.trees.take()
+        };
+        let (git_for, edited_for) = (GIT_FOR * mode.stretch(), GIT_EDITED_FOR * mode.stretch());
+        let trees = &self.trees;
+        self.gits.retain(|dir, (at, git)| {
+            let age = now.duration_since(*at);
+            let root = git.as_ref().map(|g| g.root.as_path()).filter(|r| trees.watches(r));
+            let fresh = hidden
+                || match root {
+                    // A watched work tree: read again when its `.git` changed (a commit, a
+                    // checkout, a fetch), soon after one of its files changed, or after a long
+                    // while.
+                    Some(root) => {
+                        !git_dirs.contains(root)
+                            && !(edited.contains(root) && age >= edited_for)
+                            && age < GIT_WATCHED_FOR
+                    }
+                    None => age < git_for,
+                };
+            // An edit not read yet is kept for the next sample.
+            if fresh && root.is_some_and(|r| edited.contains(r)) {
+                trees.touch(root.into_iter().map(Path::to_path_buf).collect());
+            }
+            fresh && cwds.values().any(|c| c == dir)
+        });
         for cwd in cwds.values().filter(|_| !hidden) {
             if !self.gits.contains_key(cwd) {
                 self.gits.insert(cwd.clone(), (now, git_state(cwd)));
             }
         }
+        self.trees.follow(
+            self.gits
+                .values()
+                .filter_map(|(_, g)| Some(g.as_ref()?.root.clone()))
+                .collect(),
+        );
         let branches: Vec<(PathBuf, String)> = self
             .gits
             .values()
@@ -499,10 +542,111 @@ impl Sampler {
     }
 }
 
-/// The folder's git state, from `git status` and `git rev-parse`.
+/// The work trees watched with FSEvents, and those with a change not read yet.
+#[derive(Default)]
+struct Trees {
+    /// `None` once the system refused a watcher: every work tree is then read on a timer.
+    watcher: Option<Option<notify::RecommendedWatcher>>,
+    watched: BTreeSet<PathBuf>,
+    changes: std::sync::Arc<std::sync::Mutex<Changes>>,
+}
+
+/// The work trees with a change in `.git`, and with a change to their files, since the last
+/// sample; with the trees watched, to tell which one a path is in.
+#[derive(Default)]
+struct Changes {
+    trees: Vec<PathBuf>,
+    git_dirs: BTreeSet<PathBuf>,
+    edited: BTreeSet<PathBuf>,
+}
+
+impl Changes {
+    fn note(&mut self, path: &Path) {
+        // The deepest tree holding the path: a nested repository's own.
+        let Some(root) = self
+            .trees
+            .iter()
+            .filter(|t| path.starts_with(t))
+            .max_by_key(|t| t.as_os_str().len())
+        else {
+            return;
+        };
+        let set = if path.strip_prefix(root).is_ok_and(|rest| rest.starts_with(".git")) {
+            &mut self.git_dirs
+        } else {
+            &mut self.edited
+        };
+        if !set.contains(root) {
+            set.insert(root.clone());
+        }
+    }
+}
+
+impl Trees {
+    fn changes(&self) -> std::sync::MutexGuard<'_, Changes> {
+        self.changes.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn watches(&self, root: &Path) -> bool {
+        self.watched.contains(root)
+    }
+
+    /// The trees whose `.git` changed and those whose files changed, since the last take.
+    fn take(&self) -> (BTreeSet<PathBuf>, BTreeSet<PathBuf>) {
+        let mut changes = self.changes();
+        (
+            std::mem::take(&mut changes.git_dirs),
+            std::mem::take(&mut changes.edited),
+        )
+    }
+
+    /// Puts back edits that weren't read yet.
+    fn touch(&self, roots: Vec<PathBuf>) {
+        self.changes().edited.extend(roots);
+    }
+
+    /// Watches exactly these work trees from now on.
+    fn follow(&mut self, roots: BTreeSet<PathBuf>) {
+        use notify::Watcher;
+        if roots == self.watched {
+            return;
+        }
+        let changes = self.changes.clone();
+        let watcher = self.watcher.get_or_insert_with(|| {
+            notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+                if let Ok(event) = event {
+                    let mut changes = changes.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                    for path in &event.paths {
+                        changes.note(path);
+                    }
+                }
+            })
+            .ok()
+        });
+        let Some(watcher) = watcher else { return };
+        for gone in self.watched.difference(&roots) {
+            let _ = watcher.unwatch(gone);
+        }
+        let mut watched = BTreeSet::new();
+        for root in roots {
+            if self.watched.contains(&root) || watcher.watch(&root, notify::RecursiveMode::Recursive).is_ok() {
+                watched.insert(root);
+            }
+        }
+        self.changes().trees = watched.iter().cloned().collect();
+        self.watched = watched;
+    }
+}
+
+/// The folder's git state, from `git status` and `git rev-parse`. Neither writes to the
+/// repository (`--no-optional-locks` keeps `status` from refreshing the index), so reading it
+/// does not count as a change to its watched work tree.
 fn git_state(cwd: &Path) -> Option<Git> {
     let dir = cwd.to_str()?;
-    let status = run("git", &["-C", dir, "status", "--porcelain=v2", "--branch"])?;
+    let status = run(
+        "git",
+        &["--no-optional-locks", "-C", dir, "status", "--porcelain=v2", "--branch"],
+    )?;
     let dirs = run(
         "git",
         &[
@@ -836,6 +980,33 @@ mod tests {
     fn an_unfocused_window_samples_less_often() {
         assert_eq!(Mode::Active.stretch(), 1);
         assert_eq!(Mode::Unfocused.stretch(), UNFOCUSED);
+    }
+
+    #[test]
+    fn changes_tell_git_from_edits_in_the_deepest_watched_tree() {
+        let mut changes = Changes {
+            trees: vec![PathBuf::from("/w/app"), PathBuf::from("/w/app/vendor/lib")],
+            ..Changes::default()
+        };
+        changes.note(Path::new("/w/app/.git/refs/heads/main"));
+        changes.note(Path::new("/w/app/src/main.rs"));
+        changes.note(Path::new("/w/app/vendor/lib/.git/index"));
+        changes.note(Path::new("/elsewhere/file"));
+        assert_eq!(
+            changes.git_dirs,
+            BTreeSet::from([PathBuf::from("/w/app"), PathBuf::from("/w/app/vendor/lib")])
+        );
+        assert_eq!(changes.edited, BTreeSet::from([PathBuf::from("/w/app")]));
+    }
+
+    #[test]
+    fn a_tree_with_a_git_change_is_read_again_and_one_with_edits_waits() {
+        let trees = Trees::default();
+        trees.changes().git_dirs.insert(PathBuf::from("/w/app"));
+        trees.touch(vec![PathBuf::from("/w/other")]);
+        let (git_dirs, edited) = trees.take();
+        assert!(git_dirs.contains(Path::new("/w/app")) && edited.contains(Path::new("/w/other")));
+        assert_eq!(trees.take(), (BTreeSet::new(), BTreeSet::new()));
     }
 
     #[test]
