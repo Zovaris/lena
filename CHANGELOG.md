@@ -33,6 +33,9 @@ hoc and not notarized.
 - Status bar with switchable parts: SSH host, folder, branch, changes, pull request and checks,
   running command, waiting agent, Docker, network, IP addresses, CPU, memory, disk, battery and
   clock.
+- The branch and changes follow the repository through file system events: a commit, checkout
+  or fetch shows at once and an edited file within 5 seconds, and a quiet repository runs no
+  `git` at all (once a minute at most, in case an event is missed).
 - Themes (Graphite, Graphite Light, Rosé Pine, Ayu), a translucent window and chrome, and a
   settings window with presets.
 - Project picker (⌘P), command palette (⌘⇧P) and a searchable shortcuts overlay (⌘/).

@@ -13,6 +13,7 @@ frame-profile = ["tooling", "rune/frame-profile"]
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 ghostty-vt = { workspace = true }
 nix = { version = "0.32", default-features = false, features = ["socket", "user"] }
+notify = { version = "9", default-features = false, features = ["macos_fsevent"] }
 portable-pty = { workspace = true }
 rune = { workspace = true, features = ["macos-backdrop"] }
 rune-i18n = { workspace = true }
