@@ -95,6 +95,8 @@ fn main() {
         .transparent(true)
         .on_ime(on_ime)
         .on_close(on_close)
+        .on_visibility(on_visibility)
+        .on_focus(on_focus)
         .settle_ready(Duration::from_secs(5), |s: &State| {
             s.tabs[s.active]
                 .panes

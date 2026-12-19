@@ -21,6 +21,39 @@ const SLOW: Duration = Duration::from_secs(10);
 /// How long a folder's git state is kept while its shell stays there running the same program.
 const GIT_FOR: Duration = Duration::from_secs(10);
 
+/// How much longer every period is while the window is on screen but another app has focus.
+const UNFOCUSED: u32 = 3;
+
+/// How the window is seen, which sets how much the probe does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    /// On screen and focused: everything at its period.
+    Active,
+    /// On screen behind another app: everything [`UNFOCUSED`] times less often.
+    Unfocused,
+    /// Minimised, hidden or covered whole: only each shell's folder and foreground program, so
+    /// a command that ends still notifies; nothing that starts a program, and the status bar is
+    /// left as it was until the window shows again.
+    Hidden,
+}
+
+impl Mode {
+    /// How many times longer than usual each period is.
+    fn stretch(self) -> u32 {
+        match self {
+            Mode::Active | Mode::Hidden => 1,
+            Mode::Unfocused => UNFOCUSED,
+        }
+    }
+}
+
+/// What the window tells the sampling thread.
+enum Msg {
+    /// The shells to sample from now on.
+    Watch(Vec<u32>),
+    Mode(Mode),
+}
+
 /// Where one shell is and what it runs.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Place {
@@ -175,29 +208,40 @@ pub struct Report {
 
 /// The UI side of the sampling thread.
 pub struct Probe {
-    shells: Sender<Vec<u32>>,
+    msgs: Sender<Msg>,
     reports: Receiver<Report>,
+    mode: std::cell::Cell<Mode>,
 }
 
 impl Probe {
     /// Starts sampling; `wake` is called whenever a report is ready.
     pub fn start(wake: Waker) -> std::io::Result<Self> {
-        let (shells, shells_rx) = channel::<Vec<u32>>();
+        let (msgs, msgs_rx) = channel::<Msg>();
         let (reports_tx, reports) = channel();
         std::thread::Builder::new().name("probe".into()).spawn(move || {
             let mut pids = Vec::new();
+            let mut mode = Mode::Active;
             let mut sampler = Sampler::default();
             let mut last: Option<Report> = None;
             loop {
-                match shells_rx.recv_timeout(PERIOD) {
-                    Ok(next) => pids = next,
-                    Err(RecvTimeoutError::Timeout) => {}
+                let mut next = match msgs_rx.recv_timeout(PERIOD * mode.stretch()) {
+                    Ok(msg) => Some(msg),
+                    Err(RecvTimeoutError::Timeout) => None,
                     Err(RecvTimeoutError::Disconnected) => return,
+                };
+                while let Some(msg) = next.take().or_else(|| msgs_rx.try_recv().ok()) {
+                    match msg {
+                        Msg::Watch(next) => pids = next,
+                        Msg::Mode(next) => {
+                            // Coming back on screen reads everything again at once.
+                            if mode == Mode::Hidden && next != Mode::Hidden {
+                                sampler.stale();
+                            }
+                            mode = next;
+                        }
+                    }
                 }
-                while let Ok(next) = shells_rx.try_recv() {
-                    pids = next;
-                }
-                let report = sampler.sample(&pids);
+                let report = sampler.sample(&pids, mode, last.as_ref());
                 // An unchanged report would only wake the window to draw the same bar again.
                 if last.as_ref() == Some(&report) {
                     continue;
@@ -209,12 +253,23 @@ impl Probe {
                 wake();
             }
         })?;
-        Ok(Probe { shells, reports })
+        Ok(Probe {
+            msgs,
+            reports,
+            mode: std::cell::Cell::new(Mode::Active),
+        })
     }
 
     /// Samples these shells from now on, starting with a report right away.
     pub fn watch(&self, pids: Vec<u32>) {
-        let _ = self.shells.send(pids);
+        let _ = self.msgs.send(Msg::Watch(pids));
+    }
+
+    /// Samples as much as a window seen this way needs; a change takes a sample right away.
+    pub fn set_mode(&self, mode: Mode) {
+        if self.mode.replace(mode) != mode {
+            let _ = self.msgs.send(Msg::Mode(mode));
+        }
     }
 
     /// The latest report, if a new one arrived.
@@ -247,9 +302,29 @@ struct Sampler {
 }
 
 impl Sampler {
-    fn sample(&mut self, pids: &[u32]) -> Report {
+    /// Forgets the readings that need a program and every git state, so the next sample takes
+    /// them again.
+    fn stale(&mut self) {
+        self.slow = None;
+        self.gits.clear();
+    }
+
+    /// One report. While hidden only the shells' places are read, and the machine's readings
+    /// stay those of `last`.
+    fn sample(&mut self, pids: &[u32], mode: Mode, last: Option<&Report>) -> Report {
         let now = std::time::Instant::now();
-        if self.slow.as_ref().is_none_or(|(at, _)| now.duration_since(*at) >= SLOW) {
+        if mode == Mode::Hidden {
+            return Report {
+                system: last.map(|r| r.system.clone()).unwrap_or_default(),
+                places: self.places(pids, now, mode),
+            };
+        }
+        let every = SLOW * mode.stretch();
+        if self
+            .slow
+            .as_ref()
+            .is_none_or(|(at, _)| now.duration_since(*at) >= every)
+        {
             self.slow = Some((now, slow()));
         }
         let mut system = self.slow.as_ref().map(|(_, s)| s.clone()).unwrap_or_default();
@@ -266,11 +341,11 @@ impl Sampler {
         self.meter.fill(&mut system);
         Report {
             system,
-            places: self.places(pids, now),
+            places: self.places(pids, now, mode),
         }
     }
 
-    fn places(&mut self, shells: &[u32], now: std::time::Instant) -> BTreeMap<u32, Place> {
+    fn places(&mut self, shells: &[u32], now: std::time::Instant, mode: Mode) -> BTreeMap<u32, Place> {
         self.seen.retain(|pid, _| shells.contains(pid));
         if shells.is_empty() {
             return BTreeMap::new();
@@ -320,9 +395,13 @@ impl Sampler {
                 self.seen.insert(*pid, state);
             }
         }
+        // While hidden a folder's git state is kept however old it is, and one the shell moved
+        // to waits until the window shows.
+        let git_for = GIT_FOR * mode.stretch();
+        let hidden = mode == Mode::Hidden;
         self.gits
-            .retain(|dir, (at, _)| now.duration_since(*at) < GIT_FOR && cwds.values().any(|c| c == dir));
-        for cwd in cwds.values() {
+            .retain(|dir, (at, _)| (hidden || now.duration_since(*at) < git_for) && cwds.values().any(|c| c == dir));
+        for cwd in cwds.values().filter(|_| !hidden) {
             if !self.gits.contains_key(cwd) {
                 self.gits.insert(cwd.clone(), (now, git_state(cwd)));
             }
@@ -333,7 +412,9 @@ impl Sampler {
             .filter_map(|(_, g)| g.as_ref())
             .map(|g| (g.root.clone(), g.branch.clone()))
             .collect();
-        self.prs.refresh(&branches);
+        if !hidden {
+            self.prs.refresh(&branches);
+        }
         shells
             .iter()
             .map(|pid| {
@@ -664,6 +745,28 @@ pub(crate) fn short_date(now: &chrono::DateTime<chrono::Local>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hidden_window_keeps_the_last_readings_and_starts_no_program() {
+        let last = Report {
+            system: System {
+                clock: "09:41".into(),
+                cpu: Some(12),
+                ..System::default()
+            },
+            places: BTreeMap::new(),
+        };
+        let mut sampler = Sampler::default();
+        let report = sampler.sample(&[], Mode::Hidden, Some(&last));
+        assert!(report == last);
+        assert!(sampler.slow.is_none() && sampler.sys.is_none());
+    }
+
+    #[test]
+    fn an_unfocused_window_samples_less_often() {
+        assert_eq!(Mode::Active.stretch(), 1);
+        assert_eq!(Mode::Unfocused.stretch(), UNFOCUSED);
+    }
 
     #[test]
     fn ssh_hosts_skip_options_and_users() {

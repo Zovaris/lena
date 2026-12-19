@@ -27,6 +27,10 @@ pub struct State {
     pub(crate) probing: bool,
     pub(crate) probe: Option<Probe>,
     pub(crate) wake: Option<Waker>,
+    /// Whether the window shows on screen, and whether it has focus: the probe does less
+    /// while either is false.
+    pub(crate) shown: bool,
+    pub(crate) window_focused: bool,
     /// The window title last set.
     pub(crate) title: String,
     /// The appearance last given to the window's native views (the materials behind the
@@ -281,6 +285,17 @@ impl State {
         }
     }
 
+    /// Tells the probe how the window is seen, so it samples no more than that needs.
+    pub(crate) fn seen(&self) {
+        if let Some(probe) = &self.probe {
+            probe.set_mode(match (self.shown, self.window_focused) {
+                (false, _) => crate::probe::Mode::Hidden,
+                (true, false) => crate::probe::Mode::Unfocused,
+                (true, true) => crate::probe::Mode::Active,
+            });
+        }
+    }
+
     /// Tells the probe which shells to sample.
     pub(crate) fn watch(&self) {
         if let Some(probe) = &self.probe {
@@ -348,6 +363,8 @@ pub(crate) fn init() -> State {
         probing: true,
         probe: None,
         wake: None,
+        shown: true,
+        window_focused: true,
         title: String::new(),
         scheme: None,
         channels: Vec::new(),

@@ -38,6 +38,10 @@ hoc and not notarized.
 - Project picker (⌘P), command palette (⌘⇧P) and a searchable shortcuts overlay (⌘/).
 - Configurable keybindings in `~/.config/lena/config`.
 - Notifications when an agent waits or a long command finishes.
+- Does less while you can't see it: minimised, hidden or covered, the window only follows each
+  shell's folder and program (so a finished command still notifies) and stops reading the
+  machine, git and Tailscale until it shows again, when it reads them all at once; behind
+  another app it samples three times less often.
 - Stays idle when nothing changes: the status bar reads the CPU, clock and each shell's folder
   and program in process, takes memory, battery, Docker, addresses and disk every 10 seconds
   and git state when a shell moves or its program changes (or every 10 seconds), and the window
