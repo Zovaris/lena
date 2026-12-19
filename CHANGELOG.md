@@ -38,6 +38,11 @@ hoc and not notarized.
 - Project picker (⌘P), command palette (⌘⇧P) and a searchable shortcuts overlay (⌘/).
 - Configurable keybindings in `~/.config/lena/config`.
 - Notifications when an agent waits or a long command finishes.
+- Stays idle when nothing changes: the status bar reads the CPU, clock and each shell's folder
+  and program in process, takes memory, battery, Docker, addresses and disk every 10 seconds
+  and git state when a shell moves or its program changes (or every 10 seconds), and the window
+  only redraws when a shown value changes. A quiet terminal no longer wakes every few
+  milliseconds.
 
 ### Panels
 
