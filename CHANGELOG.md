@@ -36,6 +36,8 @@ hoc and not notarized.
 - Themes (Graphite, Graphite Light, Rosé Pine, Ayu), a translucent window and chrome, and a
   settings window with presets.
 - Project picker (⌘P), command palette (⌘⇧P) and a searchable shortcuts overlay (⌘/).
+- The status bar reads the IP addresses again when the system reports a network change (and
+  once a minute), instead of every 10 seconds.
 - Configurable keybindings in `~/.config/lena/config`.
 - Notifications when an agent waits or a long command finishes.
 - Does less while you can't see it: minimised, hidden or covered, the window only follows each

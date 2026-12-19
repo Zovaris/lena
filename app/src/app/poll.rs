@@ -81,6 +81,13 @@ pub(crate) fn on_focus(s: &mut State, focused: bool, _: &mut Tx) {
     s.seen();
 }
 
+/// The system reported a network change: the status bar's addresses are read again.
+pub(crate) fn on_network_change(s: &mut State, _: rune::NetworkStatus, _: &mut Tx) {
+    if let Some(probe) = &s.probe {
+        probe.network_changed();
+    }
+}
+
 /// Puts back the tabs and splits saved when the app last quit with its shells detached; each
 /// pane attaches to its session when it starts.
 fn restore(s: &mut State) {

@@ -97,6 +97,7 @@ fn main() {
         .on_close(on_close)
         .on_visibility(on_visibility)
         .on_focus(on_focus)
+        .on_network_change(on_network_change)
         .settle_ready(Duration::from_secs(5), |s: &State| {
             s.tabs[s.active]
                 .panes
