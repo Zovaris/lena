@@ -47,6 +47,8 @@ hoc and not notarized.
   and git state when a shell moves or its program changes (or every 10 seconds), and the window
   only redraws when a shown value changes. A quiet terminal no longer wakes every few
   milliseconds.
+- The status bar reads the free disk space once a minute and the installed memory once, and
+  reads the network counters only while it shows the network rate.
 
 ### Panels
 
