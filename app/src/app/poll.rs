@@ -131,6 +131,10 @@ pub(crate) fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
         s.watch();
         changed = true;
     }
+    if let Some(probe) = &s.probe {
+        let items = s.settings.status_items;
+        probe.want_rate(s.settings.status_bar && items.shows(settings::Item::Network));
+    }
     if let Some(report) = s.probe.as_ref().and_then(Probe::latest) {
         for pane in s.tabs.iter_mut().flat_map(|t| t.panes.iter_mut()) {
             if let Some(place) = pane.pid().and_then(|pid| report.places.get(&pid)) {

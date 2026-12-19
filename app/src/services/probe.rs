@@ -18,6 +18,10 @@ const PERIOD: Duration = Duration::from_secs(2);
 /// `tailscale`) and the disk are taken again.
 const SLOW: Duration = Duration::from_secs(10);
 
+/// How often the startup disk's free space is read again: it changes slowly, and the read asks
+/// the system for purgeable space, the probe's most costly reading.
+const DISK: Duration = Duration::from_secs(60);
+
 /// How long a folder's git state is kept while its shell stays there running the same program.
 const GIT_FOR: Duration = Duration::from_secs(10);
 
@@ -52,6 +56,8 @@ enum Msg {
     /// The shells to sample from now on.
     Watch(Vec<u32>),
     Mode(Mode),
+    /// Whether to read the network rate.
+    Rate(bool),
 }
 
 /// Where one shell is and what it runs.
@@ -137,10 +143,14 @@ struct Meter {
 }
 
 impl Meter {
-    /// Adds the rate and the CPU's heat to `system`.
-    fn fill(&mut self, system: &mut System) {
+    /// Adds the CPU's heat to `system`, and the network rate when `rate` (the bar shows it);
+    /// without it no interface counter is read.
+    fn fill(&mut self, system: &mut System, rate: bool) {
         let now = std::time::Instant::now();
-        if self.nets.is_none() {
+        if !rate {
+            self.nets = None;
+            self.last = None;
+        } else if self.nets.is_none() {
             self.nets = sysinfo::Networks::new_with_refreshed_list().ok();
         }
         if let Some(nets) = &mut self.nets {
@@ -211,6 +221,8 @@ pub struct Probe {
     msgs: Sender<Msg>,
     reports: Receiver<Report>,
     mode: std::cell::Cell<Mode>,
+    /// Whether the network rate was last asked for.
+    rate: std::cell::Cell<bool>,
 }
 
 impl Probe {
@@ -221,6 +233,7 @@ impl Probe {
         std::thread::Builder::new().name("probe".into()).spawn(move || {
             let mut pids = Vec::new();
             let mut mode = Mode::Active;
+            let mut rate = false;
             let mut sampler = Sampler::default();
             let mut last: Option<Report> = None;
             loop {
@@ -239,9 +252,10 @@ impl Probe {
                             }
                             mode = next;
                         }
+                        Msg::Rate(on) => rate = on,
                     }
                 }
-                let report = sampler.sample(&pids, mode, last.as_ref());
+                let report = sampler.sample(&pids, mode, rate, last.as_ref());
                 // An unchanged report would only wake the window to draw the same bar again.
                 if last.as_ref() == Some(&report) {
                     continue;
@@ -257,12 +271,20 @@ impl Probe {
             msgs,
             reports,
             mode: std::cell::Cell::new(Mode::Active),
+            rate: std::cell::Cell::new(false),
         })
     }
 
     /// Samples these shells from now on, starting with a report right away.
     pub fn watch(&self, pids: Vec<u32>) {
         let _ = self.msgs.send(Msg::Watch(pids));
+    }
+
+    /// Reads the network rate only while `on`, when the status bar shows it.
+    pub fn want_rate(&self, on: bool) {
+        if self.rate.replace(on) != on {
+            let _ = self.msgs.send(Msg::Rate(on));
+        }
     }
 
     /// Samples as much as a window seen this way needs; a change takes a sample right away.
@@ -294,6 +316,10 @@ struct Sampler {
     prs: crate::pr::Prs,
     /// The readings that need a program, and when they were taken.
     slow: Option<(std::time::Instant, System)>,
+    /// The startup disk's free and total bytes, and when they were read.
+    disk: Option<(std::time::Instant, Option<(u64, u64)>)>,
+    /// Installed memory, which does not change while the app runs.
+    memsize: Option<u64>,
     /// Each folder's git state, and when it was read.
     gits: BTreeMap<PathBuf, (std::time::Instant, Option<Git>)>,
     /// Each shell's folder and foreground program in the last sample: when either changes,
@@ -306,12 +332,13 @@ impl Sampler {
     /// them again.
     fn stale(&mut self) {
         self.slow = None;
+        self.disk = None;
         self.gits.clear();
     }
 
     /// One report. While hidden only the shells' places are read, and the machine's readings
     /// stay those of `last`.
-    fn sample(&mut self, pids: &[u32], mode: Mode, last: Option<&Report>) -> Report {
+    fn sample(&mut self, pids: &[u32], mode: Mode, rate: bool, last: Option<&Report>) -> Report {
         let now = std::time::Instant::now();
         if mode == Mode::Hidden {
             return Report {
@@ -325,9 +352,16 @@ impl Sampler {
             .as_ref()
             .is_none_or(|(at, _)| now.duration_since(*at) >= every)
         {
-            self.slow = Some((now, slow()));
+            if self.memsize.is_none() {
+                self.memsize = run("sysctl", &["-n", "hw.memsize"]).and_then(|s| s.trim().parse::<u64>().ok());
+            }
+            self.slow = Some((now, slow(self.memsize)));
+        }
+        if self.disk.as_ref().is_none_or(|(at, _)| now.duration_since(*at) >= DISK) {
+            self.disk = Some((now, disk()));
         }
         let mut system = self.slow.as_ref().map(|(_, s)| s.clone()).unwrap_or_default();
+        system.disk = self.disk.and_then(|(_, d)| d);
         if self.sys.is_none() {
             self.sys = sysinfo::System::new().ok();
         }
@@ -338,7 +372,7 @@ impl Sampler {
         let local = chrono::Local::now();
         system.clock = local.format("%H:%M").to_string();
         system.date = short_date(&local);
-        self.meter.fill(&mut system);
+        self.meter.fill(&mut system, rate);
         Report {
             system,
             places: self.places(pids, now, mode),
@@ -480,9 +514,8 @@ fn foreground(_: &[u32]) -> BTreeMap<u32, u32> {
     BTreeMap::new()
 }
 
-/// The readings that need a program, and the disk.
-fn slow() -> System {
-    let memsize = run("sysctl", &["-n", "hw.memsize"]).and_then(|s| s.trim().parse::<u64>().ok());
+/// The readings that need a program; `memsize` is the installed memory.
+fn slow(memsize: Option<u64>) -> System {
     let ram = run("vm_stat", &[])
         .zip(memsize)
         .and_then(|(vm, total)| memory(&vm, total));
@@ -492,21 +525,24 @@ fn slow() -> System {
         .as_deref()
         .map(|s| s.lines().filter(|l| !l.trim().is_empty()).count() as u32);
     let ports = ps.as_deref().map(docker_ports).unwrap_or_default();
-    let disk = sysinfo::Disks::new_with_refreshed_list().ok().and_then(|disks| {
-        disks
-            .iter()
-            .find(|d| d.mount_point() == Path::new("/"))
-            .map(|d| (d.available_space(), d.total_space()))
-    });
     System {
         ram,
         battery,
         containers,
         ports,
         network: network(),
-        disk,
         ..System::default()
     }
+}
+
+/// The startup disk's free and total bytes.
+fn disk() -> Option<(u64, u64)> {
+    sysinfo::Disks::new_with_refreshed_list().ok().and_then(|disks| {
+        disks
+            .iter()
+            .find(|d| d.mount_point() == Path::new("/"))
+            .map(|d| (d.available_space(), d.total_space()))
+    })
 }
 
 /// Where the Tailscale CLI may be: on the path, or inside the Mac app.
@@ -757,9 +793,20 @@ mod tests {
             places: BTreeMap::new(),
         };
         let mut sampler = Sampler::default();
-        let report = sampler.sample(&[], Mode::Hidden, Some(&last));
+        let report = sampler.sample(&[], Mode::Hidden, false, Some(&last));
         assert!(report == last);
         assert!(sampler.slow.is_none() && sampler.sys.is_none());
+    }
+
+    #[test]
+    fn the_network_rate_is_read_only_while_asked_for() {
+        let mut meter = Meter::default();
+        let mut system = System::default();
+        meter.fill(&mut system, false);
+        assert!(meter.nets.is_none() && system.rate.is_none());
+        meter.fill(&mut system, true);
+        meter.fill(&mut system, false);
+        assert!(meter.nets.is_none() && meter.last.is_none());
     }
 
     #[test]
