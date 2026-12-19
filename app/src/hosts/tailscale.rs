@@ -191,15 +191,15 @@ pub fn status(cli: &Path) -> Option<Tailnet> {
 /// The UI side of the thread that asks the CLI.
 pub struct Watcher {
     rx: Receiver<Option<Tailnet>>,
-    /// Dropped with the watcher, which ends the thread.
-    _stop: Sender<()>,
+    /// Pauses (`true`) and resumes the thread; dropped with the watcher, which ends it.
+    pause: Sender<bool>,
 }
 
 impl Watcher {
     /// Starts asking; `wake` is called whenever an answer differs from the last one.
     pub fn start(wake: Waker) -> Option<Self> {
         let (tx, rx) = channel();
-        let (stop, stopped) = channel::<()>();
+        let (pause, paused) = channel::<bool>();
         std::thread::Builder::new()
             .name("tailscale".into())
             .spawn(move || {
@@ -214,14 +214,27 @@ impl Watcher {
                         wake();
                         last = now;
                     }
-                    match stopped.recv_timeout(PERIOD) {
-                        Err(RecvTimeoutError::Timeout) => {}
-                        _ => return,
+                    match paused.recv_timeout(PERIOD) {
+                        Err(RecvTimeoutError::Timeout) | Ok(false) => {}
+                        Err(RecvTimeoutError::Disconnected) => return,
+                        // Paused, it waits for the word to go on and asks again at once.
+                        Ok(true) => loop {
+                            match paused.recv() {
+                                Ok(true) => {}
+                                Ok(false) => break,
+                                Err(_) => return,
+                            }
+                        },
                     }
                 }
             })
             .ok()?;
-        Some(Watcher { rx, _stop: stop })
+        Some(Watcher { rx, pause })
+    }
+
+    /// Stops asking while `paused`, and asks again right away when it ends.
+    pub fn pause(&self, paused: bool) {
+        let _ = self.pause.send(paused);
     }
 
     /// The latest answer, if a new one arrived: `Some(None)` when Tailscale went away.

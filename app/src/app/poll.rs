@@ -66,6 +66,21 @@ pub(crate) fn setup(s: &mut State, wake: Waker) {
     s.watch();
 }
 
+/// The window went off screen (minimised, hidden or covered whole) or came back.
+pub(crate) fn on_visibility(s: &mut State, shown: bool, _: &mut Tx) {
+    if s.shown != shown {
+        s.hosts.pause(!shown);
+    }
+    s.shown = shown;
+    s.seen();
+}
+
+/// The window gained or lost focus.
+pub(crate) fn on_focus(s: &mut State, focused: bool, _: &mut Tx) {
+    s.window_focused = focused;
+    s.seen();
+}
+
 /// Puts back the tabs and splits saved when the app last quit with its shells detached; each
 /// pane attaches to its session when it starts.
 fn restore(s: &mut State) {

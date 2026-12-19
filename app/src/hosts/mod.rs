@@ -270,6 +270,13 @@ impl Hosts {
         changed
     }
 
+    /// Stops asking Tailscale while the window is off screen, and asks again when it shows.
+    pub fn pause(&self, paused: bool) {
+        if let Some(watcher) = &self.watcher {
+            watcher.pause(paused);
+        }
+    }
+
     /// Notes whether the hosts page or picker is showing; opening it asks every online peer
     /// without Tailscale SSH whether port 22 answers.
     pub fn show(&mut self, showing: bool) {
