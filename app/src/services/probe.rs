@@ -10,8 +10,16 @@ use std::time::Duration;
 
 use rune::Waker;
 
-/// How often the probe samples when nothing asks for a fresh report.
+/// How often the probe samples when nothing asks for a fresh report. A sample reads the CPU,
+/// the clock and each shell's folder and program in process, without starting any program.
 const PERIOD: Duration = Duration::from_secs(2);
+
+/// How often the readings that need a program (`vm_stat`, `pmset`, `docker`, `ifconfig`,
+/// `tailscale`) and the disk are taken again.
+const SLOW: Duration = Duration::from_secs(10);
+
+/// How long a folder's git state is kept while its shell stays there running the same program.
+const GIT_FOR: Duration = Duration::from_secs(10);
 
 /// Where one shell is and what it runs.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -96,7 +104,7 @@ struct Meter {
 }
 
 impl Meter {
-    /// Adds the rate, the disk and the CPU's heat to `system`.
+    /// Adds the rate and the CPU's heat to `system`.
     fn fill(&mut self, system: &mut System) {
         let now = std::time::Instant::now();
         if self.nets.is_none() {
@@ -117,12 +125,6 @@ impl Meter {
             }
             self.last = Some((rx, tx, now));
         }
-        system.disk = sysinfo::Disks::new_with_refreshed_list().ok().and_then(|disks| {
-            disks
-                .iter()
-                .find(|d| d.mount_point() == Path::new("/"))
-                .map(|d| (d.available_space(), d.total_space()))
-        });
         match system.cpu {
             Some(c) if c > HOT_CPU => {
                 let since = *self.hot_since.get_or_insert(now);
@@ -165,6 +167,7 @@ pub struct Network {
 }
 
 /// One sample: the machine, and each shell by process id.
+#[derive(Clone, PartialEq, Eq)]
 pub struct Report {
     pub system: System,
     pub places: BTreeMap<u32, Place>,
@@ -183,8 +186,8 @@ impl Probe {
         let (reports_tx, reports) = channel();
         std::thread::Builder::new().name("probe".into()).spawn(move || {
             let mut pids = Vec::new();
-            let mut prs = crate::pr::Prs::default();
-            let mut meter = Meter::default();
+            let mut sampler = Sampler::default();
+            let mut last: Option<Report> = None;
             loop {
                 match shells_rx.recv_timeout(PERIOD) {
                     Ok(next) => pids = next,
@@ -194,15 +197,15 @@ impl Probe {
                 while let Ok(next) = shells_rx.try_recv() {
                     pids = next;
                 }
-                let mut system = system();
-                meter.fill(&mut system);
-                let report = Report {
-                    system,
-                    places: places(&pids, &mut prs),
-                };
-                if reports_tx.send(report).is_err() {
+                let report = sampler.sample(&pids);
+                // An unchanged report would only wake the window to draw the same bar again.
+                if last.as_ref() == Some(&report) {
+                    continue;
+                }
+                if reports_tx.send(report.clone()).is_err() {
                     return;
                 }
+                last = Some(report);
                 wake();
             }
         })?;
@@ -227,33 +230,200 @@ fn run(program: &str, args: &[&str]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-fn system() -> System {
-    let cores = run("sysctl", &["-n", "hw.logicalcpu"]).and_then(|s| s.trim().parse::<f32>().ok());
-    let cpu = run("ps", &["-A", "-o", "%cpu="])
-        .zip(cores)
-        .map(|(ps, n)| cpu_percent(&ps, n));
+/// What the probe keeps between samples so that most of them start no program.
+#[derive(Default)]
+struct Sampler {
+    /// Read in process for the CPU and each shell's folder and command line.
+    sys: Option<sysinfo::System>,
+    meter: Meter,
+    prs: crate::pr::Prs,
+    /// The readings that need a program, and when they were taken.
+    slow: Option<(std::time::Instant, System)>,
+    /// Each folder's git state, and when it was read.
+    gits: BTreeMap<PathBuf, (std::time::Instant, Option<Git>)>,
+    /// Each shell's folder and foreground program in the last sample: when either changes,
+    /// the folder's git state is read again.
+    seen: BTreeMap<u32, (Option<PathBuf>, Option<u32>)>,
+}
+
+impl Sampler {
+    fn sample(&mut self, pids: &[u32]) -> Report {
+        let now = std::time::Instant::now();
+        if self.slow.as_ref().is_none_or(|(at, _)| now.duration_since(*at) >= SLOW) {
+            self.slow = Some((now, slow()));
+        }
+        let mut system = self.slow.as_ref().map(|(_, s)| s.clone()).unwrap_or_default();
+        if self.sys.is_none() {
+            self.sys = sysinfo::System::new().ok();
+        }
+        system.cpu = self.sys.as_mut().map(|sys| {
+            sys.refresh_cpu_usage();
+            sys.global_cpu_usage().round().clamp(0.0, 100.0) as u8
+        });
+        let local = chrono::Local::now();
+        system.clock = local.format("%H:%M").to_string();
+        system.date = short_date(&local);
+        self.meter.fill(&mut system);
+        Report {
+            system,
+            places: self.places(pids, now),
+        }
+    }
+
+    fn places(&mut self, shells: &[u32], now: std::time::Instant) -> BTreeMap<u32, Place> {
+        self.seen.retain(|pid, _| shells.contains(pid));
+        if shells.is_empty() {
+            return BTreeMap::new();
+        }
+        let foreground = foreground(shells);
+        let programs: BTreeSet<u32> = foreground
+            .iter()
+            .filter(|(pid, fg)| pid != fg)
+            .map(|(_, fg)| *fg)
+            .collect();
+        let wanted: Vec<sysinfo::Pid> = shells
+            .iter()
+            .chain(&programs)
+            .map(|p| sysinfo::Pid::from_u32(*p))
+            .collect();
+        let Some(sys) = self.sys.as_mut() else {
+            return BTreeMap::new();
+        };
+        sys.refresh_processes_specifics(
+            sysinfo::ProcessesToUpdate::Some(&wanted),
+            true,
+            sysinfo::ProcessRefreshKind::nothing()
+                .with_cwd(sysinfo::UpdateKind::Always)
+                .with_cmd(sysinfo::UpdateKind::Always),
+        );
+        let process = |pid: u32| sys.process(sysinfo::Pid::from_u32(pid));
+        let args: BTreeMap<u32, String> = programs
+            .iter()
+            .filter_map(|pid| {
+                let cmd = process(*pid)?.cmd();
+                let line = cmd.iter().map(|a| a.to_string_lossy()).collect::<Vec<_>>().join(" ");
+                (!line.is_empty()).then_some((*pid, line))
+            })
+            .collect();
+        let cwds: BTreeMap<u32, PathBuf> = shells
+            .iter()
+            .filter_map(|pid| Some((*pid, process(*pid)?.cwd()?.to_path_buf())))
+            .collect();
+        // A shell that moved or whose program changed (a `git commit` that ended) reads its
+        // folder's git state again; otherwise it is kept for a while.
+        for pid in shells {
+            let state = (cwds.get(pid).cloned(), foreground.get(pid).copied());
+            if self.seen.get(pid) != Some(&state) {
+                if let Some(cwd) = &state.0 {
+                    self.gits.remove(cwd);
+                }
+                self.seen.insert(*pid, state);
+            }
+        }
+        self.gits
+            .retain(|dir, (at, _)| now.duration_since(*at) < GIT_FOR && cwds.values().any(|c| c == dir));
+        for cwd in cwds.values() {
+            if !self.gits.contains_key(cwd) {
+                self.gits.insert(cwd.clone(), (now, git_state(cwd)));
+            }
+        }
+        let branches: Vec<(PathBuf, String)> = self
+            .gits
+            .values()
+            .filter_map(|(_, g)| g.as_ref())
+            .map(|g| (g.root.clone(), g.branch.clone()))
+            .collect();
+        self.prs.refresh(&branches);
+        shells
+            .iter()
+            .map(|pid| {
+                let command = foreground.get(pid).filter(|fg| *fg != pid).and_then(|fg| args.get(fg));
+                let cwd = cwds.get(pid).cloned();
+                let git = cwd
+                    .as_deref()
+                    .and_then(|c| self.gits.get(c))
+                    .and_then(|(_, g)| g.clone())
+                    .map(|mut g| {
+                        g.pr = self.prs.get(&g.root, &g.branch);
+                        g
+                    });
+                let place = Place {
+                    git,
+                    cwd,
+                    program: command.and_then(|c| program(c)),
+                    command: command.cloned(),
+                    ssh: command.and_then(|c| ssh_host(c)),
+                };
+                (*pid, place)
+            })
+            .collect()
+    }
+}
+
+/// The folder's git state, from `git status` and `git rev-parse`.
+fn git_state(cwd: &Path) -> Option<Git> {
+    let dir = cwd.to_str()?;
+    let status = run("git", &["-C", dir, "status", "--porcelain=v2", "--branch"])?;
+    let dirs = run(
+        "git",
+        &[
+            "-C",
+            dir,
+            "rev-parse",
+            "--path-format=absolute",
+            "--show-toplevel",
+            "--git-dir",
+            "--git-common-dir",
+        ],
+    )?;
+    git(&status, &dirs)
+}
+
+/// Each shell's foreground process group, read from the kernel.
+#[cfg(target_os = "macos")]
+fn foreground(shells: &[u32]) -> BTreeMap<u32, u32> {
+    use libproc::bsd_info::BSDInfo;
+    use libproc::proc_pid::pidinfo;
+    shells
+        .iter()
+        .filter_map(|pid| {
+            let info = pidinfo::<BSDInfo>(i32::try_from(*pid).ok()?, 0).ok()?;
+            (info.e_tpgid != 0).then_some((*pid, info.e_tpgid))
+        })
+        .collect()
+}
+
+/// Each shell's foreground process group: unknown off macOS.
+#[cfg(not(target_os = "macos"))]
+fn foreground(_: &[u32]) -> BTreeMap<u32, u32> {
+    BTreeMap::new()
+}
+
+/// The readings that need a program, and the disk.
+fn slow() -> System {
     let memsize = run("sysctl", &["-n", "hw.memsize"]).and_then(|s| s.trim().parse::<u64>().ok());
     let ram = run("vm_stat", &[])
         .zip(memsize)
         .and_then(|(vm, total)| memory(&vm, total));
     let battery = run("pmset", &["-g", "batt"]).and_then(|s| battery(&s));
-    let now = chrono::Local::now();
-    let clock = now.format("%H:%M").to_string();
-    let date = short_date(&now);
     let ps = run("docker", &["ps", "--format", "{{.Names}}\t{{.Ports}}"]);
     let containers = ps
         .as_deref()
         .map(|s| s.lines().filter(|l| !l.trim().is_empty()).count() as u32);
     let ports = ps.as_deref().map(docker_ports).unwrap_or_default();
+    let disk = sysinfo::Disks::new_with_refreshed_list().ok().and_then(|disks| {
+        disks
+            .iter()
+            .find(|d| d.mount_point() == Path::new("/"))
+            .map(|d| (d.available_space(), d.total_space()))
+    });
     System {
-        cpu,
         ram,
         battery,
-        clock,
         containers,
         ports,
-        date,
         network: network(),
+        disk,
         ..System::default()
     }
 }
@@ -307,113 +477,6 @@ fn addresses(ifconfig: &str) -> (Option<String>, Option<String>) {
 fn tailnet(ip: &str) -> bool {
     let mut octets = ip.split('.').map(str::parse::<u8>);
     matches!((octets.next(), octets.next()), (Some(Ok(100)), Some(Ok(b))) if (64..128).contains(&b))
-}
-
-fn places(shells: &[u32], prs: &mut crate::pr::Prs) -> BTreeMap<u32, Place> {
-    if shells.is_empty() {
-        return BTreeMap::new();
-    }
-    let list = join(shells.iter());
-    let foreground = run("ps", &["-o", "pid=,tpgid=", "-p", &list])
-        .map(|s| pairs(&s))
-        .unwrap_or_default();
-    let programs: BTreeSet<u32> = foreground
-        .iter()
-        .filter(|(pid, fg)| pid != fg)
-        .map(|(_, fg)| *fg)
-        .collect();
-    let args = if programs.is_empty() {
-        BTreeMap::new()
-    } else {
-        run("ps", &["-o", "pid=,args=", "-p", &join(programs.iter())])
-            .map(|s| commands(&s))
-            .unwrap_or_default()
-    };
-    let cwds = run("lsof", &["-a", "-d", "cwd", "-Fn", "-p", &list])
-        .map(|s| cwds(&s))
-        .unwrap_or_default();
-    let mut gits: BTreeMap<&Path, Option<Git>> = BTreeMap::new();
-    for cwd in cwds.values() {
-        gits.entry(cwd).or_insert_with(|| {
-            let dir = cwd.to_str()?;
-            let status = run("git", &["-C", dir, "status", "--porcelain=v2", "--branch"])?;
-            let dirs = run(
-                "git",
-                &[
-                    "-C",
-                    dir,
-                    "rev-parse",
-                    "--path-format=absolute",
-                    "--show-toplevel",
-                    "--git-dir",
-                    "--git-common-dir",
-                ],
-            )?;
-            git(&status, &dirs)
-        });
-    }
-    let branches: Vec<(PathBuf, String)> = gits
-        .values()
-        .flatten()
-        .map(|g| (g.root.clone(), g.branch.clone()))
-        .collect();
-    prs.refresh(&branches);
-    for git in gits.values_mut().flatten() {
-        git.pr = prs.get(&git.root, &git.branch);
-    }
-    shells
-        .iter()
-        .map(|pid| {
-            let command = foreground.get(pid).filter(|fg| *fg != pid).and_then(|fg| args.get(fg));
-            let cwd = cwds.get(pid).cloned();
-            let place = Place {
-                git: cwd.as_deref().and_then(|c| gits.get(c).cloned().flatten()),
-                cwd,
-                program: command.and_then(|c| program(c)),
-                command: command.cloned(),
-                ssh: command.and_then(|c| ssh_host(c)),
-            };
-            (*pid, place)
-        })
-        .collect()
-}
-
-fn join<'a>(pids: impl Iterator<Item = &'a u32>) -> String {
-    pids.map(u32::to_string).collect::<Vec<_>>().join(",")
-}
-
-/// `ps -o pid=,tpgid=` output as pid → foreground process group.
-fn pairs(ps: &str) -> BTreeMap<u32, u32> {
-    ps.lines()
-        .filter_map(|line| {
-            let mut it = line.split_whitespace().map(str::parse::<u32>);
-            Some((it.next()?.ok()?, it.next()?.ok()?))
-        })
-        .collect()
-}
-
-/// `ps -o pid=,args=` output as pid → command line.
-fn commands(ps: &str) -> BTreeMap<u32, String> {
-    ps.lines()
-        .filter_map(|line| {
-            let (pid, args) = line.trim_start().split_once(char::is_whitespace)?;
-            Some((pid.parse().ok()?, args.trim().to_string()))
-        })
-        .collect()
-}
-
-/// `lsof -Fn` output as pid → working folder.
-fn cwds(lsof: &str) -> BTreeMap<u32, PathBuf> {
-    let mut out = BTreeMap::new();
-    let mut pid = None;
-    for line in lsof.lines() {
-        if let Some(p) = line.strip_prefix('p') {
-            pid = p.parse().ok();
-        } else if let (Some(path), Some(p)) = (line.strip_prefix('n'), pid) {
-            out.insert(p, PathBuf::from(path));
-        }
-    }
-    out
 }
 
 /// The program's name from its command line, without its folder or a login shell's dash.
@@ -553,12 +616,6 @@ fn docker_ports(ps: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Sum of `ps -o %cpu=` over all processes, as a share of `cores`.
-fn cpu_percent(ps: &str, cores: f32) -> u8 {
-    let total: f32 = ps.lines().filter_map(|l| l.trim().parse::<f32>().ok()).sum();
-    (total / cores.max(1.0)).round().clamp(0.0, 100.0) as u8
-}
-
 /// Active, wired and compressed pages from `vm_stat`, out of `total` bytes installed.
 fn memory(vm_stat: &str, total: u64) -> Option<Memory> {
     let page: u64 = vm_stat
@@ -678,17 +735,6 @@ mod tests {
     }
 
     #[test]
-    fn lsof_and_ps_output_parse() {
-        let lsof = "p42\nfcwd\nn/Users/me/src\np43\nfcwd\nn/tmp\n";
-        assert_eq!(cwds(lsof).get(&43), Some(&PathBuf::from("/tmp")));
-        assert_eq!(pairs("  42   50\n 43 43\n").get(&42), Some(&50));
-        assert_eq!(
-            commands(" 50 ssh -p 22 host\n").get(&50).map(String::as_str),
-            Some("ssh -p 22 host")
-        );
-    }
-
-    #[test]
     fn addresses_come_from_ethernet_and_the_tailnet_tunnel() {
         let ifconfig = "lo0: flags=8049<UP,LOOPBACK> mtu 16384\n\tinet 127.0.0.1 netmask 0xff000000\n\
 en0: flags=8863<UP> mtu 1500\n\tinet6 fe80::1%en0 prefixlen 64\n\tinet 192.168.1.23 netmask 0xffffff00 broadcast 192.168.1.255\n\
@@ -705,7 +751,6 @@ utun4: flags=8051<UP> mtu 1280\n\tinet 100.101.7.42 --> 100.101.7.42 netmask 0xf
 
     #[test]
     fn machine_readings_parse() {
-        assert_eq!(cpu_percent(" 50.0\n 30.0\n 0.0\n", 8.0), 10);
         let vm = "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free: 1.\nPages active: 100.\nPages wired down: 50.\nPages occupied by compressor: 50.\n";
         let ram = memory(vm, 200 * 16384 * 2).unwrap();
         assert_eq!((ram.used, ram.total), (200 * 16384, 400 * 16384));

@@ -48,10 +48,20 @@ pub(super) fn run(
     let mut signals = Vec::new();
     while !eof {
         let mut output = false;
-        let mut next = match control.recv_timeout(PARSE_BUDGET) {
-            Ok(msg) => Some(msg),
-            Err(RecvTimeoutError::Disconnected) => return Ok(()),
-            Err(RecvTimeoutError::Timeout) => None,
+        // With nothing left to publish the thread sleeps until a message comes; while a batch
+        // waits for the UI to take the last one, or a search is still running, it looks again
+        // every parse budget.
+        let mut next = if dirty {
+            match control.recv_timeout(PARSE_BUDGET) {
+                Ok(msg) => Some(msg),
+                Err(RecvTimeoutError::Disconnected) => return Ok(()),
+                Err(RecvTimeoutError::Timeout) => None,
+            }
+        } else {
+            match control.recv() {
+                Ok(msg) => Some(msg),
+                Err(_) => return Ok(()),
+            }
         };
         let start = Instant::now();
         while let Some(msg) = next.take() {

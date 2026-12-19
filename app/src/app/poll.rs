@@ -122,11 +122,16 @@ pub(crate) fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
                 if let Some(host) = place.ssh.as_deref().filter(|_| place.ssh != pane.place.ssh) {
                     s.hosts.remember(host);
                 }
-                pane.place = place.clone();
+                if pane.place != *place {
+                    pane.place = place.clone();
+                    changed = true;
+                }
             }
         }
-        s.system = report.system;
-        changed = true;
+        if s.system != report.system {
+            s.system = report.system;
+            changed = true;
+        }
     }
     changed |= track(s);
     if s.notice

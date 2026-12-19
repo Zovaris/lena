@@ -24,6 +24,7 @@ sysinfo = { version = "0.40.5", default-features = false, features = ["system", 
 rune-i18n = { workspace = true, default-features = false, features = ["codegen"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+libproc = "0.14"
 security-framework = { version = "3", default-features = false }
 
 [lints]
