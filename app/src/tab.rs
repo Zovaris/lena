@@ -120,6 +120,18 @@ impl Tab {
         self.add(PaneKind::Shell, argv, split, wake)
     }
 
+    /// Splits the focused pane, opening a shell in `dir`, and focuses the new pane.
+    pub fn split_in(&mut self, dir: PathBuf, split: Split, wake: Option<&Waker>) -> PaneId {
+        let id = self.add(PaneKind::Shell, Vec::new(), split, None);
+        if let Some(pane) = self.pane_mut(id) {
+            pane.start_in = Some(dir);
+            if let Some(wake) = wake {
+                pane.start(wake.clone());
+            }
+        }
+        id
+    }
+
     /// Opens `tool` in a pane split off the focused one, at the top of the focused pane's
     /// repository for the git tools. A tab keeps one panel per tool: when it already shows
     /// `tool` for the same folder (or the panel has focus), the panel closes; when the focused
