@@ -32,7 +32,7 @@ const CASK: &str = r##"cask "lena" do
     strategy :github_latest
   end
 
-  depends_on macos: ">= :ventura"
+  depends_on macos: :ventura
 
   app "Lena.app"
 
