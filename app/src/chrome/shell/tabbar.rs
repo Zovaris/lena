@@ -3,10 +3,12 @@
 //! tabs in the sidebar's order, and at the end buttons for a new tab, the palette and the
 //! settings. The whole row moves the window; the tabs and buttons in it keep their presses.
 //!
-//! Tabs never shrink below [`TAB_MIN`]. When they no longer all fit, the row shows the run of
-//! tabs that fits around the active one and a compact `+N` button, which lists every tab. A
-//! tab's close button shows over the end of its title while the pointer is on it, and closes
-//! the tab only once it shows.
+//! Tabs never shrink below [`TAB_MIN`]. When their titles no longer fit, the active tab keeps
+//! its whole title (up to [`TAB_MAX`]) and the other tabs share what is left; when they no
+//! longer all fit at [`TAB_MIN`], the row shows the run of tabs that fits around the active one
+//! and a compact `+N` button, which lists every tab. Tabs with the same title add their folder,
+//! as `claude · api`. A tab's close button shows over the end of its title while the pointer is
+//! on it, and closes the tab only once it shows.
 //!
 //! With more than one group, each run of a group's tabs starts with the group's name (in the SSH
 //! color for a host), while there is room for it.
@@ -24,7 +26,7 @@ use crate::theme::{color, p};
 const TAB_H: f32 = 26.0;
 /// Side of a tab's close button.
 const CLOSE: f32 = 18.0;
-const TAB_MAX: f32 = 200.0;
+pub const TAB_MAX: f32 = 200.0;
 /// The narrowest a tab gets: its icon and a few characters of its title.
 pub const TAB_MIN: f32 = 100.0;
 /// How long the pointer rests on an inactive tab's hidden close button before it counts as shown.
@@ -40,28 +42,103 @@ const LABEL_W: f32 = 84.0;
 const BEFORE_TABS: f32 = LIGHTS_W + 28.0 + GAP + 4.0;
 const AFTER_TABS: f32 = 28.0 * 4.0 + GAP * 6.0 + 6.0 + 8.0;
 
-/// Which tabs the bar shows when `n` tabs, the active one at `active` in the bar's order,
-/// share `room` points: the first shown and how many, and a fixed width for each when they
-/// do not all fit (`None` lets every tab take its title's width, down to [`TAB_MIN`]).
-pub fn fit(n: usize, active: usize, room: f32) -> (usize, usize, Option<f32>) {
-    let needs = |k: usize| k as f32 * TAB_MIN + k.saturating_sub(1) as f32 * GAP;
-    if n == 0 || needs(n) <= room {
+/// About how wide a 13-point UI character is, for measuring a title before layout.
+const CHAR_W: f32 = 7.4;
+
+/// Which tabs the bar shows when tabs as wide as `natural` (each at its title's width, in the
+/// bar's order), the active one at `active`, share `room` points: the first shown, how many,
+/// and each shown tab's width when they do not all fit at their own (`None` lets every tab take
+/// its title's width). The active tab keeps its own width, up to [`TAB_MAX`]; the others share
+/// the rest, a short title taking no more than it needs, and none below [`TAB_MIN`].
+pub fn fit(natural: &[f32], active: usize, room: f32) -> (usize, usize, Option<Vec<f32>>) {
+    let n = natural.len();
+    let own = |i: usize| natural[i].clamp(TAB_MIN, TAB_MAX);
+    let gaps = |k: usize| k.saturating_sub(1) as f32 * GAP;
+    if n == 0 || (0..n).map(own).sum::<f32>() + gaps(n) <= room {
         return (0, n, None);
     }
-    // The overflow button and its margins.
-    let room = room - OVERFLOW_W - 8.0 - GAP;
-    let shown = (((room + GAP) / (TAB_MIN + GAP)).floor() as usize).clamp(1, n);
-    let first = active.saturating_sub(shown - 1).min(n - shown);
-    let width = ((room - (shown - 1) as f32 * GAP) / shown as f32).clamp(TAB_MIN, TAB_MAX);
-    (first, shown, Some(width))
+    let active = active.min(n - 1);
+    let mut lead = own(active).min(room).max(TAB_MIN.min(room));
+    let fits_all = lead + (n - 1) as f32 * TAB_MIN + gaps(n) <= room;
+    let (first, shown, room) = if fits_all {
+        (0, n, room)
+    } else {
+        // The overflow button and its margins.
+        let room = room - OVERFLOW_W - 8.0 - GAP;
+        lead = lead.min(room).max(TAB_MIN.min(room.max(0.0)));
+        let others = ((room - lead) / (TAB_MIN + GAP)).floor().max(0.0) as usize;
+        let shown = (others + 1).clamp(1, n);
+        let first = active.saturating_sub(shown - 1).min(n - shown);
+        (first, shown, room)
+    };
+    let rest: Vec<usize> = (first..first + shown).filter(|&i| i != active).collect();
+    let mut left = (room - lead - gaps(shown)).max(0.0);
+    let mut widths = vec![0.0; n];
+    widths[active] = lead;
+    // The shortest titles take what they need; the longer ones share what remains evenly.
+    let mut by_size = rest.clone();
+    by_size.sort_by(|&a, &b| own(a).total_cmp(&own(b)));
+    let mut count = by_size.len();
+    for i in by_size {
+        let share = left / count as f32;
+        let w = own(i).min(share).max(TAB_MIN);
+        widths[i] = w;
+        left = (left - w).max(0.0);
+        count -= 1;
+    }
+    (first, shown, Some(widths[first..first + shown].to_vec()))
+}
+
+/// About how wide tab `i` is at its own width, titled `title`: its padding, icon and title, and
+/// room for an activity mark and an agent's time.
+fn natural_width(s: &State, i: usize, title: &str) -> f32 {
+    let tab = &s.tabs[i];
+    let marks = if crate::chrome::agents::run_of(tab).is_some() {
+        7.0 + 16.0 + 7.0 + 4.0 * 7.0
+    } else if activity_mark(tab).is_some() {
+        7.0 + 16.0
+    } else {
+        0.0
+    };
+    20.0 + 14.0 + 7.0 + title.chars().count() as f32 * CHAR_W + marks
+}
+
+/// Each tab's title, by index: its label, and when another tab has the same label, its
+/// folder after it when that tells them apart, as `claude · api`.
+pub fn titles(s: &State) -> Vec<String> {
+    let labels: Vec<String> = s.tabs.iter().map(label).collect();
+    let folder = |i: usize| {
+        crate::chrome::place::of(&s.tabs[i])
+            .cwd
+            .as_ref()
+            .and_then(|c| c.file_name())
+            .map(|f| f.to_string_lossy().into_owned())
+    };
+    labels
+        .iter()
+        .enumerate()
+        .map(|(i, l)| {
+            // Only when the folder tells the twins apart.
+            let own = folder(i);
+            let twin = labels
+                .iter()
+                .enumerate()
+                .any(|(j, m)| j != i && m == l && folder(j) != own);
+            match own.filter(|_| twin) {
+                Some(f) if f != *l => format!("{l} · {f}"),
+                _ => l.clone(),
+            }
+        })
+        .collect()
 }
 
 /// The list of every tab, the active one checked; picking one makes it active.
 fn open_list(s: &mut State, tx: &mut Tx) {
-    let items = s.order().into_iter().map(|i| {
-        let title = label(&s.tabs[i]);
-        PopupItem::new(i.to_string(), title).checked(i == s.active)
-    });
+    let titles = titles(s);
+    let items = s
+        .order()
+        .into_iter()
+        .map(|i| PopupItem::new(i.to_string(), titles[i].clone()).checked(i == s.active));
     let menu = PopupMenu::new().items(items);
     tx.popup_menu(menu, "tab-overflow", |s: &mut State, picked, tx| {
         if let Some(i) = picked.and_then(|id| id.parse::<usize>().ok()) {
@@ -80,20 +157,23 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     };
     let labelled = groups > 1;
     let base = cx.window_size().0 - BEFORE_TABS - AFTER_TABS;
+    let titles = titles(s);
+    let natural: Vec<f32> = order.iter().map(|&i| natural_width(s, i, &titles[i])).collect();
     // The groups' names while every tab fits beside them.
-    let named = labelled && fit(order.len(), active, base - groups as f32 * (LABEL_W + GAP)).1 == order.len();
+    let named = labelled && fit(&natural, active, base - groups as f32 * (LABEL_W + GAP)).1 == order.len();
     let labels = if named { groups as f32 * (LABEL_W + GAP) } else { 0.0 };
-    let (first, shown, width) = fit(order.len(), active, base - labels);
+    let (first, shown, widths) = fit(&natural, active, base - labels);
     let hidden = order.len() - shown;
     let mut last_group = None;
     let mut items: Vec<El> = Vec::with_capacity(shown + groups);
-    for i in order.into_iter().skip(first).take(shown) {
+    for (k, i) in order.into_iter().skip(first).take(shown).enumerate() {
         let group = s.tabs[i].group.id;
         if named && last_group != Some(group) {
             items.push(group_label(s, group, last_group.is_none()));
         }
         last_group = Some(group);
-        items.push(top_tab(s, i, width));
+        let width = widths.as_ref().map(|w| w[k]);
+        items.push(top_tab(s, i, titles[i].clone(), width));
     }
     let overflow = (hidden > 0).then(|| {
         el().key("tab-overflow")
@@ -160,11 +240,10 @@ fn group_label(s: &State, id: crate::groups::GroupId, first: bool) -> El {
         .child(text(name).font(ui(12.0, 600.0)).color(color(ink)).max_lines(1).shrink())
 }
 
-/// Tab `i` in the row, `width` wide while the tabs are crowded.
-fn top_tab(s: &State, i: usize, width: Option<f32>) -> El {
+/// Tab `i` in the row, titled `title`, `width` wide while the tabs are crowded.
+fn top_tab(s: &State, i: usize, title: String, width: Option<f32>) -> El {
     let tab = &s.tabs[i];
     let active = i == s.active;
-    let title = label(tab);
     let close = el()
         .key(format!("close-{i}"))
         .w(CLOSE)
@@ -233,7 +312,7 @@ fn top_tab(s: &State, i: usize, width: Option<f32>) -> El {
         .child(close);
     let waiting = crate::chrome::agents::run_of(tab).is_some_and(|r| r.state == crate::activity::AgentState::Waiting);
     if let Some(w) = width {
-        tab_el = tab_el.w(w);
+        tab_el = tab_el.w(w).min_w(w);
     }
     // Crowded tabs cut their titles short; the preview card carries the full one, so the
     // tab adds no tooltip that would repeat it.
