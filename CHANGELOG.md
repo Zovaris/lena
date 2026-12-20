@@ -28,6 +28,18 @@ All notable changes to Lena are listed here. The format follows
 
 ### Added
 
+- Agents on the tabs: a sidebar row with a coding agent gets a second line with its task (the
+  title it sets, or the folder) and its time; it turns amber while the agent waits for you, a
+  green dot marks one that finished out of sight and red one that failed, until you visit it.
+  An agent finishes when it goes quiet after working or leaves with status 0, and fails when it
+  exits non-zero. With the sidebar closed, the top tab shows the time and the mark.
+- An Agents section in the context panel, under "needs you": every agent with its state, time,
+  task, repository and branch; a click goes to its pane. It shows only while an agent runs.
+- Send to agent (⌥⌘↩): pastes the picked command block (or the last command) with the last
+  200 lines of its output as a fenced block into an agent's pane, without pressing Return, and
+  focuses it. With more than one agent a picker asks which.
+- Agents finishing or failing notify once through the in-app and macOS notifications.
+
 - In-app notifications: while the window has focus, a command that ran long (finished or failed,
   with its exit status and time), an agent waiting for you or done, or a program's own OSC
   9/777/99 notification from a pane out of sight shows as a toast at the bottom right, naming
