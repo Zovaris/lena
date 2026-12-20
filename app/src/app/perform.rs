@@ -129,7 +129,10 @@ impl State {
                     Some(p) if p.kind == kind => None,
                     _ => Some(match kind {
                         picker::Kind::Projects => Picker::projects(),
-                        picker::Kind::Hosts => Picker::hosts(&self.hosts),
+                        picker::Kind::Hosts => {
+                            self.hosts.show(true);
+                            Picker::hosts(&self.hosts, &self.ssh_tabs(), self.hosts.now())
+                        }
                         picker::Kind::Passwords => Picker::passwords(&self.vault, host.as_deref()),
                         picker::Kind::Palette | picker::Kind::Sessions | picker::Kind::Groups => Picker::palette(),
                     }),

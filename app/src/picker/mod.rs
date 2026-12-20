@@ -1,7 +1,9 @@
 //! The pickers: a fuzzy list over the top of the window. ⌘P lists the project folders in
 //! `$CODES` and opens the chosen one in a new tab; ⌘⇧P, the command palette, lists every action
 //! with its shortcut and runs the chosen one; ⌘⇧H lists the hosts and opens an `ssh` tab to the
-//! chosen one (⌘Return: a split), and ⌘⇧K lists the saved passwords and pastes the chosen one.
+//! chosen one (⌘Return: a split) from the Connect sheet, which also searches by address, user
+//! and source, filters by source with chips (Tab and ⇧Tab move between them) and previews what
+//! Lena knows of the selected host; ⌘⇧K lists the saved passwords and pastes the chosen one.
 //! Typing filters, Up and Down move, Return picks and Escape closes.
 
 use std::path::{Path, PathBuf};
@@ -69,6 +71,52 @@ pub struct Item {
     pub source: Option<crate::hosts::Kind>,
     /// Whether the host is online, for Tailscale peers.
     pub online: Option<bool>,
+    /// What the Connect sheet knows of a host.
+    pub card: Option<Box<Card>>,
+}
+
+/// A host as the Connect sheet shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Card {
+    /// What the search matches: name, address, user and source.
+    pub search: String,
+    pub pinned: bool,
+    /// The preview's facts, each a label and its value.
+    pub facts: Vec<(&'static str, String)>,
+}
+
+/// The Connect sheet's source filters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Chip {
+    #[default]
+    All,
+    Config,
+    Tailscale,
+    Pinned,
+}
+
+impl Chip {
+    pub const ALL: [Chip; 4] = [Chip::All, Chip::Config, Chip::Tailscale, Chip::Pinned];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Chip::All => crate::t!("connect.chip.all"),
+            Chip::Config => crate::t!("connect.chip.config"),
+            Chip::Tailscale => crate::t!("connect.chip.tailscale"),
+            Chip::Pinned => crate::t!("connect.chip.pinned"),
+        }
+    }
+
+    /// Whether `item` is under this chip.
+    pub fn holds(self, item: &Item) -> bool {
+        use crate::hosts::Kind;
+        match self {
+            Chip::All => true,
+            Chip::Config => item.source == Some(Kind::Config),
+            Chip::Tailscale => item.source == Some(Kind::Tailscale),
+            Chip::Pinned => item.card.as_ref().is_some_and(|c| c.pinned),
+        }
+    }
 }
 
 /// An open picker.
@@ -78,6 +126,8 @@ pub struct Picker {
     pub query: String,
     /// The selected line among [`Self::matches`].
     pub selected: usize,
+    /// The Connect sheet's source filter.
+    pub chip: Chip,
     items: Vec<Item>,
 }
 
@@ -95,6 +145,7 @@ impl Picker {
             kind,
             query: String::new(),
             selected: 0,
+            chip: Chip::All,
             items,
         }
     }
@@ -111,6 +162,7 @@ impl Picker {
                 pick: Pick::Open(dir),
                 source: None,
                 online: None,
+                card: None,
             })
             .collect();
         Picker::new(Kind::Projects, items)
@@ -127,29 +179,51 @@ impl Picker {
                 pick: Pick::Run(e.action),
                 source: None,
                 online: None,
+                card: None,
             })
             .collect();
         Picker::new(Kind::Palette, items)
     }
 
-    /// Every host that answers SSH, with an icon for where it comes from and whether a
-    /// Tailscale peer is online.
-    pub fn hosts(hosts: &crate::hosts::Hosts) -> Self {
-        let items = hosts
-            .connectable()
+    /// Every host that answers SSH, pinned ones first, each with where it comes from, whether a
+    /// Tailscale peer is online and what the preview says: `tabs` counts the tabs open to each
+    /// host by name, and `now` (seconds since 1970) dates the last connection.
+    pub fn hosts(hosts: &crate::hosts::Hosts, tabs: &std::collections::HashMap<String, usize>, now: u64) -> Self {
+        let mut list = hosts.connectable();
+        list.sort_by_key(|h| !h.pinned);
+        let items = list
             .into_iter()
-            .map(|h| Item {
-                detail: h.detail(),
-                pick: Pick::Connect {
-                    argv: h.argv(),
-                    split: false,
-                },
-                source: Some(h.kind),
-                online: h.online,
-                title: h.name,
+            .map(|h| {
+                let card = Card {
+                    search: format!(
+                        "{} {} {} {}",
+                        h.name,
+                        h.hostname.as_deref().unwrap_or_default(),
+                        h.user.as_deref().unwrap_or_default(),
+                        h.kind.label()
+                    ),
+                    pinned: h.pinned,
+                    facts: facts(hosts, &h, tabs, now),
+                };
+                Item {
+                    detail: h.address(),
+                    pick: Pick::Connect {
+                        argv: h.argv(),
+                        split: false,
+                    },
+                    source: Some(h.kind),
+                    online: h.online,
+                    card: Some(Box::new(card)),
+                    title: h.name,
+                }
             })
             .collect();
         Picker::new(Kind::Hosts, items)
+    }
+
+    /// How many hosts each chip holds.
+    pub fn count(&self, chip: Chip) -> usize {
+        self.items.iter().filter(|i| chip.holds(i)).count()
     }
 
     /// The saved passwords' labels, those for `host` (the focused pane's) first.
@@ -163,6 +237,7 @@ impl Picker {
                 pick: Pick::Password(e.label.clone()),
                 source: None,
                 online: None,
+                card: None,
             })
             .collect();
         Picker::new(Kind::Passwords, items)
@@ -181,6 +256,7 @@ impl Picker {
                 pick: Pick::Attach(s.id),
                 source: None,
                 online: None,
+                card: None,
             })
             .collect();
         Picker::new(Kind::Sessions, items)
@@ -195,6 +271,7 @@ impl Picker {
             pick,
             source: None,
             online: None,
+            card: None,
         };
         let detail = |g: &crate::groups::Group| match &g.origin {
             Some(Origin::Repo(d) | Origin::Folder(d)) => tilde(d),
@@ -218,7 +295,11 @@ impl Picker {
 
     /// The items that match the query, best first.
     pub fn matches(&self) -> Vec<&Item> {
-        fuzzy::filter(&self.query, &self.items, |i| i.title.as_str())
+        let found = fuzzy::filter(&self.query, &self.items, |i| match &i.card {
+            Some(c) => c.search.as_str(),
+            None => i.title.as_str(),
+        });
+        found.into_iter().filter(|i| self.chip.holds(i)).collect()
     }
 
     /// Adds `text` to the query and selects the best match.
@@ -242,6 +323,12 @@ impl Picker {
                     }),
                     None => Response::Keep,
                 };
+            }
+            Key::Tab if self.kind == Kind::Hosts => {
+                let at = Chip::ALL.iter().position(|c| *c == self.chip).unwrap_or(0);
+                let n = Chip::ALL.len();
+                self.chip = Chip::ALL[if ev.mods.shift { (at + n - 1) % n } else { (at + 1) % n }];
+                self.selected = 0;
             }
             Key::Up => self.selected = self.selected.checked_sub(1).unwrap_or(count.saturating_sub(1)),
             Key::Down | Key::Tab => {
@@ -271,6 +358,32 @@ impl Picker {
         }
         Response::Keep
     }
+}
+
+/// The preview's facts for `h`: where it comes from, the config file and line that name it, its
+/// port, its status when known, when it was last connected to and the tabs open to it.
+fn facts(
+    hosts: &crate::hosts::Hosts,
+    h: &crate::hosts::Host,
+    tabs: &std::collections::HashMap<String, usize>,
+    now: u64,
+) -> Vec<(&'static str, String)> {
+    let mut out = vec![(crate::t!("connect.fact.source"), h.kind.title().to_string())];
+    if let Some((file, line)) = &h.origin {
+        out.push((crate::t!("connect.fact.config"), format!("{}:{line}", tilde(file))));
+    }
+    out.push((crate::t!("connect.fact.port"), h.port.unwrap_or(22).to_string()));
+    if let Some(status) = hosts.status(h) {
+        out.push((crate::t!("connect.fact.status"), status.to_string()));
+    }
+    out.push((
+        crate::t!("connect.fact.last"),
+        h.last
+            .map_or_else(|| crate::t!("connect.never").to_string(), |t| crate::hosts::ago(now, t)),
+    ));
+    let open = tabs.get(&h.name).copied().unwrap_or(0);
+    out.push((crate::t!("connect.fact.tabs"), open.to_string()));
+    out
 }
 
 /// The projects folder: `CODES` as `~/.zshenv.local` exports it (the app started from the Dock
@@ -317,6 +430,7 @@ pub fn project_dirs(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
+mod connect;
 mod view;
 
 pub use view::view;

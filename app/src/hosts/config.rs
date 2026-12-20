@@ -20,16 +20,22 @@ pub struct Entry {
 /// How deep `Include` may nest, as OpenSSH limits it.
 const MAX_DEPTH: usize = 16;
 
-/// The hosts in the config file at `path` and the files it includes. `home` resolves `~` and
-/// relative includes (from `home/.ssh`). A missing or unreadable file names none.
-pub fn load(path: &Path, home: &Path) -> Vec<Entry> {
+/// Where a config file first names a host: the file and its 1-based line.
+pub type Origin = (PathBuf, usize);
+
+/// The hosts in the config file at `path` and the files it includes, each with the file and
+/// 1-based line of the `Host` line that first names it. `home` resolves `~` and relative includes
+/// (from `home/.ssh`). A missing or unreadable file names none.
+pub fn load(path: &Path, home: &Path) -> Vec<(Entry, Origin)> {
     let mut reader = Reader {
         home,
         seen: HashSet::new(),
         out: Vec::new(),
+        origins: Vec::new(),
+        file: PathBuf::new(),
     };
     reader.file(path, 0);
-    reader.out
+    reader.out.into_iter().zip(reader.origins).collect()
 }
 
 /// The hosts in config `text`, without following includes.
@@ -38,6 +44,8 @@ pub fn parse(text: &str) -> Vec<Entry> {
         home: Path::new("/"),
         seen: HashSet::new(),
         out: Vec::new(),
+        origins: Vec::new(),
+        file: PathBuf::new(),
     };
     reader.text(text, 0, false);
     reader.out
@@ -74,6 +82,10 @@ struct Reader<'a> {
     /// Files already read, so an include loop ends.
     seen: HashSet<PathBuf>,
     out: Vec<Entry>,
+    /// Where each of `out` was first named.
+    origins: Vec<Origin>,
+    /// The file being read.
+    file: PathBuf,
 }
 
 impl Reader<'_> {
@@ -82,14 +94,16 @@ impl Reader<'_> {
             return;
         }
         if let Ok(text) = std::fs::read_to_string(path) {
+            let outer = std::mem::replace(&mut self.file, path.to_path_buf());
             self.text(&text, depth, true);
+            self.file = outer;
         }
     }
 
     fn text(&mut self, text: &str, depth: usize, includes: bool) {
         // The entries the current block sets values for.
         let mut current: Vec<usize> = Vec::new();
-        for line in text.lines() {
+        for (n, line) in text.lines().enumerate() {
             let Some((keyword, args)) = split(line) else { continue };
             match keyword.to_ascii_lowercase().as_str() {
                 "host" => {
@@ -102,6 +116,7 @@ impl Reader<'_> {
                                     alias: name.clone(),
                                     ..Entry::default()
                                 });
+                                self.origins.push((self.file.clone(), n + 1));
                                 self.out.len() - 1
                             }
                         };
@@ -279,8 +294,23 @@ mod tests {
         std::fs::write(ssh.join("config.d/a.conf"), "Host a\n  Port 2200\n").unwrap();
         std::fs::write(ssh.join("config.d/.hidden"), "Host hidden\n").unwrap();
         std::fs::write(ssh.join("extra"), "Include ~/.ssh/config\nHost extra\n").unwrap();
-        let hosts = load(&ssh.join("config"), &home);
+        let located = load(&ssh.join("config"), &home);
         std::fs::remove_dir_all(&home).unwrap();
+        let at: Vec<(String, usize)> = located
+            .iter()
+            .map(|(_, (f, n))| (f.strip_prefix(&ssh).unwrap().display().to_string(), *n))
+            .collect();
+        assert_eq!(
+            at,
+            [
+                ("config.d/a.conf".into(), 1),
+                ("config.d/b.conf".into(), 1),
+                ("extra".into(), 2),
+                ("config".into(), 3)
+            ],
+            "each host's file and line"
+        );
+        let hosts: Vec<Entry> = located.into_iter().map(|(e, _)| e).collect();
         let names: Vec<&str> = hosts.iter().map(|e| e.alias.as_str()).collect();
         assert_eq!(names, ["a", "b", "extra", "top"]);
         assert_eq!(hosts[0].port, Some(2200));

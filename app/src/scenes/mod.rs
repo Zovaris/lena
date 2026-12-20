@@ -185,6 +185,10 @@ pub const SCENES: &[Scene] = &[
     }),
     ("groups", groups_scene),
     ("hosts", hosts_scene),
+    ("hosts-light", |s| {
+        hosts_scene(s);
+        s.settings.appearance = theme::Appearance::Light;
+    }),
     ("hosts-settings", |s| hosts_settings(s, false)),
     ("hosts-settings-light", |s| {
         hosts_settings(s, false);
@@ -209,6 +213,10 @@ pub const SCENES: &[Scene] = &[
         }
     }),
     // The same chrome in Spanish, to catch text that runs longer than the English it replaces.
+    ("es-hosts", |s| {
+        hosts_scene(s);
+        spanish(s);
+    }),
     ("es-hosts-settings", |s| {
         hosts_settings(s, false);
         spanish(s);

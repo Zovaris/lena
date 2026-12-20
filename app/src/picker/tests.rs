@@ -76,3 +76,67 @@ fn the_palette_lists_actions_without_a_shortcut() {
     assert_eq!(item.pick, Pick::Run(Action::CheckUpdates));
     assert_eq!(item.detail, "", "no keycap for an action without a shortcut");
 }
+
+#[test]
+fn the_connect_sheet_searches_every_field_and_filters_by_source() {
+    use crate::hosts::{Kind as Source, sample};
+    let hosts = sample();
+    let tabs = std::collections::HashMap::from([("db-prod".to_string(), 2)]);
+    let mut p = Picker::hosts(&hosts, &tabs, hosts.now());
+    let titles = |p: &Picker| p.matches().iter().map(|i| i.title.clone()).collect::<Vec<_>>();
+    assert_eq!(
+        titles(&p),
+        ["db-prod", "mini", "web-1", "staging", "nas", "build-box"],
+        "pinned first; git-only and no-SSH hosts are left out"
+    );
+    let counts: Vec<usize> = Chip::ALL.iter().map(|&c| p.count(c)).collect();
+    assert_eq!(counts, [6, 1, 2, 2]);
+    p.type_text("deploy");
+    assert_eq!(titles(&p), ["web-1"], "found by user");
+    p.query = "10.0.9".into();
+    assert_eq!(titles(&p), ["db-prod"], "found by address");
+    p.query.clear();
+    let tab = |shift| KeyEvent {
+        key: Key::Tab,
+        mods: rune::Mods {
+            shift,
+            ..rune::Mods::default()
+        },
+    };
+    p.on_key(&tab(false));
+    assert_eq!(p.chip, Chip::Config);
+    assert_eq!(titles(&p), ["db-prod"]);
+    p.on_key(&tab(false));
+    assert!(p.matches().iter().all(|i| i.source == Some(Source::Tailscale)));
+    p.on_key(&tab(true));
+    p.on_key(&tab(true));
+    p.on_key(&tab(true));
+    assert_eq!(p.chip, Chip::Pinned, "⇧Tab wraps backwards");
+    let facts = &p.matches()[0].card.as_ref().unwrap().facts;
+    let fact = |k: &str| facts.iter().find(|(l, _)| *l == k).map(|(_, v)| v.as_str());
+    assert_eq!(fact("Config"), Some("~/.ssh/config:5"));
+    assert_eq!(fact("Last connected"), Some("2h ago"));
+    assert_eq!(fact("Open tabs"), Some("2"));
+    let enter = |cmd| KeyEvent {
+        key: Key::Enter,
+        mods: rune::Mods {
+            cmd,
+            ..rune::Mods::default()
+        },
+    };
+    assert_eq!(
+        p.on_key(&enter(true)),
+        Response::Pick(Pick::Connect {
+            argv: vec!["ssh".into(), "db-prod".into()],
+            split: true
+        }),
+        "⌘Return opens a split"
+    );
+    assert_eq!(
+        p.on_key(&KeyEvent {
+            key: Key::Escape,
+            mods: rune::Mods::default()
+        }),
+        Response::Close
+    );
+}

@@ -2,7 +2,9 @@
 //! in `ssh_config` format, the only file this writes), the concrete hosts of `~/.ssh/config`
 //! (read, never written), the Tailscale peers, and the hosts recently reached over `ssh` in this
 //! terminal (`~/.config/lena/recent-hosts`). A name listed by more than one source shows
-//! once, from the first of them in that order.
+//! once, from the first of them in that order. Pins (`pinned-hosts`) and the time each host
+//! was last connected to (`last-connected`) live beside them. `~/.ssh/config` is read when the
+//! connect sheet or the hosts page opens, and again only when its change time moves.
 //!
 //! Only hosts that answer SSH can be connected to: a Tailscale peer must be online and either
 //! run Tailscale SSH or answer on port 22 (asked once, off the UI thread, each time the hosts
@@ -16,7 +18,7 @@ use std::collections::HashMap;
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use config::Entry;
 use rune::{TextEdit, Waker};
@@ -24,6 +26,8 @@ use tailscale::{Tailnet, Watcher};
 
 /// How many recent hosts are kept.
 const RECENT: usize = 12;
+/// How many last-connected times are kept.
+const LAST: usize = 64;
 /// How long a peer may take to answer on port 22.
 const PROBE_TIMEOUT: Duration = Duration::from_millis(300);
 /// Hosts that serve Git over SSH but give no shell.
@@ -79,6 +83,16 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// Its name as a badge and the preview give it.
+    pub fn title(self) -> &'static str {
+        match self {
+            Kind::Saved => crate::t!("hosts.source.saved"),
+            Kind::Config => crate::t!("hosts.source.config"),
+            Kind::Tailscale => crate::t!("hosts.source.tailscale"),
+            Kind::Recent => crate::t!("hosts.source.recent"),
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Kind::Saved => crate::t!("hosts.kind.saved"),
@@ -100,6 +114,11 @@ pub struct Host {
     /// Whether a Tailscale peer is online; `None` for other hosts.
     pub online: Option<bool>,
     pub reach: Reach,
+    /// For a `~/.ssh/config` host, the file and line that name it.
+    pub origin: Option<config::Origin>,
+    pub pinned: bool,
+    /// When a pane last connected to it, in seconds since 1970.
+    pub last: Option<u64>,
 }
 
 impl Host {
@@ -129,8 +148,8 @@ impl Host {
         argv
     }
 
-    /// Where it connects, as `user@host:port`, or what it is when that says nothing more.
-    pub fn detail(&self) -> String {
+    /// Where it connects, always as `user@host:port` (the port only when not 22).
+    pub fn address(&self) -> String {
         let host = self.hostname.as_deref().unwrap_or(&self.name);
         let mut out = match &self.user {
             Some(user) => format!("{user}@{host}"),
@@ -139,11 +158,7 @@ impl Host {
         if let Some(port) = self.port.filter(|p| *p != 22) {
             out.push_str(&format!(":{port}"));
         }
-        if out == self.name {
-            self.kind.label().to_string()
-        } else {
-            out
-        }
+        out
     }
 }
 
@@ -224,6 +239,19 @@ pub struct Hosts {
     pub show_all: bool,
     /// Whether the hosts page or picker is open, so a newly seen peer is asked at once.
     pub showing: bool,
+    /// A fixed now, in seconds since 1970, for scenes and tests; `None` uses the clock.
+    pub clock: Option<u64>,
+    /// Where each `~/.ssh/config` host is named, by name.
+    pub origins: HashMap<String, config::Origin>,
+    /// Pinned hosts by name, in the order they were pinned (`~/.config/lena/pinned-hosts`).
+    pub pinned: Vec<String>,
+    /// When each host was last connected to, in seconds since 1970
+    /// (`~/.config/lena/last-connected`).
+    pub last: HashMap<String, u64>,
+    /// `~/.ssh/config`, the home folder its includes resolve against, and the change time it
+    /// had when last read; it is read again only when the sheet or the page opens and that time
+    /// has changed.
+    ssh_config: Option<(PathBuf, PathBuf, Option<SystemTime>)>,
     /// The answers of the port 22 check under way.
     probe: Option<Receiver<(String, bool)>>,
     wake: Option<Waker>,
@@ -233,15 +261,18 @@ pub struct Hosts {
 }
 
 impl Hosts {
-    /// Reads every source and starts asking Tailscale in the background.
+    /// Reads Lena's own host files and starts asking Tailscale in the background;
+    /// `~/.ssh/config` waits until the connect sheet or the hosts page opens.
     pub fn load(wake: Waker) -> Self {
         let home = crate::tab::home().unwrap_or_else(|| PathBuf::from("/"));
         let dir = crate::settings::path().and_then(|p| p.parent().map(Path::to_path_buf));
         let read = |name: &str| dir.as_ref().and_then(|d| std::fs::read_to_string(d.join(name)).ok());
         Hosts {
             saved: read("hosts").map(|t| config::parse(&t)).unwrap_or_default(),
-            config: config::load(&home.join(".ssh/config"), &home),
             recent: read("recent-hosts").map(|t| recent(&t)).unwrap_or_default(),
+            pinned: read("pinned-hosts").map(|t| recent(&t)).unwrap_or_default(),
+            last: read("last-connected").map(|t| last_connected(&t)).unwrap_or_default(),
+            ssh_config: Some((home.join(".ssh/config"), home, None)),
             tailnet: None,
             draft: Draft::default(),
             dir,
@@ -286,9 +317,38 @@ impl Hosts {
     /// without Tailscale SSH whether port 22 answers.
     pub fn show(&mut self, showing: bool) {
         if showing && !self.showing {
+            self.read_config();
+            // Ask Tailscale now rather than at the watcher's next turn.
+            self.pause(false);
             self.check(true);
         }
         self.showing = showing;
+    }
+
+    /// Reads `~/.ssh/config` again when its change time differs from the last read's.
+    pub fn read_config(&mut self) {
+        let Some((path, home, stamp)) = &mut self.ssh_config else {
+            return;
+        };
+        let now = std::fs::metadata(&*path).and_then(|m| m.modified()).ok();
+        if now.is_some() && now == *stamp {
+            return;
+        }
+        *stamp = now;
+        let located = config::load(path, home);
+        self.origins = located.iter().map(|(e, at)| (e.alias.clone(), at.clone())).collect();
+        self.config = located.into_iter().map(|(e, _)| e).collect();
+    }
+
+    /// Pins the host called `name`, or unpins it.
+    pub fn toggle_pin(&mut self, name: &str) {
+        match self.pinned.iter().position(|p| p == name) {
+            Some(i) => {
+                self.pinned.remove(i);
+            }
+            None => self.pinned.push(name.to_string()),
+        }
+        self.write("pinned-hosts", self.pinned.join("\n") + "\n");
     }
 
     /// Asks the online peers without Tailscale SSH (all of them, or only those not asked yet)
@@ -342,15 +402,22 @@ impl Hosts {
         self.all().into_iter().filter(Host::connectable).collect()
     }
 
-    /// The hosts page's two lists: the SSH hosts (saved, `~/.ssh/config`, recent) and the
-    /// Tailscale devices, each without what cannot be connected to unless [`Hosts::show_all`];
-    /// a device still being checked always shows.
-    pub fn sections(&self) -> (Vec<Host>, Vec<Host>) {
-        let keep = |h: &Host| self.show_all || h.connectable() || h.reach == Reach::Checking;
-        self.all()
-            .into_iter()
-            .filter(keep)
-            .partition(|h| h.kind != Kind::Tailscale)
+    /// The hosts page's three lists: the pinned hosts, the Tailscale devices and the SSH hosts
+    /// (saved, `~/.ssh/config`, recent), each without what cannot be connected to unless
+    /// [`Hosts::show_all`]; a pinned host, or a device still being checked, always shows.
+    pub fn sections(&self) -> Sections {
+        let keep = |h: &Host| self.show_all || h.pinned || h.connectable() || h.reach == Reach::Checking;
+        let mut out = Sections::default();
+        for h in self.all().into_iter().filter(keep) {
+            match (h.pinned, h.kind) {
+                (true, _) => out.pinned.push(h),
+                (false, Kind::Tailscale) => out.devices.push(h),
+                (false, _) => out.ssh.push(h),
+            }
+        }
+        out.pinned
+            .sort_by_key(|h| self.pinned.iter().position(|p| p.eq_ignore_ascii_case(&h.name)));
+        out
     }
 
     /// Every host, each name once: saved, then `~/.ssh/config`, Tailscale peers and recent ones.
@@ -368,6 +435,11 @@ impl Hosts {
             port: e.port,
             kind,
             online: None,
+            origin: (kind == Kind::Config)
+                .then(|| self.origins.get(&e.alias).cloned())
+                .flatten(),
+            pinned: false,
+            last: None,
             reach: if kind == Kind::Config && git_only(&e.alias, e.hostname.as_deref(), e.user.as_deref()) {
                 Reach::GitOnly
             } else {
@@ -385,6 +457,9 @@ impl Hosts {
                 kind: Kind::Tailscale,
                 online: Some(p.online),
                 reach: self.peer_reach(p),
+                origin: None,
+                pinned: false,
+                last: None,
             });
         }
         for name in &self.recent {
@@ -395,6 +470,9 @@ impl Hosts {
                 port: None,
                 kind: Kind::Recent,
                 online: None,
+                origin: None,
+                pinned: false,
+                last: None,
                 reach: if git_only(name, None, None) {
                     Reach::GitOnly
                 } else {
@@ -402,12 +480,52 @@ impl Hosts {
                 },
             });
         }
+        for h in &mut out {
+            h.pinned = self.pinned.iter().any(|p| p.eq_ignore_ascii_case(&h.name));
+            h.last = self.last_of(h);
+        }
         out
     }
 
-    /// Notes that a pane just connected to `host`; true when the list changed.
+    /// What is known of whether `h` answers: online or offline from Tailscale, and reachable
+    /// when the port 22 check answered; `None` for hosts nothing was asked about.
+    pub fn status(&self, h: &Host) -> Option<&'static str> {
+        if self.ports.get(&h.name) == Some(&true) {
+            return Some(crate::t!("hosts.status.reachable"));
+        }
+        h.online.map(|on| {
+            if on {
+                crate::t!("hosts.status.online")
+            } else {
+                crate::t!("hosts.status.offline")
+            }
+        })
+    }
+
+    /// Now, in seconds since 1970, for dating last connections.
+    pub fn now(&self) -> u64 {
+        self.clock.unwrap_or_else(now)
+    }
+
+    /// When a pane last connected to `h`, by its name or the address it connects to.
+    fn last_of(&self, h: &Host) -> Option<u64> {
+        let by = |k: &str| self.last.get(k).copied();
+        let name = by(&h.name);
+        let address = h.hostname.as_deref().and_then(by);
+        name.max(address)
+    }
+
+    /// Notes that a pane just connected to `host` (now); true when the recent list changed.
     pub fn remember(&mut self, host: &str) -> bool {
-        if host.is_empty() || self.recent.first().is_some_and(|h| h == host) {
+        if host.is_empty() {
+            return false;
+        }
+        self.last.insert(host.to_string(), now());
+        let mut lines: Vec<(&String, &u64)> = self.last.iter().collect();
+        lines.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
+        let text: String = lines.iter().take(LAST).map(|(h, t)| format!("{h}\t{t}\n")).collect();
+        self.write("last-connected", text);
+        if self.recent.first().is_some_and(|h| h == host) {
             return false;
         }
         self.recent.retain(|h| h != host);
@@ -470,6 +588,36 @@ impl Hosts {
     }
 }
 
+/// The time now, in seconds since 1970.
+pub fn now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+/// How long before `now` the time `then` was, both in seconds since 1970: "2h ago".
+pub fn ago(now: u64, then: u64) -> String {
+    let age = crate::gitview::ops::gh::age(now.saturating_sub(then) as i64);
+    crate::t!("hosts.ago", age = age)
+}
+
+/// The hosts page's lists.
+#[derive(Debug, Default)]
+pub struct Sections {
+    pub pinned: Vec<Host>,
+    pub devices: Vec<Host>,
+    pub ssh: Vec<Host>,
+}
+
+/// A last-connected file: one `host<TAB>seconds since 1970` per line.
+fn last_connected(text: &str) -> HashMap<String, u64> {
+    text.lines()
+        .filter_map(|l| {
+            let (host, at) = l.split_once('\t')?;
+            Some((host.trim().to_string(), at.trim().parse().ok()?))
+        })
+        .filter(|(h, _)| !h.is_empty())
+        .collect()
+}
+
 /// The hosts in a recent-hosts file, one per line.
 fn recent(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
@@ -481,6 +629,10 @@ fn recent(text: &str) -> Vec<String> {
     out.truncate(RECENT);
     out
 }
+
+/// The time scenes and tests take as now, in seconds since 1970.
+#[cfg(any(test, feature = "tooling"))]
+pub const SAMPLE_NOW: u64 = 1_797_000_000;
 
 /// Hosts from every source, for scenes and tests.
 #[cfg(any(test, feature = "tooling"))]
@@ -502,6 +654,17 @@ pub fn sample() -> Hosts {
             entry("forge", Some("git.example.com"), Some("git"), None),
         ],
         recent: vec!["web-1".into(), "build-box".into()],
+        origins: HashMap::from([
+            ("github.com".into(), (PathBuf::from("~/.ssh/config"), 1)),
+            ("db-prod".into(), (PathBuf::from("~/.ssh/config"), 5)),
+            ("forge".into(), (PathBuf::from("~/.ssh/config"), 9)),
+        ]),
+        pinned: vec!["db-prod".into(), "mini".into()],
+        clock: Some(SAMPLE_NOW),
+        last: HashMap::from([
+            ("db-prod".into(), SAMPLE_NOW - 2 * 3600),
+            ("web-1".into(), SAMPLE_NOW - 3 * 86_400),
+        ]),
         tailnet: Some(tailscale::sample()),
         ports: HashMap::from([("nas".into(), true), ("phone".into(), false)]),
         ..Hosts::default()

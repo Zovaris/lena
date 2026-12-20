@@ -6,6 +6,21 @@ All notable changes to Lena are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- ⇧⌘H opens a Connect sheet: one search over name, address, user and source; source chips with
+  counts (All, SSH config, Tailscale, Pinned; Tab moves between them); two-line rows with the
+  name over `user@host:port`; and a preview of the source, config file and line, port, status,
+  last connection and open tabs. Return opens a tab, ⌘Return a split, Escape closes.
+- Settings → SSH hosts is now a pane with Pinned, Tailscale devices and SSH hosts sections. Each
+  row badges where the host comes from, shows its status only when known, when it was last
+  connected to, a pin, and Connect or the reason it cannot connect.
+- `~/.ssh/config` is read when the sheet or the hosts page opens, and again only when it changes.
+
+### Added
+
+- Pin hosts to the top of the sheet and the hosts page; pins and last connection times persist.
+
 ### Fixed
 
 - Tailscale is found when Lena is opened from the Finder or the Dock and Tailscale comes from its
@@ -14,6 +29,7 @@ All notable changes to Lena are listed here. The format follows
   context panel show the tailnet. A client/daemon version warning or a non-zero exit with a
   valid status no longer hides it, and the hosts page now says whether Tailscale is not
   installed, could not be read, or is not connected.
+- DESIGN.md names Minimal as the default layout.
 
 ## [0.1.0] - 2026-12-19
 

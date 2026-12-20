@@ -84,6 +84,8 @@ pub enum Intent {
     RemoveHost(String),
     /// Shows or hides, on the hosts page, the hosts and devices that cannot be connected to.
     ShowAllHosts,
+    /// Pins the host with this name to the top of the hosts page and the Connect sheet, or unpins it.
+    TogglePin(String),
     /// Saves the password being typed to the Keychain.
     SavePassword,
     /// Removes a saved password from the Keychain.
