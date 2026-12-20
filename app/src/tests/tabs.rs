@@ -170,8 +170,9 @@ fn tabs_with_the_same_title_add_their_folder() {
     let titles = chrome::tabbar::titles(&s);
     assert!(titles.contains(&"claude · terminal".to_string()), "{titles:?}");
     assert!(titles.contains(&"claude · api".to_string()), "{titles:?}");
-    // Twins in the same folder have nothing to add.
-    assert_eq!(titles.iter().filter(|t| *t == "zsh").count(), 2, "{titles:?}");
+    // Twins in the same folder (the two shells, whatever the shell is) have nothing to add.
+    assert_eq!(titles[0], titles[titles.len() / 2], "{titles:?}");
+    assert!(!titles[0].contains(" · "), "{titles:?}");
 }
 
 #[test]
