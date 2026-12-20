@@ -1,0 +1,124 @@
+//! The update banner: a card at the bottom right, under the toasts, when the daily check finds a
+//! newer release. It offers "Install and Restart", "Release notes" (Settings ▸ General) and
+//! "Later", which hides it until the next newer release; it never installs on its own. Once
+//! installing it shows the progress, and if the install fails, why, with "Try Again".
+
+use rune::{El, icon, row, text};
+
+use crate::State;
+use crate::chrome::controls::button;
+use crate::chrome::updates_view::{command, error_command, glyph};
+use crate::chrome::{ask, mono, ui};
+use crate::intent::Intent;
+use crate::theme::{color, p};
+use crate::update::{self, Status};
+
+/// The banner's width, the toasts' own.
+pub const W: f32 = 320.0;
+
+/// The banner, while it shows.
+pub fn view(s: &State) -> Option<El> {
+    let status = &s.updater.status;
+    if !s.updater.banner || !(status.release().is_some() || *status == Status::Restarting) {
+        return None;
+    }
+    let pal = p();
+    let tag = status.release().map(|r| r.tag.clone()).unwrap_or_default();
+    let (title, body) = match status {
+        Status::Installing { step, .. } => (
+            crate::t!("update.banner.installing", tag = tag),
+            step.label().to_string(),
+        ),
+        Status::Restarting => (crate::t!("update.banner.installing", tag = tag), status.message()),
+        Status::InstallFailed { error, .. } => (crate::t!("update.banner.failed").to_string(), error.message()),
+        _ => (
+            crate::t!("update.available", tag = tag),
+            crate::t!("update.banner.current", version = update::VERSION),
+        ),
+    };
+    let log = match status {
+        Status::Installing { log, .. } => log.last().cloned(),
+        _ => None,
+    };
+    let (glyph, tint) = glyph(status);
+    let later = button("update-banner-later", crate::t!("update.later"))
+        .build()
+        .on_press(ask(Intent::UpdateLater));
+    let notes = button("update-banner-notes", crate::t!("update.notes"))
+        .build()
+        .on_press(ask(Intent::ReleaseNotes));
+    let buttons = match status {
+        Status::Available(_) => Some(
+            row()
+                .w_full()
+                .gap(6.0)
+                .child(rune::el().grow(1.0))
+                .child(later)
+                .child(notes)
+                .child(
+                    button("update-banner-install", crate::t!("update.install"))
+                        .primary()
+                        .build()
+                        .on_press(ask(Intent::InstallUpdate)),
+                ),
+        ),
+        Status::InstallFailed { .. } => Some(
+            row().w_full().gap(6.0).child(rune::el().grow(1.0)).child(later).child(
+                button("update-banner-retry", crate::t!("update.retry"))
+                    .build()
+                    .on_press(ask(Intent::InstallUpdate)),
+            ),
+        ),
+        _ => None,
+    };
+    Some(
+        rune::col()
+            .key("update-banner")
+            .w(W)
+            .px(12.0)
+            .py(10.0)
+            .gap(10.0)
+            .radius(8.0)
+            .fill(color(pal.raised))
+            .border(1.0, color(pal.line2))
+            .role("status")
+            .label(format!("{title} — {body}"))
+            .transition(rune::Transition::offset(0.0, 4.0))
+            .transition_motion(rune::tok::motion::CSS_ENTER, rune::tok::motion::CSS_EXIT)
+            .child(
+                row()
+                    .w_full()
+                    .gap(10.0)
+                    .child(icon(glyph, 16.0).color(color(tint)))
+                    .child(
+                        rune::col()
+                            .grow(1.0)
+                            .shrink()
+                            .gap(2.0)
+                            .child(
+                                text(title)
+                                    .key("update-banner-title")
+                                    .font(ui(13.0, 600.0))
+                                    .color(color(pal.fg))
+                                    .max_lines(1),
+                            )
+                            .child(
+                                text(body)
+                                    .key("update-banner-body")
+                                    .font(ui(12.0, 400.0))
+                                    .color(color(pal.dim))
+                                    .max_lines(4),
+                            )
+                            .children(log.map(|l| {
+                                text(l)
+                                    .key("update-banner-log")
+                                    .font(mono(10.5, 400.0))
+                                    .color(color(pal.faint))
+                                    .max_lines(1)
+                            })),
+                    ),
+            )
+            .children(error_command(status).map(|cmd| command("update-banner-fix", cmd)))
+            .children(buttons),
+    )
+}

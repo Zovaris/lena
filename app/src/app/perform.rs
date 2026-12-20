@@ -58,7 +58,11 @@ impl State {
                 self.picker = None;
                 chrome::help::toggle(self);
             }
-            Action::CheckUpdates => chrome::help::check_updates(self),
+            Action::CheckUpdates => {
+                self.open_settings();
+                self.section = chrome::settings_view::Section::General;
+                self.updater.check(self.wake.clone());
+            }
             Action::Sessions => {
                 let Some(socket) = mux::active() else {
                     return Outcome::Unhandled;
@@ -262,6 +266,7 @@ fn opens_overlay(action: Action) -> bool {
     matches!(
         action,
         Action::Settings
+            | Action::CheckUpdates
             | Action::Help
             | Action::Projects
             | Action::Palette

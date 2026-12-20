@@ -88,6 +88,13 @@ pub(crate) fn ask(s: &mut State, intent: Intent, tx: &mut Tx) {
                 eprintln!("lena: cannot remove the password \"{label}\" from the Keychain: {e}");
             }
         }
+        Intent::InstallUpdate => s.updater.install(crate::update::install::method(), s.wake.clone()),
+        Intent::UpdateLater => s.updater.later(),
+        Intent::ReleaseNotes => {
+            s.updater.later();
+            s.open_settings();
+            s.section = crate::chrome::settings_view::Section::General;
+        }
     }
 }
 

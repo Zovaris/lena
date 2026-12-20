@@ -64,11 +64,8 @@ pub struct State {
     pub(crate) monitor: sysmon::Monitor,
     /// The Docker panel's containers and logs, asked for while a docker pane shows.
     pub(crate) docker: docker::Docker,
-    /// The last update check's answer, and the check while it runs.
-    pub(crate) update: update::Status,
-    pub(crate) check: Option<update::Check>,
-    /// The once-a-day check started at launch; it only speaks up about a newer release.
-    pub(crate) daily_check: Option<update::Check>,
+    /// The update check and install: where they stand, and the banner about a newer release.
+    pub(crate) updater: update::Updater,
     /// The hosts to connect to, and the Tailscale status.
     pub(crate) hosts: hosts::Hosts,
     /// The saved passwords' labels; their secrets stay in the Keychain.
@@ -399,9 +396,7 @@ pub(crate) fn init() -> State {
         help: None,
         monitor: sysmon::Monitor::default(),
         docker: docker::Docker::default(),
-        update: update::Status::default(),
-        check: None,
-        daily_check: None,
+        updater: update::Updater::default(),
         hosts: hosts::Hosts::default(),
         vault: passwords::Vault::default(),
         ending: false,

@@ -54,25 +54,6 @@ fn close(s: &mut State, tx: &mut Tx) {
     tx.blur();
 }
 
-/// Starts a check for updates unless one runs.
-pub fn check_updates(s: &mut State) {
-    if s.update == Status::Checking {
-        return;
-    }
-    s.update = Status::Checking;
-    s.check = Some(update::Check::start(s.wake.clone()));
-}
-
-/// Takes the answer of a running check; true when there was one.
-pub fn poll(s: &mut State) -> bool {
-    let Some(status) = s.check.as_ref().and_then(update::Check::result) else {
-        return false;
-    };
-    s.update = status;
-    s.check = None;
-    true
-}
-
 /// A key while the overlay is open: typing filters, Escape closes; every key stays in it.
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let Some(help) = &mut s.help else { return false };
@@ -186,7 +167,7 @@ pub fn view(s: &State) -> Option<El> {
         .child(header)
         .child(field)
         .child(list)
-        .child(about(&s.update));
+        .child(about(&s.updater.status));
     Some(
         crate::chrome::layer::scrim("help-scrim")
             .center()
@@ -231,10 +212,10 @@ pub(super) fn group(prefix: &str, c: Category, rows: Vec<&'static Entry>) -> El 
 fn about(status: &Status) -> El {
     let ink = match status {
         Status::Available(_) => crate::theme::chrome().brand,
-        Status::Failed => p().warn,
+        Status::Failed(_) | Status::InstallFailed { .. } => p().warn,
         _ => p().faint,
     };
-    let checking = *status == Status::Checking;
+    let checking = status.busy();
     let mut button = row()
         .key("help-check-updates")
         .h(26.0)
@@ -258,7 +239,7 @@ fn about(status: &Status) -> El {
     if !checking {
         button = button
             .hover(color(p().hover))
-            .on_press(crate::chrome::intent(crate::actions::Action::CheckUpdates));
+            .on_press(|s: &mut State, _: &mut Tx| s.updater.check(s.wake.clone()));
     }
     row()
         .key("help-about")
@@ -280,7 +261,9 @@ fn about(status: &Status) -> El {
             text(status.message())
                 .key("help-update-status")
                 .font(ui(11.5, 400.0))
-                .color(color(ink)),
+                .color(color(ink))
+                .max_lines(1)
+                .shrink(),
         )
         .child(button)
 }

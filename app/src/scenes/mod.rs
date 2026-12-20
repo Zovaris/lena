@@ -156,7 +156,7 @@ pub const SCENES: &[Scene] = &[
     ("help", |s| {
         chrome_scene(s);
         s.help = Some(crate::chrome::help::Help::default());
-        s.update = update::Status::NoReleases;
+        s.updater.status = update::Status::NoReleases;
     }),
     ("git-a", |s| git_scene(s, "git-a")),
     ("git-a-split", |s| git_scene(s, "git-a-split")),
@@ -278,7 +278,7 @@ pub const SCENES: &[Scene] = &[
     ("es-help", |s| {
         chrome_scene(s);
         s.help = Some(crate::chrome::help::Help::default());
-        s.update = update::Status::NoReleases;
+        s.updater.status = update::Status::NoReleases;
         spanish(s);
     }),
     ("git-es", |s| {
@@ -300,6 +300,67 @@ pub const SCENES: &[Scene] = &[
     }),
     ("agents-context", agents_context_scene),
     ("agents-minimal", agents_minimal_scene),
+    ("update-checked", |s| {
+        updates_scene(s, update::Status::UpToDate);
+        s.updater.checked = Some(1_000_000);
+    }),
+    ("update-available", |s| {
+        updates_scene(s, update::Status::Available(sample_release()))
+    }),
+    ("update-available-light", |s| {
+        updates_scene(s, update::Status::Available(sample_release()));
+        s.settings.appearance = theme::Appearance::Light;
+    }),
+    ("es-update-available", |s| {
+        updates_scene(s, update::Status::Available(sample_release()));
+        spanish(s);
+    }),
+    ("update-installing", |s| {
+        updates_scene(
+            s,
+            update::Status::Installing {
+                release: sample_release(),
+                step: update::Step::Brew,
+                log: vec![
+                    "==> Upgrading 1 outdated package:".into(),
+                    "sthbryan/tap/lena 0.2.0 -> 0.3.0".into(),
+                    "==> Downloading https://github.com/Zovaris/lena/releases/download/v0.3.0/Lena-0.3.0-macos-universal.zip".into(),
+                ],
+            },
+        );
+    }),
+    ("update-failed", |s| {
+        updates_scene(
+            s,
+            update::Status::InstallFailed {
+                release: sample_release(),
+                error: update::Error::Untrusted,
+            },
+        );
+    }),
+    ("update-offline", |s| {
+        updates_scene(s, update::Status::Failed(update::Failure::Offline))
+    }),
+    ("update-banner", |s| {
+        banner_scene(s, update::Status::Available(sample_release()))
+    }),
+    ("update-banner-light", |s| {
+        banner_scene(s, update::Status::Available(sample_release()));
+        s.settings.appearance = theme::Appearance::Light;
+    }),
+    ("es-update-banner", |s| {
+        banner_scene(s, update::Status::Available(sample_release()));
+        spanish(s);
+    }),
+    ("update-banner-failed", |s| {
+        banner_scene(
+            s,
+            update::Status::InstallFailed {
+                release: sample_release(),
+                error: update::Error::Permission("/Applications".into()),
+            },
+        );
+    }),
     ("es-palette", |s| {
         scene(s, PROMPT);
         spanish(s);
@@ -309,6 +370,41 @@ pub const SCENES: &[Scene] = &[
         }
     }),
 ];
+
+/// Set by the updater scenes: the settings count the last check as five minutes ago.
+pub static FIXED_CLOCK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// A newer release with notes as GitHub writes them.
+pub fn sample_release() -> update::Release {
+    update::Release {
+        tag: "v0.3.0".into(),
+        notes: "## What's Changed\n\
+* feat: check for updates from the app menu and install them in place by @sthbryan in https://github.com/Zovaris/lena/pull/41\n\
+* fix: keep the sidebar's width when a group is renamed by @sthbryan in https://github.com/Zovaris/lena/pull/42\n\
+\n\
+**Full Changelog**: https://github.com/Zovaris/lena/compare/v0.2.0...v0.3.0\n"
+            .into(),
+        assets: Vec::new(),
+    }
+}
+
+/// Settings ▸ General scrolled to its Updates section, the updater at `status`.
+pub fn updates_scene(s: &mut State, status: update::Status) {
+    chrome_scene(s);
+    s.modal = true;
+    s.section = crate::chrome::settings_view::Section::General;
+    s.updater.status = status;
+    s.updater.checked = Some(1_000_000);
+    FIXED_CLOCK.store(true, std::sync::atomic::Ordering::Relaxed);
+    scrolled_to_end();
+}
+
+/// The window with the update banner at `status`.
+pub fn banner_scene(s: &mut State, status: update::Status) {
+    chrome_scene(s);
+    s.updater.status = status;
+    s.updater.banner = true;
+}
 
 /// Opens the settings page scrolled to its end.
 fn scrolled_to_end() {
