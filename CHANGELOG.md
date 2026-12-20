@@ -4,6 +4,17 @@ All notable changes to Lena are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+### Fixed
+
+- Tailscale is found when Lena is opened from the Finder or the Dock and Tailscale comes from its
+  Mac app (standalone or App Store, in `/Applications` or `~/Applications`) or Homebrew: the
+  app's bundled CLI is told to act as the CLI, so the status bar address, the hosts page and the
+  context panel show the tailnet. A client/daemon version warning or a non-zero exit with a
+  valid status no longer hides it, and the hosts page now says whether Tailscale is not
+  installed, could not be read, or is not connected.
+
 ## [0.1.0] - 2026-12-19
 
 The first release: a universal macOS app (Apple silicon and Intel, macOS 13 or later), signed ad

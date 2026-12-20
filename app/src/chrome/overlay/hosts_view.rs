@@ -10,6 +10,7 @@ use crate::State;
 use crate::chrome::controls::{button, switch};
 use crate::chrome::form::{ROW_INSET, SECTION_GAP, field, group, hint, inset, row_button};
 use crate::chrome::{ask, icons, mono, ui};
+use crate::hosts::tailscale::Absence;
 use crate::hosts::{Host, Kind};
 use crate::intent::{Intent, Intents};
 use crate::theme::{color, p};
@@ -94,7 +95,11 @@ pub fn section(s: &State) -> El {
     };
     let tailnet = s.hosts.tailnet.as_ref().filter(|t| t.connected());
     let device_rows: Vec<El> = match tailnet {
-        None => vec![empty_row(crate::t!("hosts.no-tailnet"))],
+        None => vec![empty_row(match s.hosts.absence {
+            Some(Absence::NotInstalled) => crate::t!("hosts.no-tailscale"),
+            Some(Absence::Failed) => crate::t!("hosts.tailscale-failed"),
+            None => crate::t!("hosts.no-tailnet"),
+        })],
         Some(_) if devices.is_empty() => vec![empty_row(crate::t!("hosts.no-devices"))],
         Some(_) => devices
             .iter()

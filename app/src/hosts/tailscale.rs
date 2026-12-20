@@ -1,9 +1,10 @@
 //! The tailnet as `tailscale status --json` describes it: its name, whether this machine is
 //! connected, and each peer with its address and whether it is online. A background thread asks
 //! the CLI every half minute; the CLI is looked for on the path, in Homebrew's folders and inside
-//! the Mac app, and a call that hangs (tailscaled stuck, say) is cut off after a few seconds, so
+//! the Mac app (in `/Applications` or `~/Applications`), which is told to act as the CLI, and a call that hangs (tailscaled stuck, say) is cut off after a few seconds, so
 //! nothing ever waits on it in the UI.
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -78,9 +79,10 @@ impl Peer {
     }
 }
 
-/// The tailnet in `tailscale status --json` output; `None` when it is not that.
+/// The tailnet in `tailscale status --json` output; `None` when it is not that. Anything before
+/// the JSON object (a version warning some builds print on stdout) is skipped.
 pub fn parse(json: &str) -> Option<Tailnet> {
-    let v: Value = serde_json::from_str(json).ok()?;
+    let v: Value = serde_json::from_str(&json[json.find('{')?..]).ok()?;
     let state = v.get("BackendState")?.as_str()?.to_string();
     let suffix = v
         .get("MagicDNSSuffix")
@@ -142,55 +144,128 @@ fn ipv4(v: &Value) -> Option<String> {
         .map(str::to_string)
 }
 
-/// Where the Tailscale CLI is: on `path` (a `PATH` value), in Homebrew's folders, or inside the
-/// Mac app, which answers CLI calls too.
-pub fn locate(path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
-    let on_path = path
-        .into_iter()
-        .flat_map(std::env::split_paths)
-        .map(|d| d.join("tailscale"));
-    let known = [
-        "/opt/homebrew/bin/tailscale",
-        "/usr/local/bin/tailscale",
-        "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
-    ]
-    .into_iter()
-    .map(PathBuf::from);
-    on_path.chain(known).find(|p| p.is_file())
+/// Why there is no tailnet to show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Absence {
+    /// No Tailscale CLI was found: not on the path, not in Homebrew's folders, not in a Mac app.
+    NotInstalled,
+    /// The CLI was found but gave no status: tailscaled not running, the call failed or hung.
+    Failed,
 }
 
-/// Runs `cli status --json`, giving up after [`TIMEOUT`]; `None` when it is not installed,
-/// tailscaled is not running or the call hangs.
-pub fn status(cli: &Path) -> Option<Tailnet> {
-    let mut child = Command::new(cli)
-        .args(["status", "--json"])
-        .stdin(Stdio::null())
+/// What one look at Tailscale found.
+pub type Lookup = Result<Tailnet, Absence>;
+
+/// The places the CLI is looked for after the path, in order: Homebrew's folders (Apple silicon,
+/// then Intel; the standalone Mac app also links its CLI into `/usr/local/bin`), then the Mac app
+/// in `/Applications` and in `~/Applications`. Both Mac apps, the standalone one
+/// (`io.tailscale.ipn.macsys`) and the App Store one (`io.tailscale.ipn.macos`), answer CLI
+/// calls through the executable inside the bundle when run with [`BE_CLI`].
+pub fn candidates(path: Option<&OsStr>, home: Option<&Path>) -> Vec<PathBuf> {
+    const APP_CLI: &str = "Applications/Tailscale.app/Contents/MacOS/Tailscale";
+    let mut out: Vec<PathBuf> = path
+        .into_iter()
+        .flat_map(std::env::split_paths)
+        .filter(|d| d.is_absolute())
+        .map(|d| d.join("tailscale"))
+        .collect();
+    out.extend(
+        ["/opt/homebrew/bin/tailscale", "/usr/local/bin/tailscale"]
+            .into_iter()
+            .map(PathBuf::from),
+    );
+    out.push(Path::new("/").join(APP_CLI));
+    out.extend(home.map(|h| h.join(APP_CLI)));
+    out
+}
+
+/// Where the Tailscale CLI is: the first of [`candidates`] that exists. A Finder- or Dock-launched
+/// app's `PATH` is only `/usr/bin:/bin:/usr/sbin:/sbin`, so the fixed places matter.
+pub fn locate(path: Option<&OsStr>, home: Option<&Path>) -> Option<PathBuf> {
+    candidates(path, home).into_iter().find(|p| p.is_file())
+}
+
+/// The CLI as this process finds it, from its own `PATH` and home folder.
+pub fn cli() -> Option<PathBuf> {
+    locate(std::env::var_os("PATH").as_deref(), crate::tab::home().as_deref())
+}
+
+/// The variable that makes the Mac app's executable act as the CLI. Without it the executable
+/// guesses from the environment (`TERM`, `SHLVL`, `PS1` and the like), and a call from an app
+/// started in the Finder looks to it like a launch of the GUI, so it prints nothing.
+pub const BE_CLI: (&str, &str) = ("TAILSCALE_BE_CLI", "1");
+
+/// A call to `cli` with `args`, set up to act as the CLI whichever binary `cli` is.
+pub fn command(cli: &Path, args: &[&str]) -> Command {
+    let mut c = Command::new(cli);
+    c.args(args).env(BE_CLI.0, BE_CLI.1).stdin(Stdio::null());
+    c
+}
+
+/// Runs `cli` with `args`, giving up after [`TIMEOUT`]; its stdout and stderr, whatever its exit
+/// status (a client newer than tailscaled warns on stderr, and `status` exits non-zero while
+/// logged out yet still prints the JSON). `None` when it could not start or hung.
+pub fn output(cli: &Path, args: &[&str]) -> Option<(String, String)> {
+    let mut child = command(cli, args)
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .spawn()
         .ok()?;
-    let mut stdout = child.stdout.take()?;
+    let (mut stdout, mut stderr) = (child.stdout.take()?, child.stderr.take()?);
     let (tx, rx) = channel();
     std::thread::spawn(move || {
+        let err = std::thread::spawn(move || {
+            let mut err = String::new();
+            let _ = std::io::Read::read_to_string(&mut stderr, &mut err);
+            err
+        });
         let mut out = String::new();
         let _ = std::io::Read::read_to_string(&mut stdout, &mut out);
-        let _ = tx.send(out);
+        let _ = tx.send((out, err.join().unwrap_or_default()));
     });
-    let out = match rx.recv_timeout(TIMEOUT) {
-        Ok(out) => out,
+    match rx.recv_timeout(TIMEOUT) {
+        Ok(got) => {
+            let _ = child.wait();
+            Some(got)
+        }
         Err(_) => {
             let _ = child.kill();
             let _ = child.wait();
-            return None;
+            None
         }
-    };
-    let _ = child.wait();
-    parse(&out)
+    }
+}
+
+/// The tailnet from a status call's stdout and stderr; a failure says why on Lena's stderr.
+pub fn read_status(cli: &Path, got: Option<(String, String)>) -> Lookup {
+    let (out, err) = got.unwrap_or_default();
+    parse(&out).ok_or_else(|| {
+        let why = err.trim();
+        let why = if why.is_empty() { "no output" } else { why };
+        eprintln!("lena: {} status --json gave no status: {why}", cli.display());
+        Absence::Failed
+    })
+}
+
+/// Runs `cli status --json`.
+pub fn status(cli: &Path) -> Lookup {
+    read_status(cli, output(cli, &["status", "--json"]))
+}
+
+/// Looks for the CLI and asks it for the status.
+pub fn lookup() -> Lookup {
+    cli().ok_or(Absence::NotInstalled).and_then(|cli| status(&cli))
+}
+
+/// This machine's Tailscale IPv4 address from `tailscale ip -4`, when the CLI answers.
+pub fn ip() -> Option<String> {
+    let (out, _) = output(&cli()?, &["ip", "-4"])?;
+    out.lines().map(str::trim).find(|l| l.contains('.')).map(str::to_string)
 }
 
 /// The UI side of the thread that asks the CLI.
 pub struct Watcher {
-    rx: Receiver<Option<Tailnet>>,
+    rx: Receiver<Lookup>,
     /// Pauses (`true`) and resumes the thread; dropped with the watcher, which ends it.
     pause: Sender<bool>,
 }
@@ -205,14 +280,13 @@ impl Watcher {
             .spawn(move || {
                 let mut last = None;
                 loop {
-                    let cli = locate(std::env::var_os("PATH").as_deref());
-                    let now = cli.as_deref().and_then(status);
-                    if now != last {
+                    let now = lookup();
+                    if last.as_ref() != Some(&now) {
                         if tx.send(now.clone()).is_err() {
                             return;
                         }
                         wake();
-                        last = now;
+                        last = Some(now);
                     }
                     match paused.recv_timeout(PERIOD) {
                         Err(RecvTimeoutError::Timeout) | Ok(false) => {}
@@ -237,8 +311,8 @@ impl Watcher {
         let _ = self.pause.send(paused);
     }
 
-    /// The latest answer, if a new one arrived: `Some(None)` when Tailscale went away.
-    pub fn latest(&self) -> Option<Option<Tailnet>> {
+    /// The latest answer, if a new one arrived.
+    pub fn latest(&self) -> Option<Lookup> {
         self.rx.try_iter().last()
     }
 }
@@ -338,11 +412,83 @@ mod tests {
     }
 
     #[test]
+    fn a_version_warning_and_a_failed_exit_still_give_the_tailnet() {
+        let warned = format!("Warning: client version \"1.106.7\" != tailscaled server version \"1.106.6\"\n{STATUS}");
+        assert_eq!(parse(&warned), parse(STATUS), "a warning on stdout is skipped");
+        let warning = "Warning: client version \"1.106.7\" != tailscaled server version \"1.106.6\"\n";
+        let got = read_status(Path::new("tailscale"), Some((STATUS.into(), warning.into())));
+        assert_eq!(got.map(|t| t.peers.len()), Ok(3), "a warning on stderr changes nothing");
+        assert_eq!(
+            read_status(Path::new("tailscale"), Some(("".into(), "failed to connect".into()))),
+            Err(Absence::Failed)
+        );
+        assert_eq!(
+            read_status(Path::new("tailscale"), None),
+            Err(Absence::Failed),
+            "it hung"
+        );
+    }
+
+    /// A fake CLI that warns on stderr, prints the status and exits non-zero, as a CLI newer than
+    /// tailscaled does when logged out; it only answers when told to act as the CLI.
+    #[test]
+    fn the_cli_is_read_whatever_its_exit_and_told_to_be_the_cli() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("lena-ts-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let json = dir.join("status.json");
+        std::fs::write(&json, STATUS).unwrap();
+        let cli = dir.join("tailscale");
+        std::fs::write(
+            &cli,
+            format!(
+                "#!/bin/sh\n[ \"$TAILSCALE_BE_CLI\" = 1 ] || exit 3\necho 'Warning: client version mismatch' >&2\ncat '{}'\nexit 1\n",
+                json.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let got = status(&cli);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(got.map(|t| t.name), Ok("me@example.com".to_string()));
+    }
+
+    #[test]
+    fn the_cli_is_looked_for_on_the_path_then_homebrew_then_both_app_folders() {
+        let home = Path::new("/Users/me");
+        let c = candidates(Some(OsStr::new("/usr/bin:relative:/opt/x/bin")), Some(home));
+        let c: Vec<&str> = c.iter().map(|p| p.to_str().unwrap()).collect();
+        assert_eq!(
+            c,
+            [
+                "/usr/bin/tailscale",
+                "/opt/x/bin/tailscale",
+                "/opt/homebrew/bin/tailscale",
+                "/usr/local/bin/tailscale",
+                "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
+                "/Users/me/Applications/Tailscale.app/Contents/MacOS/Tailscale",
+            ],
+            "a Finder PATH lacks Homebrew, so the fixed places follow it"
+        );
+        let dir = std::env::temp_dir().join(format!("lena-ts-home-{}", std::process::id()));
+        let app = dir.join("Applications/Tailscale.app/Contents/MacOS");
+        std::fs::create_dir_all(&app).unwrap();
+        std::fs::write(app.join("Tailscale"), "").unwrap();
+        let found = candidates(Some(OsStr::new("/nonexistent")), Some(&dir))
+            .into_iter()
+            .filter(|p| p.starts_with(&dir) || p.starts_with("/nonexistent"))
+            .find(|p| p.is_file());
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(found, Some(app.join("Tailscale")), "the app in ~/Applications");
+    }
+
+    #[test]
     fn a_missing_cli_is_none_and_a_failing_one_is_no_tailnet() {
         assert_eq!(
-            locate(Some(std::ffi::OsStr::new("/nonexistent"))).filter(|p| p.starts_with("/nonexistent")),
+            locate(Some(OsStr::new("/nonexistent")), None).filter(|p| p.starts_with("/nonexistent")),
             None
         );
-        assert_eq!(status(Path::new("/usr/bin/false")), None);
+        assert_eq!(status(Path::new("/usr/bin/false")), Err(Absence::Failed));
+        assert_eq!(status(Path::new("/nonexistent/tailscale")), Err(Absence::Failed));
     }
 }

@@ -712,19 +712,12 @@ fn disk() -> Option<(u64, u64)> {
     })
 }
 
-/// Where the Tailscale CLI may be: on the path, or inside the Mac app.
-const TAILSCALE: &[&str] = &["tailscale", "/Applications/Tailscale.app/Contents/MacOS/Tailscale"];
-
 /// The local and Tailscale addresses. Tailscale's comes from its CLI when installed (it fails
 /// while disconnected), otherwise from a `utun` interface in its 100.64.0.0/10 range.
 fn network() -> Network {
     let ifconfig = run("ifconfig", &[]).unwrap_or_default();
     let (local, tunnel) = addresses(&ifconfig);
-    let cli = TAILSCALE
-        .iter()
-        .find_map(|cli| run(cli, &["ip", "-4"]))
-        .and_then(|out| out.lines().next().map(|l| l.trim().to_string()))
-        .filter(|ip| tailnet(ip));
+    let cli = crate::hosts::tailscale::ip().filter(|ip| tailnet(ip));
     Network {
         local,
         tailscale: cli.or(tunnel),
