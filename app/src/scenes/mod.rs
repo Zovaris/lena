@@ -76,28 +76,28 @@ pub const SCENES: &[Scene] = &[
     ("hover", hover_scene),
     ("settings", |s| {
         chrome_scene(s);
-        s.modal = true;
+        s.overlay = crate::app::Overlay::Settings;
     }),
     ("settings-appearance", |s| {
         chrome_scene(s);
-        s.modal = true;
+        s.overlay = crate::app::Overlay::Settings;
         s.section = crate::chrome::settings_view::Section::Appearance;
     }),
     ("settings-general", |s| {
         chrome_scene(s);
-        s.modal = true;
+        s.overlay = crate::app::Overlay::Settings;
         s.section = crate::chrome::settings_view::Section::General;
     }),
     ("settings-appearance-end", |s| {
         chrome_scene(s);
-        s.modal = true;
+        s.overlay = crate::app::Overlay::Settings;
         s.section = crate::chrome::settings_view::Section::Appearance;
         scrolled_to_end();
     }),
     ("settings-appearance-end-light", |s| {
         chrome_scene(s);
         s.settings.appearance = theme::Appearance::Light;
-        s.modal = true;
+        s.overlay = crate::app::Overlay::Settings;
         s.section = crate::chrome::settings_view::Section::Appearance;
         scrolled_to_end();
     }),
@@ -106,13 +106,13 @@ pub const SCENES: &[Scene] = &[
         chrome_scene(s);
         s.settings.theme = theme::Theme::Ayu;
         s.settings.appearance = theme::Appearance::Light;
-        s.modal = true;
+        s.overlay = crate::app::Overlay::Settings;
         s.section = crate::chrome::settings_view::Section::Appearance;
     }),
     ("settings-appearance-light", |s| {
         chrome_scene(s);
         s.settings.appearance = theme::Appearance::Light;
-        s.modal = true;
+        s.overlay = crate::app::Overlay::Settings;
         s.section = crate::chrome::settings_view::Section::Appearance;
     }),
     ("full", |s| {
@@ -155,7 +155,7 @@ pub const SCENES: &[Scene] = &[
     }),
     ("help", |s| {
         chrome_scene(s);
-        s.help = Some(crate::chrome::help::Help::default());
+        s.overlay = crate::app::Overlay::Help(crate::chrome::help::Help::default());
         s.updater.status = update::Status::NoReleases;
     }),
     ("git-a", |s| git_scene(s, "git-a")),
@@ -198,7 +198,7 @@ pub const SCENES: &[Scene] = &[
     ("passwords", |s| {
         chrome_scene(s);
         s.vault = passwords::sample();
-        s.modal = true;
+        s.overlay = crate::app::Overlay::Settings;
         s.section = crate::chrome::settings_view::Section::Passwords;
     }),
     ("password-prompt", |s| {
@@ -207,8 +207,8 @@ pub const SCENES: &[Scene] = &[
     }),
     ("palette", |s| {
         scene(s, PROMPT);
-        s.picker = Some(Picker::palette());
-        if let Some(p) = &mut s.picker {
+        s.overlay = crate::app::Overlay::Picker(Picker::palette());
+        if let Some(p) = s.picker_mut() {
             p.type_text("split");
         }
     }),
@@ -249,25 +249,25 @@ pub const SCENES: &[Scene] = &[
     }),
     ("es-settings", |s| {
         chrome_scene(s);
-        s.modal = true;
+        s.overlay = crate::app::Overlay::Settings;
         spanish(s);
     }),
     ("es-settings-appearance", |s| {
         chrome_scene(s);
-        s.modal = true;
+        s.overlay = crate::app::Overlay::Settings;
         s.section = crate::chrome::settings_view::Section::Appearance;
         spanish(s);
     }),
     ("es-settings-appearance-end", |s| {
         chrome_scene(s);
-        s.modal = true;
+        s.overlay = crate::app::Overlay::Settings;
         s.section = crate::chrome::settings_view::Section::Appearance;
         scrolled_to_end();
         spanish(s);
     }),
     ("es-settings-general", |s| {
         chrome_scene(s);
-        s.modal = true;
+        s.overlay = crate::app::Overlay::Settings;
         s.section = crate::chrome::settings_view::Section::General;
         spanish(s);
     }),
@@ -277,7 +277,7 @@ pub const SCENES: &[Scene] = &[
     }),
     ("es-help", |s| {
         chrome_scene(s);
-        s.help = Some(crate::chrome::help::Help::default());
+        s.overlay = crate::app::Overlay::Help(crate::chrome::help::Help::default());
         s.updater.status = update::Status::NoReleases;
         spanish(s);
     }),
@@ -364,8 +364,8 @@ pub const SCENES: &[Scene] = &[
     ("es-palette", |s| {
         scene(s, PROMPT);
         spanish(s);
-        s.picker = Some(Picker::palette());
-        if let Some(p) = &mut s.picker {
+        s.overlay = crate::app::Overlay::Picker(Picker::palette());
+        if let Some(p) = s.picker_mut() {
             p.type_text("div");
         }
     }),
@@ -391,7 +391,7 @@ pub fn sample_release() -> update::Release {
 /// Settings ▸ General scrolled to its Updates section, the updater at `status`.
 pub fn updates_scene(s: &mut State, status: update::Status) {
     chrome_scene(s);
-    s.modal = true;
+    s.overlay = crate::app::Overlay::Settings;
     s.section = crate::chrome::settings_view::Section::General;
     s.updater.status = status;
     s.updater.checked = Some(1_000_000);

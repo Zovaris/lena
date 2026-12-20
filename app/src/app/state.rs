@@ -4,8 +4,8 @@ use std::path::PathBuf;
 
 use rune::{Tx, Waker};
 
+use super::Overlay;
 use crate::panes::{self, Rect, Split, Tool};
-use crate::picker::Picker;
 use crate::probe::{Probe, System};
 use crate::settings::{self, Settings};
 use crate::tab::Tab;
@@ -51,15 +51,12 @@ pub struct State {
     /// The top tab whose close button the pointer is on; an inactive tab's button only shows
     /// then, so only then does it close the tab.
     pub(crate) over_close: Option<usize>,
-    /// Whether the settings modal is open, and the section it shows.
-    pub(crate) modal: bool,
+    /// The settings modal, a picker or the help overlay, whichever is open.
+    pub(crate) overlay: Overlay,
+    /// The section the settings modal shows.
     pub(crate) section: chrome::settings_view::Section,
     /// The config file the settings modal writes to; `None` in scenes and tests.
     pub(crate) config: Option<PathBuf>,
-    /// The projects picker or the command palette, while one is open.
-    pub(crate) picker: Option<Picker>,
-    /// The help overlay (⌘/), while it is open.
-    pub(crate) help: Option<chrome::help::Help>,
     /// The system monitor's readings, sampled while a system pane shows.
     pub(crate) monitor: sysmon::Monitor,
     /// The Docker panel's containers and logs, asked for while a docker pane shows.
@@ -287,9 +284,7 @@ impl State {
 
     /// Opens the settings, closing the help overlay or a picker first: one modal at a time.
     pub(crate) fn open_settings(&mut self) {
-        self.help = None;
-        self.picker = None;
-        self.modal = true;
+        self.open(Overlay::Settings);
     }
 
     /// [`Self::close`], quitting after the last tab.
@@ -389,11 +384,9 @@ pub(crate) fn init() -> State {
         lights: false,
         hovered: None,
         over_close: None,
-        modal: false,
+        overlay: Overlay::None,
         section: chrome::settings_view::Section::default(),
         config: None,
-        picker: None,
-        help: None,
         monitor: sysmon::Monitor::default(),
         docker: docker::Docker::default(),
         updater: update::Updater::default(),

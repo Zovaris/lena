@@ -28,7 +28,7 @@ fn the_settings_open_from_the_gear_apply_live_and_close_on_escape() {
     let mut rt = frame_sized(state, (1200.0, 1200.0));
     rt.click("settings");
     rt.frame(0.1);
-    assert!(rt.state.modal);
+    assert!(rt.state.settings_open());
     rect(&rt, "settings");
     rt.click("settings-nav-layout");
     rt.frame(0.15);
@@ -48,7 +48,7 @@ fn the_settings_open_from_the_gear_apply_live_and_close_on_escape() {
         mods: rune::Mods::default(),
     });
     rt.frame(0.5);
-    assert!(!rt.state.modal);
+    assert!(!rt.state.settings_open());
 }
 
 #[test]

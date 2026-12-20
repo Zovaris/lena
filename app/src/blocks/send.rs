@@ -87,8 +87,7 @@ pub fn start(s: &mut State) -> bool {
             true
         }
         _ => {
-            (s.modal, s.help) = (false, None);
-            s.picker = Some(picker(&targets, &text));
+            s.open(crate::app::Overlay::Picker(picker(&targets, &text)));
             true
         }
     }

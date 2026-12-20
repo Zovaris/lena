@@ -92,13 +92,13 @@ impl Section {
 /// Closes the modal; the terminal takes the keyboard again.
 pub fn close(s: &mut State, tx: &mut rune::Tx) {
     tx.instant();
-    s.modal = false;
+    s.close_settings();
     tx.blur();
 }
 
 /// The modal over a dimmed window, while it is open.
 pub fn view(s: &State) -> Option<El> {
-    if !s.modal {
+    if !s.settings_open() {
         return None;
     }
     let nav = Section::ALL.into_iter().map(|section| {
@@ -805,7 +805,7 @@ mod tests {
     #[test]
     fn the_shortcuts_section_lists_every_action() {
         let mut s = crate::init();
-        s.modal = true;
+        s.overlay = crate::app::Overlay::Settings;
         s.section = Section::Shortcuts;
         let mut rt = rune::Runtime::new(s, crate::view, (1200.0, 800.0), rune::Env::new(true, 1.0));
         rt.frame(0.0);

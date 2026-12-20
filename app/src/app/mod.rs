@@ -3,12 +3,14 @@
 mod ask;
 mod groups;
 mod input;
+mod overlay;
 mod perform;
 mod poll;
 mod state;
 mod view;
 
 pub(crate) use input::{cell_at, on_drag, on_ime, on_key};
+pub(crate) use overlay::Overlay;
 pub(crate) use perform::{Outcome, perform};
 #[cfg(test)]
 pub(crate) use poll::track;

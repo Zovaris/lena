@@ -111,7 +111,9 @@ pub trait Intents: 'static {
     /// Does what the chrome asks for.
     fn ask(&mut self, intent: Intent, tx: &mut Tx);
     /// The open picker, if any.
-    fn picker(&mut self) -> &mut Option<Picker>;
+    fn picker(&mut self) -> Option<&mut Picker>;
+    /// Closes the open picker.
+    fn close_picker(&mut self);
     /// Does what a picker's response asks: close it, open what was picked, and so on.
     fn respond(&mut self, response: Response, tx: &mut Tx);
 }

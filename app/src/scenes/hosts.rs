@@ -12,7 +12,7 @@ pub fn hosts_scene(s: &mut State) {
     s.settings.context_panel = true;
     s.hosts = hosts::sample();
     let tabs = std::collections::HashMap::from([("db-prod".to_string(), 1)]);
-    s.picker = Some(Picker::hosts(&s.hosts, &tabs, s.hosts.now()));
+    s.overlay = crate::app::Overlay::Picker(Picker::hosts(&s.hosts, &tabs, s.hosts.now()));
 }
 
 /// Settings → SSH hosts with hosts from every source: the SSH hosts and the Tailscale devices,
@@ -21,6 +21,6 @@ pub fn hosts_settings(s: &mut State, show_all: bool) {
     chrome_scene(s);
     s.hosts = hosts::sample();
     s.hosts.show_all = show_all;
-    s.modal = true;
+    s.overlay = crate::app::Overlay::Settings;
     s.section = crate::chrome::settings_view::Section::SshHosts;
 }
