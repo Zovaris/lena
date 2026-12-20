@@ -16,6 +16,7 @@ use crate::activity::Activity;
 use crate::chrome::{icons, mono, statusbar, ui};
 use crate::hosts::tailscale::Tailnet;
 use crate::probe::{Battery, Place, System};
+use crate::settings::Key;
 use crate::theme::{Rgb, color, p};
 
 /// Width of the panel, its left hairline included.
@@ -34,7 +35,7 @@ pub fn right(shown: bool) -> f32 {
 /// Shows or hides the panel and remembers the choice in the config.
 pub fn toggle(s: &mut State) {
     s.settings.context_panel = !s.settings.context_panel;
-    s.changed(&["context-panel"]);
+    s.changed(&[Key::ContextPanel]);
 }
 
 /// How a value is colored: greys, but for what needs you and for a remote host.

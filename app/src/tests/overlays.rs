@@ -12,14 +12,14 @@ fn the_help_overlay_toggles_and_filters() {
     assert!(rt.presented("help-group-tabs").is_some());
     assert!(rt.presented("help-check-updates").is_some());
     let mut s = rt.state;
-    s.help.as_mut().unwrap().query = "check for updates".into();
+    s.help_mut().unwrap().query = "check for updates".into();
     let rt = frame_with(s);
     assert!(
         rt.presented("help-group-no-shortcut-check-for-updates").is_some(),
         "a palette-only action says it has no shortcut"
     );
     let mut s = rt.state;
-    s.help.as_mut().unwrap().query = "split".into();
+    s.help_mut().unwrap().query = "split".into();
     let rt = frame_with(s);
     assert!(rt.presented("help-group-tabs").is_none());
     assert!(rt.presented("help-group-panes").is_some());
@@ -30,7 +30,7 @@ fn the_help_overlay_toggles_and_filters() {
 
 #[test]
 fn only_one_modal_is_open_at_a_time() {
-    let modals = |s: &State| (s.modal, s.help.is_some(), s.picker.is_some());
+    let modals = |s: &State| (s.settings_open(), s.help().is_some(), s.picker().is_some());
     let mut rt = frame(chrome_scene);
     rt.update(|s, tx| {
         s.run(Action::Help);
@@ -60,11 +60,11 @@ fn only_one_modal_is_open_at_a_time() {
 fn the_palette_toggles_and_runs_what_is_picked() {
     let mut s = init();
     s.run(Action::Palette);
-    assert_eq!(s.picker.as_ref().map(|p| p.kind), Some(picker::Kind::Palette));
+    assert_eq!(s.picker().map(|p| p.kind), Some(picker::Kind::Palette));
     s.run(Action::Projects);
-    assert_eq!(s.picker.as_ref().map(|p| p.kind), Some(picker::Kind::Projects));
+    assert_eq!(s.picker().map(|p| p.kind), Some(picker::Kind::Projects));
     s.run(Action::Projects);
-    assert!(s.picker.is_none(), "the same shortcut closes it");
+    assert!(s.picker().is_none(), "the same shortcut closes it");
 
     s.run(Action::Palette);
     let mut rt = frame_with(s);
@@ -75,7 +75,7 @@ fn the_palette_toggles_and_runs_what_is_picked() {
     rt.frame(0.032);
     rt.pointer_up(20.0, 300.0);
     rt.frame(0.048);
-    assert!(rt.state.picker.is_none(), "a press outside closes it");
+    assert!(rt.state.picker().is_none(), "a press outside closes it");
 }
 
 #[test]

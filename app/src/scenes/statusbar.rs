@@ -45,6 +45,6 @@ pub fn all_scene(s: &mut State) {
 /// Settings → Status bar over the chrome scene.
 pub fn settings_scene(s: &mut State) {
     default_scene(s);
-    s.modal = true;
+    s.overlay = crate::app::Overlay::Settings;
     s.section = crate::chrome::settings_view::Section::StatusBar;
 }

@@ -372,3 +372,17 @@ fn a_commit_splits_into_its_files() {
     assert_eq!((files[1].path.as_str(), files[1].letter), ("n.txt", 'A'));
     assert_eq!(files[1].diff.added(), 1);
 }
+
+#[test]
+fn status_records_are_told_apart() {
+    assert_eq!(record("# branch.head main"), Record::Head("main"));
+    assert_eq!(record("# branch.oid (initial)"), Record::Oid("(initial)"));
+    assert_eq!(record("# branch.ab +3 -0"), Record::AheadBehind(Some(3), Some(0)));
+    assert_eq!(record("# branch.ab +3"), Record::AheadBehind(Some(3), None));
+    assert_eq!(record("# stash 2"), Record::Header);
+    assert_eq!(record("? a b.txt"), Record::Untracked("? a b.txt"));
+    assert_eq!(record("! target/"), Record::Ignored);
+    assert_eq!(record(""), Record::Empty);
+    let changed = "1 .M N... 1 1 1 a b f";
+    assert_eq!(record(changed), Record::Changed(changed));
+}

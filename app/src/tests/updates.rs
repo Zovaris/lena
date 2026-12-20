@@ -18,7 +18,7 @@ fn later_hides_the_banner_but_keeps_the_release_in_the_settings() {
 fn release_notes_open_the_general_page() {
     let mut rt = frame(|s| banner_scene(s, Status::Available(sample_release())));
     rt.click("update-banner-notes");
-    assert!(rt.state.modal);
+    assert!(rt.state.settings_open());
     assert_eq!(rt.state.section, chrome::settings_view::Section::General);
     assert!(rt.presented("update-notes").is_some());
     assert!(rt.presented("update-install").is_some());
@@ -61,7 +61,7 @@ fn check_for_updates_opens_the_general_page() {
     s.updater.status = installing.clone();
     s.section = chrome::settings_view::Section::Appearance;
     assert_eq!(s.run(Action::CheckUpdates), Outcome::Done);
-    assert!(s.modal);
+    assert!(s.settings_open());
     assert_eq!(s.section, chrome::settings_view::Section::General);
     assert_eq!(s.updater.status, installing);
     let rt = frame_with(s);

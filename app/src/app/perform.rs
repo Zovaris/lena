@@ -6,6 +6,7 @@ use crate::actions::Action;
 use crate::app::*;
 use crate::panes::{self, Split};
 use crate::picker::Picker;
+use crate::settings::Key;
 use crate::vt;
 use crate::{chrome, copymode, find, groups, gutter, mux, picker, quick, sysmon};
 
@@ -18,8 +19,7 @@ impl State {
             Action::NewTab => self.open_tab(),
             Action::NewGroup => self.open_tab_in_new_group(),
             Action::MoveToGroup => {
-                (self.modal, self.help) = (false, None);
-                self.picker = Some(Picker::groups(&self.groups, self.current_group()));
+                self.open(Overlay::Picker(Picker::groups(&self.groups, self.current_group())));
             }
             Action::RenameGroup => self.start_rename(self.current_group()),
             Action::CloseGroup => return Outcome::CloseGroup(self.current_group()),
@@ -45,7 +45,7 @@ impl State {
             Action::ContextPanel => chrome::context::toggle(self),
             Action::StatusBar => {
                 self.settings.status_bar = !self.settings.status_bar;
-                self.changed(&["status-bar"]);
+                self.changed(&[Key::StatusBar]);
             }
             Action::FocusMode => {
                 self.focus = !self.focus;
@@ -53,11 +53,7 @@ impl State {
                 self.hovered = None;
             }
             Action::Settings => self.open_settings(),
-            Action::Help => {
-                self.modal = false;
-                self.picker = None;
-                chrome::help::toggle(self);
-            }
+            Action::Help => chrome::help::toggle(self),
             Action::CheckUpdates => {
                 self.open_settings();
                 self.section = chrome::settings_view::Section::General;
@@ -67,13 +63,11 @@ impl State {
                 let Some(socket) = mux::active() else {
                     return Outcome::Unhandled;
                 };
-                self.modal = false;
-                self.help = None;
-                self.picker = match mux::client::list(socket) {
-                    Ok(list) => Some(Picker::sessions(list)),
+                self.overlay = match mux::client::list(socket) {
+                    Ok(list) => Overlay::Picker(Picker::sessions(list)),
                     Err(e) => {
                         eprintln!("lena: cannot list the sessions: {e}");
-                        None
+                        Overlay::None
                     }
                 };
             }
@@ -127,11 +121,9 @@ impl State {
                     Action::PastePassword => picker::Kind::Passwords,
                     _ => picker::Kind::Palette,
                 };
-                self.modal = false;
-                self.help = None;
-                self.picker = match &self.picker {
-                    Some(p) if p.kind == kind => None,
-                    _ => Some(match kind {
+                self.overlay = match self.picker() {
+                    Some(p) if p.kind == kind => Overlay::None,
+                    _ => Overlay::Picker(match kind {
                         picker::Kind::Projects => Picker::projects(),
                         picker::Kind::Hosts => {
                             self.hosts.show(true);
