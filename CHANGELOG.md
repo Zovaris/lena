@@ -33,6 +33,11 @@ All notable changes to Lena are listed here. The format follows
 - Settings → General → Notifications: Notify (Off, In app, In app + macOS; the default), Sounds
   (on by default) and Long command (5, 10 or 30 s; 10 by default), also as `notifications`,
   `sounds` and `long-command` in the config file.
+- `LENA_STARTUP_LOG=<file>` (or `=1` for stderr) writes when each launch step was reached, from
+  the process start to the shell's prompt on screen. `scripts/bench/startup.sh` launches a
+  bundle a few times with it and prints the median time to the first frame and to the prompt;
+  `scripts/bench/idle.sh` gains `--tabs N` (memory per extra tab) and `--run CMD` (throughput
+  of any command).
 - Pin hosts to the top of the sheet and the hosts page; pins and last connection times persist.
 
 ### Fixed

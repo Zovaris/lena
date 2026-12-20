@@ -187,6 +187,9 @@ impl Pane {
         }
         if changed {
             self.shaped.trim();
+            if crate::startup::enabled() && self.cursor != (0, 0) {
+                crate::startup::output();
+            }
         }
         changed
     }

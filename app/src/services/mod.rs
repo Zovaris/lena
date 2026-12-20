@@ -8,4 +8,5 @@ pub mod pr;
 pub mod probe;
 pub mod shell;
 pub mod sound;
+pub mod startup;
 pub mod update;
