@@ -162,7 +162,7 @@ pub fn view(s: &State, cx: &mut Cx<State>, body: El) -> El {
         .w_full()
         .grow(1.0)
         .child(content)
-        .children(s.settings.status_bar.then(|| statusbar::view(s, cx.window_width())))
+        .children(s.status_bar_shown().then(|| statusbar::view(s, cx.window_width())))
 }
 
 /// Height the status bar takes, none while it is hidden.

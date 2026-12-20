@@ -6,7 +6,8 @@
 //!
 //! Each part has its own switch in Settings → Status bar; the Minimal layout keeps only its own
 //! few. A part with nothing to say takes no room. When the window is too narrow the parts leave in
-//! the order [`Item::rank`] gives, right group first; nothing is cut in the middle. Only SSH,
+//! the order [`Item::rank`] gives, right group first; nothing is cut in the middle. With
+//! nothing to say at all, the bar takes no room. Only SSH,
 //! changes, failures, a waiting agent and the warnings take color.
 //!
 //! While the context panel is open the bar leaves out what the panel already says: the branch,
@@ -43,6 +44,18 @@ const GAP: f32 = 10.0;
 
 /// What the bar takes besides its parts: its padding and a little room in the middle.
 const FRAME_W: f32 = 8.0 + 8.0 + 16.0;
+
+/// Whether the bar has nothing to say: every part is off or has nothing to show. The bar then
+/// gives its height to the panes instead of drawing an empty band.
+pub fn empty(s: &State) -> bool {
+    parts(
+        s,
+        s.settings.bar_items(),
+        crate::chrome::context::shown(s),
+        Instant::now(),
+    )
+    .is_empty()
+}
 
 /// The status bar for a window `width` points wide.
 pub fn view(s: &State, width: f32) -> El {

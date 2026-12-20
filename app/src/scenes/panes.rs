@@ -8,14 +8,12 @@ use crate::{SIZE, State, area_with, vt};
 /// focused so the other two are dimmed.
 pub fn split_scene(s: &mut State) {
     scene(s, BASICS);
+    let bar = s.status_bar_shown();
     let tab = &mut s.tabs[0];
     tab.split(Split::Right, None);
     tab.argv = sh(GIT_STATUS);
     tab.split(Split::Down, None);
     tab.argv = sh(IDLE);
     tab.layout.focus = 1;
-    tab.fit(
-        area_with(SIZE, s.sidebar, s.settings.status_bar, false),
-        vt::DEFAULT_SCALE,
-    );
+    tab.fit(area_with(SIZE, s.sidebar, bar, false), vt::DEFAULT_SCALE);
 }

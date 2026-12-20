@@ -4,7 +4,8 @@ use super::*;
 
 #[test]
 fn the_grid_fits_between_the_bars() {
-    let rt = frame(|_| {});
+    // A folder, so the status bar has something to say and shows.
+    let rt = frame(|s| s.tabs[0].place.cwd = Some("/tmp".into()));
     let grid = rect(&rt, "grid-0");
     let (cols, rows) = grid_size(SIZE, true);
     assert!((grid[2] - f32::from(cols) * cell_w()).abs() < 0.01);
@@ -169,6 +170,32 @@ fn the_status_bar_says_nothing_the_open_context_panel_already_says() {
     for key in ["cwd", "clock"] {
         assert!(open.presented(key).is_some(), "{key} stays in the bar");
     }
+}
+
+#[test]
+fn a_status_bar_with_nothing_to_say_gives_its_height_to_the_panes() {
+    let quiet = |quiet: bool| {
+        let mut s = init();
+        chrome_scene(&mut s);
+        s.settings.layout = settings::Layout::Full;
+        if quiet {
+            for item in settings::Item::ALL {
+                s.settings.status_items.set(item, false);
+            }
+        }
+        s
+    };
+    let loud = quiet(false);
+    assert!(loud.status_bar_shown());
+    assert_eq!(loud.insets().bottom, chrome::BOTTOM);
+    let silent = quiet(true);
+    assert!(silent.settings.status_bar, "still on in the settings");
+    assert!(!silent.status_bar_shown());
+    assert_eq!(silent.insets().bottom, 0.0, "no empty band");
+    let rt = frame_with(silent);
+    assert!(rt.presented("statusbar").is_none());
+    let rt = frame_with(quiet(false));
+    assert!(rt.presented("statusbar").is_some());
 }
 
 #[test]
@@ -358,4 +385,24 @@ fn the_first_row_starts_at_the_padding_under_every_preset() {
             "{layout:?}: left padding at {grid:?}"
         );
     }
+}
+
+#[test]
+fn a_status_bar_showing_only_what_the_open_panel_says_gives_its_height_back() {
+    let only_panel_items = |panel: bool| {
+        let mut s = init();
+        chrome_scene(&mut s);
+        s.settings.layout = settings::Layout::Full;
+        s.settings.context_panel = panel;
+        for item in settings::Item::ALL {
+            s.settings.status_items.set(item, chrome::statusbar::in_panel(item));
+        }
+        s
+    };
+    let closed = only_panel_items(false);
+    assert!(closed.status_bar_shown(), "the bar says them while the panel is closed");
+    assert_eq!(closed.insets().bottom, chrome::BOTTOM);
+    let open = only_panel_items(true);
+    assert!(!open.status_bar_shown(), "the open panel already says them all");
+    assert_eq!(open.insets().bottom, 0.0);
 }
