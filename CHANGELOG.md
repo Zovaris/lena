@@ -4,7 +4,7 @@ All notable changes to Lena are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org).
 
-## [0.1.0] - Unreleased
+## [0.1.0] - 2026-12-19
 
 The first release: a universal macOS app (Apple silicon and Intel, macOS 13 or later), signed ad
 hoc and not notarized.
