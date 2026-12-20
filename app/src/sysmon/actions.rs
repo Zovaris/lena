@@ -97,7 +97,7 @@ pub fn toggle_layout(s: &mut State) {
         SystemLayout::Strip => SystemLayout::Rail,
         SystemLayout::Rail => SystemLayout::Strip,
     };
-    s.changed(&["system-layout"]);
+    s.changed(&[crate::settings::Key::SystemLayout]);
 }
 
 /// Goes to the tab that started the selected process.

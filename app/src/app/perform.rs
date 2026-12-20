@@ -6,6 +6,7 @@ use crate::actions::Action;
 use crate::app::*;
 use crate::panes::{self, Split};
 use crate::picker::Picker;
+use crate::settings::Key;
 use crate::vt;
 use crate::{chrome, copymode, find, groups, gutter, mux, picker, quick, sysmon};
 
@@ -45,7 +46,7 @@ impl State {
             Action::ContextPanel => chrome::context::toggle(self),
             Action::StatusBar => {
                 self.settings.status_bar = !self.settings.status_bar;
-                self.changed(&["status-bar"]);
+                self.changed(&[Key::StatusBar]);
             }
             Action::FocusMode => {
                 self.focus = !self.focus;

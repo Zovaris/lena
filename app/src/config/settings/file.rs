@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::Settings;
+use super::{Key, Settings};
 
 /// `text` with each of `pairs` set: the key's last line rewritten in place, or a line appended
 /// when the key is absent. Every other line is kept as it was.
@@ -26,9 +26,12 @@ pub fn rewrite(text: &str, pairs: &[(&str, String)]) -> String {
 }
 
 /// Writes `keys` of `settings` to the config file at `path`, keeping everything else in it.
-pub fn save(path: &Path, settings: &Settings, keys: &[&str]) -> std::io::Result<()> {
+pub fn save(path: &Path, settings: &Settings, keys: &[Key]) -> std::io::Result<()> {
     let text = std::fs::read_to_string(path).unwrap_or_default();
-    let pairs: Vec<(&str, String)> = keys.iter().filter_map(|k| settings.value(k).map(|v| (*k, v))).collect();
+    let pairs: Vec<(&str, String)> = keys
+        .iter()
+        .filter_map(|k| settings.value(*k).map(|v| (k.as_str(), v)))
+        .collect();
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
