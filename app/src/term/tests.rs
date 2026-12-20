@@ -677,6 +677,35 @@ fn output_above_the_first_prompt_stays() {
     assert_eq!(screen.term.cursor_y().unwrap(), 2);
 }
 
+#[test]
+fn a_window_drag_signals_the_shell_once_with_the_size_it_ends_at() {
+    if !std::path::Path::new("/bin/zsh").exists() {
+        return;
+    }
+    let argv = ["/bin/zsh", "-f", "-i"].map(String::from);
+    let term = spawn(&argv, None, 60, 10, 100, Arc::new(|| {})).unwrap();
+    let mut rows = Vec::new();
+    term.text("winches=0; TRAPWINCH() { (( winches++ )) }; PROMPT='%% '; clear; print ready\r".to_string());
+    assert!(wait_for(&term, &mut rows, "ready").contains("ready"));
+    // A drag: one new width after another, narrower and wider, faster than the shell can
+    // draw its prompt again.
+    for i in 0..40u16 {
+        term.resize(40 + (i * 7) % 30, 10, DEFAULT_SCALE);
+    }
+    term.resize(50, 9, DEFAULT_SCALE);
+    std::thread::sleep(Duration::from_millis(300));
+    term.text("clear; print winches $winches size $(stty size)\r".to_string());
+    let text = wait_for(&term, &mut rows, "size 9 50");
+    assert!(text.contains("winches 1 size 9 50"), "{text}");
+    // Back to the same size: nothing to tell the shell.
+    term.resize(40, 9, DEFAULT_SCALE);
+    term.resize(50, 9, DEFAULT_SCALE);
+    std::thread::sleep(Duration::from_millis(300));
+    term.text("clear; print again$((0)) $winches\r".to_string());
+    let text = wait_for(&term, &mut rows, "again0 ");
+    assert!(text.contains("again0 1"), "{text}");
+}
+
 /// Writes what zsh sends as `chunks`, through the OSC 133 scanner as the thread does.
 fn shell(screen: &mut Screen, chunks: &[&str]) {
     let (mut osc, mut signals) = (OscScanner::default(), Vec::new());

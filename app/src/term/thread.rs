@@ -15,6 +15,7 @@ use rune::Waker;
 
 use super::encode::{encode, paste, report, wheel};
 use super::pty::{DEFAULT_SCALE, cell_px, pty_size};
+use super::resize::Resizes;
 use super::screen::Screen;
 use super::types::{Batch, ToVt};
 use crate::activity::{OscScanner, Signal};
@@ -46,13 +47,19 @@ pub(super) fn run(
     let mut eof = false;
     let mut osc = OscScanner::default();
     let mut signals = Vec::new();
+    let mut resizes = Resizes::new((cols, rows, scale));
     while !eof {
         let mut output = false;
         // With nothing left to publish the thread sleeps until a message comes; while a batch
         // waits for the UI to take the last one, or a search is still running, it looks again
-        // every parse budget.
-        let mut next = if dirty {
-            match control.recv_timeout(PARSE_BUDGET) {
+        // every parse budget. A resize held back until a drag settles wakes it when it is due.
+        let wait = match (dirty, resizes.wait(Instant::now())) {
+            (true, Some(w)) => Some(w.min(PARSE_BUDGET)),
+            (true, None) => Some(PARSE_BUDGET),
+            (false, w) => w,
+        };
+        let mut next = if let Some(wait) = wait {
+            match control.recv_timeout(wait) {
                 Ok(msg) => Some(msg),
                 Err(RecvTimeoutError::Disconnected) => return Ok(()),
                 Err(RecvTimeoutError::Timeout) => None,
@@ -71,13 +78,7 @@ pub(super) fn run(
                     output = true;
                 }
                 ToVt::Eof => eof = true,
-                ToVt::Resize(c, r, s) => {
-                    scale = s;
-                    let (cell_w, cell_h) = cell_px(scale);
-                    screen.term.resize(c, r, cell_w, cell_h)?;
-                    master.resize(pty_size(c, r, scale))?;
-                    dirty = true;
-                }
+                ToVt::Resize(c, r, s) => resizes.request((c, r, s), Instant::now()),
                 ToVt::Key(input) => {
                     dirty |= screen.jump_to_bottom();
                     let out = encode(&mut encoder, &screen.term, &input)?;
@@ -137,6 +138,13 @@ pub(super) fn run(
                     Err(TryRecvError::Disconnected) => return Ok(()),
                 };
             }
+        }
+        if let Some((c, r, s)) = resizes.due(Instant::now()) {
+            scale = s;
+            let (cell_w, cell_h) = cell_px(scale);
+            screen.term.resize(c, r, cell_w, cell_h)?;
+            master.resize(pty_size(c, r, scale))?;
+            dirty = true;
         }
         if output {
             *shared.last_output.lock().unwrap() = Some(Instant::now());
