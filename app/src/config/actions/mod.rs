@@ -84,6 +84,8 @@ pub enum Action {
     CopyCommand,
     /// Runs the picked block's command, or the last one, again.
     Rerun,
+    /// Pastes the picked block, or the last command, with its output into an agent's pane.
+    SendToAgent,
     PrevFailed,
     NextFailed,
     /// Clears the screen and the scrollback, and asks the shell to draw its prompt again.
@@ -187,6 +189,7 @@ impl Entry {
             "copy_last_command_output" => crate::t!("action.copy_last_command_output"),
             "copy_last_command" => crate::t!("action.copy_last_command"),
             "rerun_last_command" => crate::t!("action.rerun_last_command"),
+            "send_to_agent" => crate::t!("action.send_to_agent"),
             "previous_failed_command" => crate::t!("action.previous_failed_command"),
             "next_failed_command" => crate::t!("action.next_failed_command"),
             "clear_screen" => crate::t!("action.clear_screen"),
@@ -472,6 +475,12 @@ pub const ACTIONS: &[Entry] = &[
         "rerun_last_command",
         "Re-run last command",
         Chord::primary(Char('r')).shift(),
+    ),
+    entry(
+        A::SendToAgent,
+        "send_to_agent",
+        "Send to agent",
+        Chord::primary(Enter).alt(),
     ),
     entry(
         A::PrevFailed,

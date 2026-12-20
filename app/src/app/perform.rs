@@ -134,7 +134,10 @@ impl State {
                             Picker::hosts(&self.hosts, &self.ssh_tabs(), self.hosts.now())
                         }
                         picker::Kind::Passwords => Picker::passwords(&self.vault, host.as_deref()),
-                        picker::Kind::Palette | picker::Kind::Sessions | picker::Kind::Groups => Picker::palette(),
+                        picker::Kind::Palette
+                        | picker::Kind::Sessions
+                        | picker::Kind::Groups
+                        | picker::Kind::Agents => Picker::palette(),
                     }),
                 };
             }
@@ -169,6 +172,11 @@ impl State {
                 if let Some(term) = pane.term.as_ref().filter(|t| t.scrollable()) {
                     let n = if action == Action::PrevPrompt { -1 } else { 1 };
                     term.scroll(vt::Scroll::Prompts(n));
+                }
+            }
+            Action::SendToAgent => {
+                if !crate::blocks::send::start(self) {
+                    return Outcome::Unhandled;
                 }
             }
             Action::CopyOutput | Action::CopyCommand | Action::Rerun | Action::PrevFailed | Action::NextFailed => {

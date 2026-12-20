@@ -5,6 +5,7 @@
 //! their marks.
 
 pub mod gutter;
+pub mod send;
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};

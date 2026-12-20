@@ -37,6 +37,8 @@ pub enum Kind {
     Sessions,
     /// The groups to move the active tab to.
     Groups,
+    /// The agents to send a command block to.
+    Agents,
 }
 
 /// What picking an item does.
@@ -58,6 +60,12 @@ pub enum Pick {
     Kill(u64),
     /// Move the active tab to this group, or to a new one with `None`.
     Group(Option<crate::groups::GroupId>),
+    /// Paste this text into the agent in this tab's pane.
+    SendTo {
+        tab: usize,
+        pane: crate::panes::PaneId,
+        text: String,
+    },
 }
 
 /// One line of a picker: what it is called, what it shows on the right, and what picking it

@@ -95,6 +95,7 @@ pub fn category(action: Action) -> Category {
         | A::CopyOutput
         | A::CopyCommand
         | A::Rerun
+        | A::SendToAgent
         | A::PrevFailed
         | A::NextFailed
         | A::Clear => C::Commands,

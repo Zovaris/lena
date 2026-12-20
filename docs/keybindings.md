@@ -75,6 +75,7 @@ share. Shortcuts for this app's own features go on ⇧⌘ letters none of them u
 | ⇧⌘U | Copy the last command's output |
 | ⇧⌘Y | Copy the last command |
 | ⇧⌘R | Re-run the last command |
+| ⌥⌘↩ | Send the picked block (or the last command) with its output to an agent, without Return |
 | ⌘K | Clear screen and scrollback |
 
 ## Line editing
@@ -212,6 +213,7 @@ The ids are stable: a title may change, the id does not.
 | `copy_last_command_output` | Copy last command output |
 | `copy_last_command` | Copy last command |
 | `rerun_last_command` | Re-run last command |
+| `send_to_agent` | Send to agent |
 | `previous_failed_command` | Jump to previous failed command |
 | `next_failed_command` | Jump to next failed command |
 | `clear_screen` | Clear screen and scrollback |
