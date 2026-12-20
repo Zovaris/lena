@@ -298,3 +298,21 @@ fn round_trips_stay_under_a_millisecond() {
         remote_med.saturating_sub(local_med)
     );
 }
+
+#[test]
+fn a_panicking_thread_does_not_take_the_server_down() {
+    let path = client::test_socket("poisoned");
+    let listener = server::bind(&path).unwrap();
+    std::thread::spawn(move || server::serve_poisoned(listener));
+    let (wake, woken) = waker();
+    let handle = client::spawn(&path, &sh(), None, SIZE, 100, wake).unwrap();
+    let id = handle.session.unwrap();
+    let mut screen = Screen::default();
+    handle.text("echo a''live\r".into());
+    screen.wait(&handle, &woken, "the shell", |r| r == "alive");
+    assert!(client::list(&path).unwrap().iter().any(|s| s.id == id));
+    handle.detach();
+    drop(handle);
+    client::kill(&path, id).unwrap();
+    wait_until("the session to end", || client::list(&path).unwrap().is_empty());
+}

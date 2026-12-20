@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use rune::Waker;
 
 use super::proto::{self, ClientMsg, Info, ServerMsg, Size, Style};
+use crate::lock::LockExt;
 use crate::term::{Handle, Parts, ToVt};
 
 /// How long to wait for a server just started to answer.
@@ -182,14 +183,14 @@ fn stream_handle(stream: UnixStream, session: u64, pid: Option<u32>, wake: Waker
                 } => {
                     mouse_tracking.store(tracking, Ordering::Release);
                     scrollable.store(scrolls, Ordering::Release);
-                    *last_output.lock().unwrap() = Some(Instant::now());
+                    *last_output.lock_or_recover() = Some(Instant::now());
                     if batch_tx.send(*batch).is_err() {
                         return;
                     }
                     wake();
                 }
                 ServerMsg::ReadReply { req, text } => {
-                    if let Some(reply) = pending.lock().unwrap().remove(&req) {
+                    if let Some(reply) = pending.lock_or_recover().remove(&req) {
                         let _ = reply.send(text);
                     }
                 }
@@ -228,7 +229,7 @@ fn write_loop(mut stream: UnixStream, control: &Receiver<ToVt>, pending: &Pendin
             ToVt::Rerun(id) => ClientMsg::Rerun(id),
             ToVt::Read(what, id, reply) => {
                 let req = NEXT.fetch_add(1, Ordering::Relaxed);
-                pending.lock().unwrap().insert(req, reply);
+                pending.lock_or_recover().insert(req, reply);
                 ClientMsg::Read { req, what, id }
             }
             ToVt::Kill => {
