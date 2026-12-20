@@ -420,6 +420,9 @@ fn spanish(s: &mut State) {
 /// One tab running `script`, with no probe so the bars show the same on every machine.
 pub fn scene(s: &mut State, script: &str) {
     s.tabs[0].argv = sh(script);
+    // The probe is off, so say where the shell is, as it would: without a folder the status bar
+    // has nothing to show and draws as an empty band.
+    s.tabs[0].place.cwd = Some(crate::tab::home().unwrap_or_else(|| "/Users/me".into()));
     s.probing = false;
 }
 
