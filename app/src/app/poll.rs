@@ -58,8 +58,9 @@ pub(crate) fn setup(s: &mut State, wake: Waker) {
         s.hosts = hosts::Hosts::load(wake.clone());
         s.vault = passwords::Vault::load();
         s.channels.push(Box::new(notify::System));
+        s.updater = update::Updater::load();
         if s.settings.update_check {
-            s.daily_check = update::start_daily(Some(wake.clone()));
+            s.updater.check_daily(Some(wake.clone()));
         }
     }
     s.wake = Some(wake);
@@ -171,12 +172,14 @@ pub(crate) fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
         changed = true;
     }
     changed |= super::groups::end_rename(s) | s.groups.sync(&mut s.tabs);
-    changed |= chrome::help::poll(s);
-    if let Some(status) = s.daily_check.as_ref().and_then(update::Check::result) {
-        s.daily_check = None;
-        if let Some(text) = update::notice(&status) {
-            s.update = status;
-            s.notice = Some((text, std::time::Instant::now() + NOTICE_FOR));
+    match s.updater.poll() {
+        update::Poll::Same => {}
+        update::Poll::Changed => changed = true,
+        update::Poll::Relaunch => {
+            // Detach the shells and save the layout as closing the window does, so the new
+            // version finds them in the session server; quitting runs no `on_close`.
+            on_close(s, tx);
+            tx.relaunch();
             changed = true;
         }
     }

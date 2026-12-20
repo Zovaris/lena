@@ -31,7 +31,7 @@ mod vt;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use rune::{App, AppSpec};
+use rune::{App, AppSpec, MenuItem, Tx};
 
 // The background services under their old crate-root paths.
 use services::{activity, bundle, notify, pr, probe, shell, sound, startup, update};
@@ -94,6 +94,14 @@ fn main() {
         ..AppSpec::new(APP_NAME, SIZE, init, view)
     };
     App::new(spec)
+        // Lena ▸ Check for Updates…, under About. The title is in the language the system
+        // prefers: the menu is built before the settings are read.
+        .menu_item(
+            MenuItem::new(crate::t!("menu.check-updates"), |s: &mut State, tx: &mut Tx| {
+                app::perform(s, actions::Action::CheckUpdates, tx);
+            })
+            .id("check-for-updates"),
+        )
         .titlebar(chrome::titlebar())
         .transparent(true)
         .on_ime(on_ime)

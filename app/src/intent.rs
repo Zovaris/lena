@@ -96,6 +96,12 @@ pub enum Intent {
     SavePassword,
     /// Removes a saved password from the Keychain.
     ForgetPassword(String),
+    /// Install the newer release and restart: only ever on a click.
+    InstallUpdate,
+    /// Hide the update banner until the next newer release.
+    UpdateLater,
+    /// Show the newer release's notes, in Settings ▸ General.
+    ReleaseNotes,
 }
 
 /// The app as the interface sees it.

@@ -273,6 +273,50 @@ pub(crate) const SCENES: &[Scene] = &[
         at: 2.5,
     },
     Scene {
+        name: "update-checked",
+        at: 2.5,
+    },
+    Scene {
+        name: "update-available",
+        at: 2.5,
+    },
+    Scene {
+        name: "update-available-light",
+        at: 2.5,
+    },
+    Scene {
+        name: "es-update-available",
+        at: 2.5,
+    },
+    Scene {
+        name: "update-installing",
+        at: 2.5,
+    },
+    Scene {
+        name: "update-failed",
+        at: 2.5,
+    },
+    Scene {
+        name: "update-offline",
+        at: 2.5,
+    },
+    Scene {
+        name: "update-banner",
+        at: 2.5,
+    },
+    Scene {
+        name: "update-banner-light",
+        at: 2.5,
+    },
+    Scene {
+        name: "es-update-banner",
+        at: 2.5,
+    },
+    Scene {
+        name: "update-banner-failed",
+        at: 2.5,
+    },
+    Scene {
         name: "git-es",
         at: 2.5,
     },
