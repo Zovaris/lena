@@ -5,6 +5,8 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::lock::LockExt;
+
 use super::types::{Batch, BlockText, Find, KeyInput, MouseInput, Scroll, ToVt, WheelInput};
 
 /// The UI side of a running terminal.
@@ -88,19 +90,19 @@ impl Handle {
     }
 
     pub fn key(&self, input: KeyInput) {
-        *self.last_output.lock().unwrap() = Some(Instant::now());
+        *self.last_output.lock_or_recover() = Some(Instant::now());
         let _ = self.control.send(ToVt::Key(input));
     }
 
     /// Sends text an input method composed (a dead key's accent, a CJK conversion) as typed.
     pub fn text(&self, text: String) {
-        *self.last_output.lock().unwrap() = Some(Instant::now());
+        *self.last_output.lock_or_recover() = Some(Instant::now());
         let _ = self.control.send(ToVt::Text(text));
     }
 
     /// Sends `text` as a paste, bracketed when the app asked for it.
     pub fn paste(&self, text: String) {
-        *self.last_output.lock().unwrap() = Some(Instant::now());
+        *self.last_output.lock_or_recover() = Some(Instant::now());
         let _ = self.control.send(ToVt::Paste(text));
     }
 
@@ -133,7 +135,7 @@ impl Handle {
     /// Clears the screen and the scrollback, then sends Ctrl+L so the shell draws its prompt
     /// again (and a full-screen app redraws). On the alternate screen only the scrollback goes.
     pub fn clear(&self) {
-        *self.last_output.lock().unwrap() = Some(Instant::now());
+        *self.last_output.lock_or_recover() = Some(Instant::now());
         let _ = self.control.send(ToVt::Clear);
     }
 
@@ -160,7 +162,7 @@ impl Handle {
     /// Runs the command of block `id` (the last finished one when `None`) again, when the shell
     /// waits at its prompt.
     pub fn rerun(&self, id: Option<u64>) {
-        *self.last_output.lock().unwrap() = Some(Instant::now());
+        *self.last_output.lock_or_recover() = Some(Instant::now());
         let _ = self.control.send(ToVt::Rerun(id));
     }
 
@@ -170,12 +172,12 @@ impl Handle {
 
     /// When the PTY last produced output, counting a key as output.
     pub fn last_output(&self) -> Option<Instant> {
-        *self.last_output.lock().unwrap()
+        *self.last_output.lock_or_recover()
     }
 
     /// Whether the PTY has produced output and then been quiet for `quiet`, counting a key as
     /// output since its echo is on the way.
     pub fn is_quiet(&self, quiet: Duration) -> bool {
-        self.last_output.lock().unwrap().is_some_and(|t| t.elapsed() >= quiet)
+        self.last_output.lock_or_recover().is_some_and(|t| t.elapsed() >= quiet)
     }
 }

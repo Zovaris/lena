@@ -19,6 +19,7 @@ use super::resize::Resizes;
 use super::screen::Screen;
 use super::types::{Batch, ToVt};
 use crate::activity::{OscScanner, Signal};
+use crate::lock::LockExt;
 
 /// The longest the thread parses queued output before it publishes a batch.
 const PARSE_BUDGET: Duration = Duration::from_millis(4);
@@ -147,7 +148,7 @@ pub(super) fn run(
             dirty = true;
         }
         if output {
-            *shared.last_output.lock().unwrap() = Some(Instant::now());
+            *shared.last_output.lock_or_recover() = Some(Instant::now());
             let tracking = screen.term.is_mouse_tracking().unwrap_or(false);
             shared.mouse_tracking.store(tracking, Ordering::Release);
             let primary = screen.term.active_screen().is_ok_and(|s| s == Buffer::Primary);
