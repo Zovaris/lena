@@ -339,7 +339,7 @@ pub const AYU: Palette = Palette {
     line2: hex(0x3d4556),
     dim: hex(0xaeb3ba),
     faint: hex(0x8e959d),
-    focus: hex(0x5c6773),
+    focus: hex(0x64707d),
     ssh: hex(0xf28779),
     green: hex(0x87d96c),
     cyan: hex(0x95e6cb),
@@ -400,8 +400,8 @@ pub const ROSE_PINE_DAWN: Palette = Palette {
 /// Ayu Light, its pastel accents darkened to read on white.
 pub const AYU_LIGHT: Palette = Palette {
     bg: hex(0xfcfcfc),
-    fg: hex(0x4f555b),
-    cursor: hex(0xff9940),
+    fg: hex(0x4d5359),
+    cursor: hex(0xea6d00),
     ansi: [
         hex(0x3d4247),
         hex(0xc4434a),
@@ -418,7 +418,7 @@ pub const AYU_LIGHT: Palette = Palette {
         hex(0x2975be),
         hex(0x8a5fb5),
         hex(0x207f6c),
-        hex(0x4f555b),
+        hex(0x4d5359),
     ],
     bar: hex(0xf3f4f5),
     hover: hex(0xeaecee),
