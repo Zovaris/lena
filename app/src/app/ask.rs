@@ -56,6 +56,14 @@ pub(crate) fn ask(s: &mut State, intent: Intent, tx: &mut Tx) {
             s.settings.font = font;
             s.changed(&["font"]);
         }
+        Intent::SetNotify(notify) => {
+            s.settings.notify = notify;
+            s.changed(&["notifications"]);
+        }
+        Intent::SetLongCommand(secs) => {
+            s.settings.long_command = secs;
+            s.changed(&["long-command"]);
+        }
         Intent::StepFontSize(by) => s.step_font_size(f32::from(by)),
         Intent::SetOpacity(percent) => s.set_opacity(f32::from(percent) / 100.0),
         Intent::StepOpacity(by) => s.set_opacity(s.settings.opacity + f32::from(by) / 100.0),
@@ -106,6 +114,10 @@ fn flip(s: &mut State, switch: Switch) {
         Switch::UpdateCheck => {
             st.update_check = !st.update_check;
             "update-check"
+        }
+        Switch::Sounds => {
+            st.sounds = !st.sounds;
+            "sounds"
         }
         Switch::HideWindowButtons => {
             st.hide_window_buttons = !st.hide_window_buttons;

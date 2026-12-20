@@ -264,3 +264,20 @@ fn a_config_without_opacity_is_opaque() {
     assert!(s.blur);
     assert!(!parse("blur = off").0.blur);
 }
+
+#[test]
+fn notifications_parse_and_write_back() {
+    let s = parse("").0;
+    assert_eq!((s.notify, s.sounds, s.long_command), (Notify::All, true, 10));
+    let (s, warned) = parse("notifications = in-app\nsounds = off\nlong-command = 30s");
+    assert!(warned.is_empty());
+    assert_eq!((s.notify, s.sounds, s.long_command), (Notify::InApp, false, 30));
+    assert_eq!(s.long_command(), std::time::Duration::from_secs(30));
+    assert_eq!(s.value("notifications").as_deref(), Some("in-app"));
+    assert_eq!(s.value("sounds").as_deref(), Some("off"));
+    assert_eq!(s.value("long-command").as_deref(), Some("30"));
+    assert_eq!(parse("notifications = off").0.notify, Notify::Off);
+    let (s, warned) = parse("notifications = loud\nlong-command = 0\nlong-command = forever");
+    assert_eq!(warned, vec![1, 2, 3]);
+    assert_eq!((s.notify, s.long_command), (Notify::All, 10));
+}
