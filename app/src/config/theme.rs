@@ -252,7 +252,7 @@ pub const GRAPHITE_LIGHT: Palette = Palette {
     line2: hex(0xbac0c6),
     dim: hex(0x4b535b),
     faint: hex(0x5b636b),
-    focus: hex(0x8a939b),
+    focus: hex(0x7c868f),
     ssh: hex(0x973741),
     green: hex(0x41632d),
     cyan: hex(0x1b6c76),
