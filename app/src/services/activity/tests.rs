@@ -248,3 +248,107 @@ fn the_scanner_reads_marks_and_kitty_notifications_across_reads() {
         ]
     );
 }
+
+fn state(t: &Tracker) -> Option<(AgentState, bool, bool)> {
+    t.activity().run.as_ref().map(|r| (r.state, r.ended, r.unseen))
+}
+
+#[test]
+fn an_agent_works_while_it_writes_and_finishes_once_quiet() {
+    let mut t = Tracker::default();
+    let start = Instant::now();
+    let at = |s| start + Duration::from_secs(s);
+    t.update(&place(Some("claude")), false, start);
+    assert_eq!(state(&t), Some((AgentState::Working, false, false)));
+    // Its start-up drawing alone does not count as work.
+    t.output(Some(at(1)));
+    assert!(t.update(&place(Some("claude")), false, at(30)).is_empty());
+    assert_eq!(state(&t).unwrap().0, AgentState::Working);
+    // Work, then quiet: finished, notified once, flagged until seen.
+    t.output(Some(at(40)));
+    assert!(t.update(&place(Some("claude")), false, at(50)).is_empty());
+    let out = t.update(&place(Some("claude")), false, at(55));
+    assert_eq!(out.len(), 1);
+    assert_eq!(
+        (out[0].reason, out[0].took),
+        (Reason::AgentDone, Some(Duration::from_secs(55)))
+    );
+    assert_eq!(state(&t), Some((AgentState::Finished, false, true)));
+    assert!(t.update(&place(Some("claude")), false, at(80)).is_empty());
+    // Seen: the dot goes, the agent stays.
+    t.update(&place(Some("claude")), true, at(81));
+    assert_eq!(state(&t), Some((AgentState::Finished, false, false)));
+    // Output again: it works again.
+    t.output(Some(at(90)));
+    t.update(&place(Some("claude")), false, at(91));
+    assert_eq!(state(&t).unwrap().0, AgentState::Working);
+    // Leaving after a quiet finish that notified does not notify twice.
+    t.update(&place(Some("claude")), false, at(120));
+    let out = t.update(&place(None), false, at(121));
+    assert!(out.is_empty(), "{out:?}");
+    assert_eq!(state(&t), Some((AgentState::Finished, true, true)));
+    // Visiting the tab clears an ended run.
+    t.update(&place(None), true, at(122));
+    assert_eq!(state(&t), None);
+}
+
+#[test]
+fn a_bell_makes_the_agent_wait_until_it_writes_again() {
+    let mut t = Tracker::default();
+    let start = Instant::now();
+    let at = |s| start + Duration::from_secs(s);
+    t.update(&place(Some("codex")), false, start);
+    t.output(Some(at(10)));
+    t.queue(vec![Signal::Bell]);
+    let out = t.update(&place(Some("codex")), false, at(11));
+    assert_eq!(out[0].reason, Reason::Waiting);
+    assert_eq!(state(&t).unwrap().0, AgentState::Waiting);
+    // Its prompt still drawing just after the bell keeps it waiting; quiet does not finish it.
+    t.output(Some(at(12)));
+    t.update(&place(Some("codex")), false, at(60));
+    assert_eq!(state(&t).unwrap().0, AgentState::Waiting);
+    t.output(Some(at(70)));
+    t.update(&place(Some("codex")), true, at(71));
+    assert_eq!(state(&t).unwrap().0, AgentState::Working);
+}
+
+#[test]
+fn an_agent_exiting_non_zero_fails_and_notifies_once() {
+    let mut t = Tracker::default();
+    let start = Instant::now();
+    let at = |s| start + Duration::from_secs(s);
+    t.queue(vec![Signal::CommandStart]);
+    t.update(&place(Some("aider")), false, start);
+    t.queue(vec![Signal::CommandEnd(Some(2))]);
+    let out = t.update(&place(Some("aider")), false, at(3));
+    assert_eq!(out.len(), 1, "{out:?}");
+    assert_eq!(
+        (out[0].reason, out[0].title.as_str()),
+        (Reason::Finished(Some(2)), "aider")
+    );
+    assert_eq!(state(&t), Some((AgentState::Failed(2), true, true)));
+    assert!(t.update(&place(None), false, at(4)).is_empty());
+    assert_eq!(state(&t).unwrap().0, AgentState::Failed(2));
+}
+
+#[test]
+fn a_late_exit_status_turns_a_finished_run_failed() {
+    let mut t = Tracker::default();
+    let start = Instant::now();
+    let at = |s| start + Duration::from_secs(s);
+    t.queue(vec![Signal::CommandStart]);
+    t.update(&place(Some("gemini")), false, start);
+    t.update(&place(None), false, at(2));
+    assert_eq!(state(&t).unwrap().0, AgentState::Finished);
+    t.queue(vec![Signal::CommandEnd(Some(1))]);
+    let out = t.update(&place(None), false, at(3));
+    assert_eq!(out.len(), 1);
+    assert_eq!(state(&t).unwrap().0, AgentState::Failed(1));
+}
+
+#[test]
+fn agent_times_read_short() {
+    assert_eq!(short(Duration::from_secs(45)), "45s");
+    assert_eq!(short(Duration::from_secs(12 * 60 + 9)), "12m");
+    assert_eq!(short(Duration::from_secs(3900)), "1h 05m");
+}
