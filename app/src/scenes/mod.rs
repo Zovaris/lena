@@ -175,6 +175,13 @@ pub const SCENES: &[Scene] = &[
     ("git-norepo", |s| git_scene(s, "git-norepo")),
     ("git-nogit", |s| git_scene(s, "git-nogit")),
     ("git-nogh", |s| git_scene(s, "git-nogh")),
+    ("git-keys", |s| {
+        // The keys card over the view, the view dimmed behind it.
+        git_scene(s, "git-a");
+        if let Some(git) = s.tabs[s.active].focused_mut().git.as_mut() {
+            git.help = true;
+        }
+    }),
     ("docker", |s| docker_scene(s, crate::docker::sample())),
     ("docker-missing", |s| {
         docker_scene(s, crate::docker::state(crate::docker::Engine::Missing))
