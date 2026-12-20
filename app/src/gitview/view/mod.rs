@@ -95,6 +95,8 @@ pub fn view(v: &View, id: PaneId, rect: Rect, dim: Option<Rgb>) -> El {
         .child(body)
         .child(key_row(v, id, w));
     root = root.children(v.toast.as_ref().map(|t| toast(&t.text, t.ok, w, h)));
+    // The confirmation and keys cards dim the view behind them, as the window's overlays do.
+    root = root.children((v.confirm.is_some() || v.help).then(|| scrim(id)));
     root = root.children(
         v.confirm
             .as_ref()
