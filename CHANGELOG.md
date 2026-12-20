@@ -8,6 +8,9 @@ All notable changes to Lena are listed here. The format follows
 
 ### Changed
 
+- Release builds use whole-program link-time optimisation in one codegen unit and strip
+  symbols: the executable is about a third smaller (53 MB to 36 MB per architecture).
+
 - ⇧⌘H opens a Connect sheet: one search over name, address, user and source; source chips with
   counts (All, SSH config, Tailscale, Pinned; Tab moves between them); two-line rows with the
   name over `user@host:port`; and a preview of the source, config file and line, port, status,

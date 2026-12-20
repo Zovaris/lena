@@ -20,3 +20,11 @@ unsafe_code = "forbid"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+
+# Smaller and faster release builds: whole-program LTO in one codegen unit (about a third smaller
+# than the defaults, for about two more minutes of release build), without symbols. Panics keep
+# unwinding: a panicking background thread must not take the window down.
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = true
