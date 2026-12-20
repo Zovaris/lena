@@ -44,6 +44,9 @@ All notable changes to Lena are listed here. The format follows
 
 - Resizing the window no longer moves the cursor off the prompt or leaves stray prompt lines:
   the shell is told the new size once, when the drag settles, instead of on every frame.
+- The terminal fonts are no longer read into memory from the app bundle at launch: the copies
+  compiled into the executable are used, which saves about 3.7 MB of memory, and the bundle no
+  longer ships a second copy of them (3.7 MB smaller).
 - Tailscale is found when Lena is opened from the Finder or the Dock and Tailscale comes from its
   Mac app (standalone or App Store, in `/Applications` or `~/Applications`) or Homebrew: the
   app's bundled CLI is told to act as the CLI, so the status bar address, the hosts page and the

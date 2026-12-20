@@ -57,6 +57,8 @@ use {
 /// How long the PTY must stay quiet before a headless capture counts the screen as settled.
 const QUIET: Duration = Duration::from_millis(400);
 
+/// The terminal fonts, compiled in: their pages are mapped from the executable and shared, so
+/// they cost no heap and the bundle carries one copy.
 static FONTS: &[&[u8]] = &[
     include_bytes!("../fonts/JetBrainsMono-Regular.ttf"),
     include_bytes!("../fonts/JetBrainsMono-Bold.ttf"),
@@ -82,7 +84,7 @@ fn main() {
     startup::begin();
     bundle::adopt_login_env();
     let spec = AppSpec {
-        fonts: bundle::fonts(FONTS),
+        fonts: FONTS,
         families: (theme::FAMILY, theme::Font::JetBrainsMono.families()),
         #[cfg(feature = "tooling")]
         scenes: scenes::SCENES,

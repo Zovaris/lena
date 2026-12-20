@@ -71,9 +71,12 @@ pub fn bundle(root: &Path, universal: bool) -> Result<PathBuf, String> {
     run(Command::new("plutil").arg("-lint").arg(contents.join("Info.plist")))?;
     copy(&root.join("packaging/AppIcon.icns"), &resources.join("AppIcon.icns"))?;
     let app_src = root.join("app");
+    // The fonts themselves are compiled into the executable; the bundle carries their licences.
     for entry in std::fs::read_dir(app_src.join("fonts")).map_err(|e| e.to_string())? {
         let path = entry.map_err(|e| e.to_string())?.path();
-        copy(&path, &resources.join("fonts").join(path.file_name().unwrap()))?;
+        if path.extension().is_some_and(|e| e == "txt") {
+            copy(&path, &resources.join("fonts").join(path.file_name().unwrap()))?;
+        }
     }
     copy(&app_src.join("shell/lena.zsh"), &resources.join("shell/lena.zsh"))?;
     copy(&app_src.join("shell/zsh/.zshenv"), &resources.join("shell/zsh/.zshenv"))?;
