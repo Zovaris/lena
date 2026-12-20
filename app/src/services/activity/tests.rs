@@ -76,6 +76,55 @@ fn a_short_command_does_not_notify() {
 }
 
 #[test]
+fn the_long_command_threshold_follows_the_setting() {
+    let start = Instant::now();
+    let run = |long: u64, secs: u64| {
+        let mut t = Tracker::default();
+        t.set_long(Duration::from_secs(long));
+        t.update(&place(Some("cargo test")), false, start);
+        t.update(&place(None), false, start + Duration::from_secs(secs))
+    };
+    assert!(run(30, 12).is_empty(), "under 30 s stays quiet");
+    let out = run(5, 6);
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0].took, Some(Duration::from_secs(6)));
+}
+
+#[test]
+fn a_long_failure_notifies_with_its_exit_and_time() {
+    let mut t = Tracker::default();
+    let start = Instant::now();
+    t.queue(vec![Signal::CommandStart]);
+    t.update(&place(Some("cargo")), false, start);
+    t.queue(vec![Signal::CommandEnd(Some(101))]);
+    let out = t.update(&place(None), false, start + Duration::from_secs(15));
+    assert_eq!(out[0].reason, Reason::Finished(Some(101)));
+    assert_eq!(out[0].took, Some(Duration::from_secs(15)));
+    t.queue(vec![Signal::CommandStart]);
+    t.update(&place(None), false, start + Duration::from_secs(16));
+    t.queue(vec![Signal::CommandEnd(Some(1))]);
+    let out = t.update(&place(None), false, start + Duration::from_secs(17));
+    assert!(out.is_empty(), "a quick failure stays quiet");
+    assert_eq!(t.activity().failed.as_ref().map(|f| f.exit), Some(1));
+}
+
+#[test]
+fn an_agent_that_ran_long_notifies_when_it_leaves() {
+    let mut t = Tracker::default();
+    let start = Instant::now();
+    t.update(&place(Some("claude")), false, start);
+    let out = t.update(&place(None), false, start + Duration::from_secs(60));
+    assert_eq!(out.len(), 1);
+    assert_eq!((out[0].reason, out[0].title.as_str()), (Reason::AgentDone, "claude"));
+    assert_eq!(out[0].took, Some(Duration::from_secs(60)));
+    t.update(&place(Some("claude")), false, start + Duration::from_secs(61));
+    assert!(
+        t.update(&place(None), false, start + Duration::from_secs(62))
+            .is_empty()
+    );
+}
+
+#[test]
 fn prompt_marks_decide_running_and_carry_the_exit_status() {
     let mut t = Tracker::default();
     let start = Instant::now();

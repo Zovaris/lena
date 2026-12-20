@@ -6,3 +6,4 @@ pub mod place;
 pub mod sidebar;
 pub mod statusbar;
 pub mod tabbar;
+pub mod toast;

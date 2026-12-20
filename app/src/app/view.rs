@@ -125,6 +125,7 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
         )
         .children(chrome::settings_view::view(s))
         .children(chrome::help::view(s))
+        .children(chrome::toast::view(s, cx.window_size()))
         .children(notice(s, cx.window_size()))
 }
 

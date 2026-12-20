@@ -146,10 +146,18 @@ impl Pane {
         self.tracker.set_activity(activity);
     }
 
+    /// Queues signals as if the terminal thread had read them, for tests.
+    #[cfg(test)]
+    pub fn queue_signals(&mut self, signals: Vec<crate::activity::Signal>) {
+        self.tracker.queue(signals);
+    }
+
     /// Brings [`Self::activity`] up to date with the output and the probe's latest place;
     /// `active` is whether the pane is the one with focus on screen, which clears what it
     /// flagged. Returns the notifications the pane asks for.
-    pub fn track(&mut self, active: bool, now: std::time::Instant) -> Vec<Notice> {
+    /// `long` is how long a command must run for its end to notify.
+    pub fn track(&mut self, active: bool, long: std::time::Duration, now: std::time::Instant) -> Vec<Notice> {
+        self.tracker.set_long(long);
         self.tracker.update(&self.place, active, now)
     }
 

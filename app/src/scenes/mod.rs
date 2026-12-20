@@ -226,6 +226,16 @@ pub const SCENES: &[Scene] = &[
         s.settings.appearance = theme::Appearance::Light;
         spanish(s);
     }),
+    ("toasts", toasts_scene),
+    ("toasts-light", |s| {
+        toasts_scene(s);
+        s.settings.appearance = theme::Appearance::Light;
+    }),
+    // The toasts' text is made when they are pushed, so the language comes first.
+    ("es-toasts", |s| {
+        spanish(s);
+        toasts_scene(s);
+    }),
     ("es-chrome", |s| {
         chrome_scene(s);
         spanish(s);

@@ -22,6 +22,15 @@ All notable changes to Lena are listed here. The format follows
 
 ### Added
 
+- In-app notifications: while the window has focus, a command that ran long (finished or failed,
+  with its exit status and time), an agent waiting for you or done, or a program's own OSC
+  9/777/99 notification from a pane out of sight shows as a toast at the bottom right, naming
+  the tab. A press goes to the tab; toasts leave after 5 s, stay while the pointer is over them
+  (then Return goes to the newest one's tab and Escape dismisses it), and stack at most three.
+  Without focus, they go to Notification Center as before, never to both.
+- Settings → General → Notifications: Notify (Off, In app, In app + macOS; the default), Sounds
+  (on by default) and Long command (5, 10 or 30 s; 10 by default), also as `notifications`,
+  `sounds` and `long-command` in the config file.
 - Pin hosts to the top of the sheet and the hosts page; pins and last connection times persist.
 
 ### Fixed

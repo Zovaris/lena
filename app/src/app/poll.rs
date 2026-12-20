@@ -160,6 +160,9 @@ pub(crate) fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
         }
     }
     changed |= track(s);
+    if let Some(due) = s.toasts.next_due(std::time::Instant::now()) {
+        tx.wake_after(due + Duration::from_millis(10));
+    }
     if s.notice
         .as_ref()
         .is_some_and(|(_, until)| std::time::Instant::now() >= *until)
@@ -202,10 +205,11 @@ pub(crate) fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
     changed
 }
 
-/// Updates each pane's activity, posts the notifications they ask for, and switches to the
-/// pane whose notification was clicked; true when any activity changed. A tab shows its focused
+/// Updates each pane's activity, shows the notifications they ask for (a toast, or Notification
+/// Center while the window lacks focus; see `notify::route`), and switches to the pane whose
+/// notification was clicked; true when any activity or toast changed. A tab shows its focused
 /// pane's activity.
-fn track(s: &mut State) -> bool {
+pub(crate) fn track(s: &mut State) -> bool {
     let clicked = notify::take_clicks();
     if let Some((i, id)) = clicked.iter().rev().find_map(|pid| {
         s.tabs
@@ -219,23 +223,44 @@ fn track(s: &mut State) -> bool {
     }
     let now = std::time::Instant::now();
     let mut changed = !clicked.is_empty();
+    // The app's own focus, read once when a notice comes; scenes and tests, with no channels,
+    // go by the window's alone.
+    let (window_focused, live) = (s.window_focused, !s.channels.is_empty());
     let mut focused = None;
+    let (mode, sounds, long) = (s.settings.notify, s.settings.sounds, s.settings.long_command());
+    let mut toasts = Vec::new();
     for (i, tab) in s.tabs.iter_mut().enumerate() {
         let focus = tab.layout.focus;
+        let title = tab.title();
+        let zoomed = tab.layout.zoomed;
+        let hidden = tab.layout.hidden;
         for pane in &mut tab.panes {
             let before = pane.activity().clone();
             let active = i == s.active && pane.id == focus;
-            for notice in pane.track(active, now) {
-                if !s.channels.is_empty()
-                    && notify::should_post(active, *focused.get_or_insert_with(notify::app_focused))
-                {
-                    notify::post(&s.channels, &notice, pane.pid());
+            let visible = i == s.active && hidden != Some(pane.id) && (!zoomed || pane.id == focus);
+            for notice in pane.track(active, long, now) {
+                let focused = *focused.get_or_insert_with(|| window_focused && (!live || notify::app_focused()));
+                match notify::route(mode, visible && s.shown, focused) {
+                    notify::Route::None => {}
+                    notify::Route::System => notify::post(&s.channels, &notice, pane.pid(), sounds),
+                    notify::Route::InApp => {
+                        toasts.push(chrome::toast::Draft::of(
+                            &notice,
+                            title.clone(),
+                            pane.pid(),
+                            (i, pane.id),
+                        ));
+                    }
                 }
             }
             changed |= *pane.activity() != before;
         }
     }
-    changed
+    changed |= !toasts.is_empty();
+    for draft in toasts {
+        s.toasts.push(draft, now);
+    }
+    changed | s.toasts.tick(now)
 }
 
 /// How long a notice stays.

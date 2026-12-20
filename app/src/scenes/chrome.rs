@@ -188,3 +188,36 @@ pub fn ssh_scene(s: &mut State) {
         charging: false,
     });
 }
+
+/// The chrome with three toasts at the bottom right: a command that finished in another tab,
+/// one that failed, and an agent waiting. The pointer holds them, so they stay for the capture.
+pub fn toasts_scene(s: &mut State) {
+    use crate::activity::{Notice, Reason};
+    use crate::chrome::toast::Draft;
+    use std::time::{Duration, Instant};
+    chrome_scene(s);
+    let now = Instant::now();
+    let notices = [
+        (1, Reason::Finished(Some(0)), "cargo build --release", 42),
+        (
+            2,
+            Reason::Finished(Some(101)),
+            "cargo test --workspace -- --nocapture --test-threads=1",
+            95,
+        ),
+        (3, Reason::Waiting, "claude", 0),
+    ];
+    for (tab, reason, title, secs) in notices {
+        let notice = Notice {
+            reason,
+            title: title.into(),
+            body: None,
+            folder: None,
+            took: Some(Duration::from_secs(secs)),
+        };
+        let id = s.tabs[tab].layout.focus;
+        let name = s.tabs[tab].title();
+        s.toasts.push(Draft::of(&notice, name, None, (tab, id)), now);
+    }
+    s.toasts.hold(true, now);
+}
