@@ -6,6 +6,20 @@ All notable changes to Lena are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- An updater. **Lena ▸ Check for Updates…** in the menu bar, the palette and a new Updates row in
+  Settings ▸ General (with the running version and when GitHub was last asked) check for a newer
+  release and show its notes. **Install and Restart** runs `brew upgrade --cask lena` for a
+  Homebrew copy, showing its output, or downloads the release zip, checks its sha256 against
+  `checksums.txt`, signs it ad hoc and swaps it for the running app, putting the old one back if
+  the swap fails; then Lena relaunches and the shells come back from the session server.
+- The daily check's notice is now a banner with Install and Restart, Release notes and Later.
+- The check says when it is offline, rate limited by GitHub or has neither `gh` nor `curl`, and
+  an install says why it failed: an untrusted Homebrew tap (with the `brew trust sthbryan/tap`
+  command to copy), a folder Lena cannot write to (with the installer line), a checksum mismatch
+  or a release without the expected assets.
+
 ## [0.2.0] - 2026-12-20
 
 ### Changed

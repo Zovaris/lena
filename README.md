@@ -42,6 +42,13 @@ brew tap sthbryan/tap
 brew install --cask lena
 ```
 
+Newer Homebrew versions refuse casks from a tap you have not trusted yet. If `brew install` (or
+an upgrade) stops with a message about an untrusted tap, trust it once and run the command again:
+
+```bash
+brew trust sthbryan/tap
+```
+
 Without Homebrew, the installer downloads the latest release, checks it against the release's
 `checksums.txt` and puts `Lena.app` in `/Applications` (or `~/Applications`):
 
@@ -58,9 +65,25 @@ xattr -dr com.apple.quarantine /Applications/Lena.app
 codesign --force --deep --sign - /Applications/Lena.app
 ```
 
-Lena looks for a newer release once a day and, when there is one, shows the command that
-upgrades it (`brew upgrade --cask lena`, or the installer line). Turn that off with
-`update-check = off`; **Check for updates** in the palette (⌘⇧P) still works.
+### Updates
+
+**Lena ▸ Check for Updates…** in the menu bar, **Check for updates** in the palette (⌘⇧P) and the
+button in Settings ▸ General ask GitHub for the latest release. When there is a newer one, the
+General page shows its release notes and **Install and Restart**:
+
+- A Homebrew copy runs `brew upgrade --cask lena` (from `/opt/homebrew/bin` or `/usr/local/bin`)
+  and shows its output as it goes.
+- Any other copy downloads the release zip, checks it against `checksums.txt`, signs it ad hoc,
+  clears the quarantine attribute and swaps it for the running app; if the swap fails, the old
+  app is put back. When Lena cannot write to the folder it lives in, it says so and gives the
+  installer line instead.
+
+Lena then quits and opens the new version; your shells keep running in the session server and
+come back in their tabs. Nothing installs without that click.
+
+Lena also checks once a day at launch, silently unless a newer release exists, in which case a
+banner offers **Install and Restart**, **Release notes** and **Later**. Turn that off with
+`update-check = off`; the manual check still works.
 
 ## First run
 
