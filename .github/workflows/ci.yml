@@ -6,9 +6,13 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # A new push to a PR supersedes the old run; runs on main always finish so they save the cache.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -23,13 +27,17 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install toolchain from rust-toolchain.toml
         run: rustup show active-toolchain || rustup toolchain install
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          # main saves the cache every PR restores from; PRs save their own scope too.
-          save-if: "true"
+          # Shared with the release workflow's test job, which restores main's cache.
+          shared-key: lena
+          # Only main saves: every PR restores main's cache, and PR caches would only evict it.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Format
         run: cargo fmt --all --check
       - name: Clippy
@@ -39,4 +47,3 @@ jobs:
         # Same features as clippy so the shared deps resolve to one build.
         # libtest names any test still running after 60 s, so a hang shows which one.
         run: cargo test --workspace --all-features --locked
-
