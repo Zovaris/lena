@@ -15,7 +15,21 @@ ghostty-vt = { workspace = true }
 nix = { version = "0.32", default-features = false, features = ["socket", "user"] }
 notify = { version = "9", default-features = false, features = ["macos_fsevent"] }
 portable-pty = { workspace = true }
-rune = { workspace = true, features = ["macos-backdrop"] }
+# Only what Lena draws with on macOS: no image codecs beyond PNG and SVG, media, PDF preview,
+# spell checking, bundled Inter, devtools or Linux and Windows backends.
+rune = { workspace = true, default-features = false, features = [
+    "accessibility",
+    "cpu-boot",
+    "macos-backdrop",
+    "macos-standard-menus",
+    "metal-backend",
+    "metal-ray-query",
+    "metal-wgsl-compiler",
+    "png",
+    "svg",
+    "svg-raster",
+    "wgpu-metal-fallback",
+] }
 rune-i18n = { workspace = true }
 rune-notify = { workspace = true }
 serde_json = "1"
