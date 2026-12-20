@@ -179,7 +179,7 @@ fn the_keys_card_dims_the_view_behind_it_and_a_click_outside_closes_it() {
     let mut rt = git_frame("git-a");
     assert!(rt.presented("git-scrim").is_none(), "nothing dims at rest");
     let active = rt.state.active;
-    rt.state.tabs[active].focused_mut().git.as_mut().unwrap().help = true;
+    rt.update(move |s, _| s.tabs[active].focused_mut().git.as_mut().unwrap().help = true);
     rt.frame(0.1);
     let id = rt.state.tabs[active].layout.focus;
     let pane = rect(&rt, &format!("pane-{id}"));
