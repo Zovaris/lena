@@ -299,8 +299,8 @@ fn every_key_round_trips_through_its_name() {
 
 #[test]
 fn the_writer_covers_every_key_it_saves() {
-    // Kept as the user wrote them: never written back by the app.
-    let read_only = [Key::SshTint, Key::Scrollback, Key::IssueUrl, Key::Keybind];
+    // Config-file only: no control in the settings window, so kept as the user wrote them.
+    let read_only = [Key::Scrollback, Key::IssueUrl, Key::Keybind];
     let s = Settings::default();
     for key in Key::all() {
         let value = s.value(key);
@@ -309,5 +309,17 @@ fn the_writer_covers_every_key_it_saves() {
             let (parsed, warned) = parse(&rewrite("", &[(key.as_str(), value)]));
             assert_eq!((parsed, warned), (s.clone(), vec![]), "{}", key.as_str());
         }
+    }
+}
+
+#[test]
+fn the_ssh_tint_saves_every_form() {
+    for tint in [Tint::Theme, Tint::Off, Tint::Color([0x10, 0x2a, 0xff])] {
+        let s = Settings {
+            ssh_tint: tint,
+            ..Settings::default()
+        };
+        let text = rewrite("ssh-tint = #000000\n", &[("ssh-tint", s.value(Key::SshTint).unwrap())]);
+        assert_eq!(parse(&text), (s, vec![]), "{text}");
     }
 }
