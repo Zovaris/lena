@@ -147,8 +147,12 @@ fn zoxide() -> Vec<PathBuf> {
 pub fn parse(text: &str) -> Vec<Recent> {
     let mut out: Vec<Recent> = Vec::new();
     for line in text.lines() {
-        let Some((at, path)) = line.split_once('\t') else { continue };
-        let (Ok(at), path) = (at.trim().parse(), PathBuf::from(path)) else { continue };
+        let Some((at, path)) = line.split_once('\t') else {
+            continue;
+        };
+        let (Ok(at), path) = (at.trim().parse(), PathBuf::from(path)) else {
+            continue;
+        };
         if path.as_os_str().is_empty() || out.iter().any(|r| r.path == path) {
             continue;
         }
@@ -165,10 +169,11 @@ pub fn format(list: &[Recent]) -> String {
         .collect()
 }
 
-/// A few folders for the scenes.
+/// A few folders for the scenes, under the real home folder so they show as `~` on every
+/// machine.
 #[cfg(any(test, feature = "tooling"))]
 pub fn sample(now: u64) -> Projects {
-    let home = PathBuf::from("/Users/me");
+    let home = crate::tab::home().unwrap_or_else(|| PathBuf::from("/Users/me"));
     let at = |p: &str, ago: u64| Recent {
         path: home.join(p),
         at: now - ago,
@@ -231,11 +236,20 @@ mod tests {
                 path: "/x/a b".into(),
                 at: 5,
             },
-            Recent { path: "/y".into(), at: 3 },
+            Recent {
+                path: "/y".into(),
+                at: 3,
+            },
         ];
         assert_eq!(parse(&format(&list)), list);
         let read = parse("nonsense\n7\t/x/a b\nzz\t/q\n1\t/x/a b\n2\t\n");
-        assert_eq!(read, vec![Recent { path: "/x/a b".into(), at: 7 }]);
+        assert_eq!(
+            read,
+            vec![Recent {
+                path: "/x/a b".into(),
+                at: 7
+            }]
+        );
     }
 
     #[test]

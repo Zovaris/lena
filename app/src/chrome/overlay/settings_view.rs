@@ -20,7 +20,7 @@ fn brand() -> crate::theme::Rgb {
 }
 
 pub const W: f32 = 920.0;
-const H: f32 = 680.0;
+pub const H: f32 = 680.0;
 const NAV_W: f32 = 216.0;
 
 /// A page of the settings.
@@ -762,16 +762,16 @@ fn switch_with(
 }
 
 /// Every action and its shortcut, from the same table the keys, the palette and the help
-/// overlay read, grouped as the help overlay groups them.
+/// overlay read, grouped as the hub groups them.
 fn shortcuts() -> El {
     rune::col()
         .key("shortcut-list")
         .w_full()
         .gap(12.0)
         .children(
-            crate::chrome::help::groups("")
+            crate::chrome::hub::groups("")
                 .into_iter()
-                .map(|(c, rows)| crate::chrome::help::group("shortcut-group", c, rows)),
+                .map(|(c, rows)| crate::chrome::hub::group("shortcut-group", c, rows)),
         )
         .child(hint(crate::t!("settings.shortcuts.font-hint")))
 }

@@ -1,7 +1,6 @@
-//! What covers the window: the settings modal, a picker or the help overlay, at most one at a
-//! time.
+//! What covers the window: the settings modal, a picker or the hub, at most one at a time.
 
-use crate::chrome::help::Help;
+use crate::chrome::hub::Hub;
 use crate::picker::Picker;
 
 use super::State;
@@ -15,8 +14,8 @@ pub(crate) enum Overlay {
     Settings,
     /// The projects picker, the command palette or another picker.
     Picker(Picker),
-    /// The help overlay (⌘/).
-    Help(Help),
+    /// The hub: projects (⌘O), help (⌘/), shortcuts and updates.
+    Hub(Hub),
 }
 
 impl State {
@@ -51,18 +50,18 @@ impl State {
         }
     }
 
-    /// The help overlay, while it is open.
-    pub(crate) fn help(&self) -> Option<&Help> {
+    /// The hub, while it is open.
+    pub(crate) fn hub(&self) -> Option<&Hub> {
         match &self.overlay {
-            Overlay::Help(h) => Some(h),
+            Overlay::Hub(h) => Some(h),
             _ => None,
         }
     }
 
-    /// The help overlay, while it is open, to change.
-    pub(crate) fn help_mut(&mut self) -> Option<&mut Help> {
+    /// The hub, while it is open, to change.
+    pub(crate) fn hub_mut(&mut self) -> Option<&mut Hub> {
         match &mut self.overlay {
-            Overlay::Help(h) => Some(h),
+            Overlay::Hub(h) => Some(h),
             _ => None,
         }
     }
@@ -81,9 +80,9 @@ impl State {
         }
     }
 
-    /// Closes the help overlay, if it is open.
-    pub(crate) fn close_help(&mut self) {
-        if self.help().is_some() {
+    /// Closes the hub, if it is open.
+    pub(crate) fn close_hub(&mut self) {
+        if self.hub().is_some() {
             self.close_overlay();
         }
     }

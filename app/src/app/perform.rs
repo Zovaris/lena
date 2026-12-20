@@ -53,7 +53,8 @@ impl State {
                 self.hovered = None;
             }
             Action::Settings => self.open_settings(),
-            Action::Help => chrome::help::toggle(self),
+            Action::Help => chrome::hub::toggle(self, chrome::hub::Page::Help),
+            Action::RecentProjects => chrome::hub::toggle(self, chrome::hub::Page::Projects),
             Action::CheckUpdates => {
                 self.open_settings();
                 self.section = chrome::settings_view::Section::General;
@@ -260,6 +261,7 @@ fn opens_overlay(action: Action) -> bool {
         Action::Settings
             | Action::CheckUpdates
             | Action::Help
+            | Action::RecentProjects
             | Action::Projects
             | Action::Palette
             | Action::Connect

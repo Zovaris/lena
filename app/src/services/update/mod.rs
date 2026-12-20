@@ -96,7 +96,7 @@ pub enum Status {
 pub const LOG_LINES: usize = 4;
 
 impl Status {
-    /// One line about it, for the help overlay and the settings.
+    /// One line about it, for the hub and the settings.
     pub fn message(&self) -> String {
         match self {
             Status::Idle => String::new(),

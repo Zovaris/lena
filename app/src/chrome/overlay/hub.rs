@@ -1,27 +1,100 @@
-//! The help overlay (⌘/): every keyboard shortcut, read from the actions table so it never
-//! disagrees with the keys or the command palette, grouped by category and filtered as you
-//! type; then what version runs and a button that checks GitHub for a newer release. Escape, ⌘/
-//! or a click outside closes it.
+//! The hub: a modal the size of the settings with four pages down the left. Projects (⌘O) lists
+//! recent folders to open in a new tab or a split; Help (⌘/) explains getting started, shell
+//! integration and custom shortcuts and links the docs; Shortcuts lists every keyboard shortcut,
+//! read from the actions table so it never disagrees with the keys or the palette; Updates is
+//! the updater of Settings ▸ General. Typing filters the page, ↑↓ pick a project, Tab and ⇧Tab
+//! change page, Escape clears the search and then closes.
 
-use rune::{El, Key, KeyEvent, Tx, el, icon, row, text};
+use rune::{El, Icon, Key, KeyEvent, Tx, el, icon, row, text};
 
 use crate::State;
-use crate::actions::{ACTIONS, Category, Entry, category};
+use crate::actions::{ACTIONS, Action, Category, Entry, category};
 use crate::app::Overlay;
 use crate::chrome::controls::keycap;
 use crate::chrome::{icons, mono, ui};
 use crate::fuzzy;
 use crate::theme::{color, p};
-use crate::update::{self, Status};
+use crate::update;
 
-const W: f32 = 620.0;
-/// What a row says in place of the keycap for an action that only runs from the palette.
-const H: f32 = 500.0;
+#[path = "hub_help.rs"]
+mod help_page;
+#[path = "hub_projects.rs"]
+pub mod projects_page;
 
-/// The open overlay.
+const NAV_W: f32 = 200.0;
+
+/// A page of the hub.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Page {
+    #[default]
+    Projects,
+    Help,
+    Shortcuts,
+    Updates,
+}
+
+impl Page {
+    pub const ALL: [Page; 4] = [Page::Projects, Page::Help, Page::Shortcuts, Page::Updates];
+
+    fn label(self) -> &'static str {
+        match self {
+            Page::Projects => crate::t!("hub.projects"),
+            Page::Help => crate::t!("hub.help"),
+            Page::Shortcuts => crate::t!("hub.shortcuts"),
+            Page::Updates => crate::t!("hub.updates"),
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Page::Projects => "projects",
+            Page::Help => "help",
+            Page::Shortcuts => "shortcuts",
+            Page::Updates => "updates",
+        }
+    }
+
+    fn icon(self) -> &'static Icon {
+        match self {
+            Page::Projects => &icons::FOLDER,
+            Page::Help => &icons::INFO,
+            Page::Shortcuts => &icons::KEYBOARD,
+            Page::Updates => &icons::ARROW_DOWN,
+        }
+    }
+
+    /// The action that opens the page, for its keycap.
+    fn action(self) -> Option<Action> {
+        match self {
+            Page::Projects => Some(Action::RecentProjects),
+            Page::Help => Some(Action::Help),
+            Page::Shortcuts | Page::Updates => None,
+        }
+    }
+
+    /// What the search field says while empty; `None` for a page without one.
+    fn search(self) -> Option<&'static str> {
+        match self {
+            Page::Projects => Some(crate::t!("hub.projects.search")),
+            Page::Help => Some(crate::t!("hub.help.search")),
+            Page::Shortcuts => Some(crate::t!("hub.shortcuts.search")),
+            Page::Updates => None,
+        }
+    }
+
+    fn step(self, by: isize) -> Page {
+        let i = Page::ALL.iter().position(|&x| x == self).unwrap_or(0) as isize;
+        Page::ALL[(i + by).rem_euclid(Page::ALL.len() as isize) as usize]
+    }
+}
+
+/// The open hub.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Help {
+pub struct Hub {
+    pub page: Page,
     pub query: String,
+    /// The picked row of the Projects page.
+    pub selected: usize,
 }
 
 /// The shortcuts matching `query` (actions only the palette runs have none), grouped in [`Category::ALL`]'s order; empty groups are
@@ -41,84 +114,243 @@ pub fn groups(query: &str) -> Vec<(Category, Vec<&'static Entry>)> {
         .collect()
 }
 
-/// Opens the overlay, or closes it while open.
-pub fn toggle(s: &mut State) {
-    if s.help().is_some() {
-        s.close_overlay();
-    } else {
-        s.open(Overlay::Help(Help::default()));
+/// Opens the hub at `page`, shows `page` when it is open at another, or closes it when it
+/// already shows `page`.
+pub fn toggle(s: &mut State, page: Page) {
+    match s.hub() {
+        Some(h) if h.page == page => s.close_overlay(),
+        _ => show(s, page),
     }
+}
+
+/// Opens the hub at `page`, or switches to it.
+pub fn show(s: &mut State, page: Page) {
+    if page == Page::Projects {
+        s.projects.ask_zoxide();
+    }
+    s.open(Overlay::Hub(Hub { page, ..Hub::default() }));
 }
 
 fn close(s: &mut State, tx: &mut Tx) {
     tx.instant();
-    s.close_help();
+    s.close_hub();
     tx.blur();
 }
 
-/// A key while the overlay is open: typing filters, Escape closes; every key stays in it.
+/// A key while the hub is open; every key stays in it.
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    let Some(help) = s.help_mut() else { return false };
-    match &ev.key {
-        Key::Escape => close(s, tx),
-        Key::Backspace if ev.mods.cmd || ev.mods.alt => help.query.clear(),
-        Key::Backspace => {
-            help.query.pop();
+    match crate::actions::of(ev) {
+        Some(Action::Help) => {
+            toggle(s, Page::Help);
+            return true;
         }
-        Key::Text(t) if !ev.mods.ctrl && !ev.mods.cmd => help.query.extend(t.chars().filter(|c| !c.is_control())),
+        Some(Action::RecentProjects) => {
+            toggle(s, Page::Projects);
+            return true;
+        }
+        _ => {}
+    }
+    let Some(hub) = s.hub_mut() else { return false };
+    let page = hub.page;
+    match &ev.key {
+        Key::Escape if !hub.query.is_empty() => {
+            hub.query.clear();
+            hub.selected = 0;
+        }
+        Key::Escape => close(s, tx),
+        Key::Tab => show(s, page.step(if ev.mods.shift { -1 } else { 1 })),
+        Key::Up if page == Page::Projects => hub.selected = hub.selected.saturating_sub(1),
+        Key::Down if page == Page::Projects => {
+            let n = projects_page::items(s).len();
+            if let Some(hub) = s.hub_mut() {
+                hub.selected = (hub.selected + 1).min(n.saturating_sub(1));
+            }
+        }
+        Key::Enter if page == Page::Projects => {
+            let picked = projects_page::items(s).into_iter().nth(hub_selected(s));
+            if let Some(project) = picked {
+                projects_page::open(s, project.path, ev.mods.cmd, tx);
+            }
+        }
+        Key::Backspace if page.search().is_some() => {
+            if ev.mods.cmd || ev.mods.alt {
+                hub.query.clear();
+            } else {
+                hub.query.pop();
+            }
+            hub.selected = 0;
+        }
+        Key::Text(t) if page.search().is_some() && !ev.mods.ctrl && !ev.mods.cmd => {
+            hub.query.extend(t.chars().filter(|c| !c.is_control()));
+            hub.selected = 0;
+        }
         _ => {}
     }
     true
 }
 
-/// The overlay over a dimmed window, while it is open.
+fn hub_selected(s: &State) -> usize {
+    s.hub().map_or(0, |h| h.selected)
+}
+
+/// Text typed through the input method, into the search field.
+pub fn type_text(s: &mut State, text: &str) {
+    if let Some(hub) = s.hub_mut()
+        && hub.page.search().is_some()
+    {
+        hub.query.extend(text.chars().filter(|c| !c.is_control()));
+        hub.selected = 0;
+    }
+}
+
+/// The hub over a dimmed window, while it is open.
 pub fn view(s: &State) -> Option<El> {
-    let help = s.help()?;
-    let close_button = el()
-        .key("help-close")
-        .w(24.0)
-        .h(24.0)
-        .radius(6.0)
-        .center()
-        .hover(color(p().hover))
-        .label(crate::t!("help.close"))
-        .on_press(close)
-        .child(icon(&icons::X, 13.0).color(color(p().faint)));
-    let header = row()
-        .w_full()
-        .h(28.0)
-        .gap(10.0)
-        .center_y()
-        .child(
-            icon(&icons::KEYBOARD, 16.0)
-                .color(color(p().dim))
-                .icon_stroke_scale(0.875),
-        )
-        .child(
-            text(crate::t!("help.title"))
-                .font(ui(15.0, 600.0))
-                .color(color(p().fg))
-                .grow(1.0),
-        )
-        .child(close_button);
-    let query = if help.query.is_empty() {
-        text(crate::t!("help.search"))
-            .font(ui(13.0, 400.0))
-            .color(color(p().faint))
+    let hub = s.hub()?;
+    let mut content = rune::col()
+        .key("hub-content")
+        .w(0.0)
+        .grow(1.0)
+        .h_full()
+        .px(26.0)
+        .pt(20.0)
+        .pb(18.0)
+        .gap(14.0);
+    if let Some(hint) = hub.page.search() {
+        content = content.child(search_field(&hub.query, hint));
     } else {
-        text(help.query.clone()).font(ui(13.0, 400.0)).color(color(p().fg))
+        content = content.child(
+            text(hub.page.label())
+                .font(ui(17.0, 600.0))
+                .color(color(p().fg))
+                .h(32.0),
+        );
+    }
+    let body = match hub.page {
+        Page::Projects => projects_page::view(s, hub),
+        Page::Help => help_page::view(s, &hub.query),
+        Page::Shortcuts => shortcuts(&hub.query),
+        Page::Updates => crate::chrome::updates_view::body(s),
     };
-    let field = row()
-        .key("help-query")
+    content = content.child(
+        rune::col()
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .scroll(rune::ScrollSpec::default())
+            .scroll_edge_fade(12.0)
+            .child(body.key(format!("hub-page-{}", hub.page.key()))),
+    );
+    let panel = row()
+        .key("hub")
+        .w(crate::chrome::settings_view::W)
+        .h(crate::chrome::settings_view::H)
+        .max_w_frac(1.0)
+        .max_h_frac(1.0)
+        .radius(12.0)
+        .clip_rounded(12.0)
+        .fill(color(p().bg))
+        .role("dialog")
+        .label(hub.page.label())
+        .modal_tx(true, close)
+        .child(nav(s, hub.page))
+        .child(content);
+    Some(
+        crate::chrome::layer::scrim("hub-scrim")
+            .center()
+            .pt(crate::chrome::TOP + 6.0)
+            .pb(24.0)
+            .px(24.0)
+            .child(crate::chrome::layer::panel(panel)),
+    )
+}
+
+/// The pages down the left, and the version at the bottom.
+fn nav(s: &State, on: Page) -> El {
+    let items = Page::ALL.into_iter().map(|page| {
+        let here = page == on;
+        let mut item = row()
+            .key(format!("hub-nav-{}", page.key()))
+            .h(32.0)
+            .px(10.0)
+            .gap(10.0)
+            .radius(6.0)
+            .center_y()
+            .role("tab")
+            .label(page.label())
+            .a11y_selected(here)
+            .on_press(move |s: &mut State, _: &mut Tx| show(s, page))
+            .child(
+                icon(page.icon(), 15.0)
+                    .color(color(if here { p().fg } else { p().faint }))
+                    .icon_stroke_scale(0.875),
+            )
+            .child(
+                text(page.label())
+                    .font(ui(13.0, if here { 500.0 } else { 400.0 }))
+                    .color(color(if here { p().fg } else { p().dim }))
+                    .grow(1.0),
+            );
+        if let Some(chord) = page
+            .action()
+            .and_then(|a| ACTIONS.iter().find(|e| e.action == a))
+            .and_then(crate::keymap::chord)
+        {
+            item = item.child(keycap(chord.label()));
+        }
+        if page == Page::Updates && matches!(s.updater.status, update::Status::Available(_)) {
+            item = item.child(
+                el().key("hub-update-dot")
+                    .size(6.0, 6.0)
+                    .radius(3.0)
+                    .fill(color(crate::theme::chrome().brand)),
+            );
+        }
+        if here {
+            item.fill(color(p().raised))
+        } else {
+            item.hover(color(p().hover))
+        }
+    });
+    rune::col()
+        .key("hub-nav")
+        .w(NAV_W)
+        .h_full()
+        .px(10.0)
+        .pt(16.0)
+        .pb(16.0)
+        .gap(2.0)
+        .fill(color(p().bar))
+        .border_sides([0.0, 1.0, 0.0, 0.0], color(p().line))
+        .children(items)
+        .child(el().grow(1.0))
+        .child(
+            text(format!("Lena {}", update::VERSION)) // i18n: verbatim
+                .key("hub-version")
+                .font(mono(11.0, 400.0))
+                .color(color(p().faint))
+                .px(10.0),
+        )
+}
+
+/// The search field, focused while the hub is open: its ring shows where typing goes.
+fn search_field(query: &str, hint: &'static str) -> El {
+    let shown = if query.is_empty() {
+        text(hint).font(ui(13.0, 400.0)).color(color(p().faint))
+    } else {
+        text(query.to_string()).font(ui(13.0, 400.0)).color(color(p().fg))
+    };
+    row()
+        .key("hub-query")
         .w_full()
-        .h(32.0)
+        .h(34.0)
         .px(10.0)
         .gap(8.0)
-        .radius(6.0)
+        .radius(7.0)
         .center_y()
-        .border(1.0, color(p().line))
+        .fill(color(p().raised))
+        .border(1.0, color(crate::theme::chrome().brand))
         .role("searchbox")
-        .label(crate::t!("help.search"))
+        .label(hint)
         .child(
             icon(&icons::SEARCH, 14.0)
                 .color(color(p().faint))
@@ -127,54 +359,61 @@ pub fn view(s: &State) -> Option<El> {
         .child(
             row()
                 .center_y()
-                .child(query)
+                .grow(1.0)
+                .child(shown)
                 .child(el().size(1.0, 15.0).fill(color(p().fg))),
-        );
-    let groups = groups(&help.query);
-    let empty = groups.is_empty().then(|| {
-        text(crate::t!("help.no-match"))
-            .key("help-empty")
-            .font(ui(12.5, 400.0))
-            .color(color(p().faint))
-            .pt(8.0)
-    });
-    let list = rune::col()
-        .key("help-list")
+        )
+}
+
+/// The Shortcuts page: every action by category, filtered by `query`.
+fn shortcuts(query: &str) -> El {
+    let groups = groups(query);
+    let empty = groups
+        .is_empty()
+        .then(|| empty_line("hub-shortcuts-empty", crate::t!("hub.shortcuts.none")));
+    rune::col()
         .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .scroll(rune::ScrollSpec::default())
-        .scroll_edge_fade(12.0)
+        .gap(14.0)
+        .pr(6.0)
+        .children(groups.into_iter().map(|(c, rows)| group("hub-group", c, rows)))
+        .children(empty)
+}
+
+/// A line that says a page has nothing to show.
+pub(super) fn empty_line(key: &'static str, what: &str) -> El {
+    text(what.to_string())
+        .key(key)
+        .wrap()
+        .w_full()
+        .font(ui(12.5, 400.0))
+        .color(color(p().faint))
+        .pt(8.0)
+}
+
+/// One shortcut: its name and its keycap, or "no shortcut".
+pub(super) fn shortcut_row(prefix: &str, e: &'static Entry) -> El {
+    row()
+        .w_full()
+        .h(25.0)
+        .center_y()
+        .border_sides([0.0, 0.0, 1.0, 0.0], color(p().line))
         .child(
-            rune::col()
-                .w_full()
-                .gap(12.0)
-                .pr(6.0)
-                .children(groups.into_iter().map(|(c, rows)| group("help-group", c, rows)))
-                .children(empty),
-        );
-    let panel = rune::col()
-        .key("help")
-        .w(W)
-        .h(H)
-        .px(22.0)
-        .py(16.0)
-        .gap(12.0)
-        .radius(10.0)
-        .clip_rounded(10.0)
-        .fill(color(p().bg))
-        .role("dialog")
-        .label(crate::t!("help.title"))
-        .modal_tx(true, close)
-        .child(header)
-        .child(field)
-        .child(list)
-        .child(about(&s.updater.status));
-    Some(
-        crate::chrome::layer::scrim("help-scrim")
-            .center()
-            .child(crate::chrome::layer::panel(panel)),
-    )
+            text(e.name())
+                .font(ui(12.0, 400.0))
+                .color(color(p().fg))
+                .max_lines(1)
+                .grow(1.0)
+                .shrink(),
+        )
+        .child(crate::keymap::chord(e).map_or_else(
+            || {
+                text(crate::t!("help.no-shortcut"))
+                    .key(format!("{prefix}-no-shortcut-{}", e.id.replace('_', "-")))
+                    .font(ui(11.0, 400.0))
+                    .color(color(p().faint))
+            },
+            |c| keycap(c.label()),
+        ))
 }
 
 /// One category's rows, keyed `{prefix}-{category}`; the settings' Shortcuts section draws them
@@ -184,96 +423,12 @@ pub(super) fn group(prefix: &str, c: Category, rows: Vec<&'static Entry>) -> El 
         .key(format!("{prefix}-{}", c.key()))
         .w_full()
         .child(text(c.title()).font(ui(11.0, 600.0)).color(color(p().faint)).pb(4.0))
-        .children(rows.into_iter().map(|e| {
-            row()
-                .w_full()
-                .h(25.0)
-                .center_y()
-                .border_sides([0.0, 0.0, 1.0, 0.0], color(p().line))
-                .child(
-                    text(e.name())
-                        .font(ui(12.0, 400.0))
-                        .color(color(p().fg))
-                        .max_lines(1)
-                        .grow(1.0)
-                        .shrink(),
-                )
-                .child(crate::keymap::chord(e).map_or_else(
-                    || {
-                        text(crate::t!("help.no-shortcut"))
-                            .key(format!("{prefix}-no-shortcut-{}", e.id.replace('_', "-")))
-                            .font(ui(11.0, 400.0))
-                            .color(color(p().faint))
-                    },
-                    |c| keycap(c.label()),
-                ))
-        }))
-}
-
-/// The version and the update check.
-fn about(status: &Status) -> El {
-    let ink = match status {
-        Status::Available(_) => crate::theme::chrome().brand,
-        Status::Failed(_) | Status::InstallFailed { .. } => p().warn,
-        _ => p().faint,
-    };
-    let checking = status.busy();
-    let mut button = row()
-        .key("help-check-updates")
-        .h(26.0)
-        .px(10.0)
-        .gap(6.0)
-        .radius(6.0)
-        .center_y()
-        .border(1.0, color(p().line))
-        .role("button")
-        .label(crate::t!("help.check-updates"))
-        .child(
-            icon(&icons::REFRESH_CW, 12.0)
-                .color(color(p().dim))
-                .icon_stroke_scale(0.875),
-        )
-        .child(
-            text(crate::t!("help.check-updates"))
-                .font(ui(12.0, 400.0))
-                .color(color(p().dim)),
-        );
-    if !checking {
-        button = button
-            .hover(color(p().hover))
-            .on_press(|s: &mut State, _: &mut Tx| s.updater.check(s.wake.clone()));
-    }
-    row()
-        .key("help-about")
-        .w_full()
-        .h(36.0)
-        .pt(8.0)
-        .gap(8.0)
-        .center_y()
-        .border_sides([1.0, 0.0, 0.0, 0.0], color(p().line))
-        .child(
-            icon(&icons::INFO, 14.0)
-                .color(color(p().faint))
-                .icon_stroke_scale(0.875),
-        )
-        .child(text("Lena").font(ui(12.0, 500.0)).color(color(p().dim))) // i18n: verbatim
-        .child(text(update::VERSION).font(mono(11.0, 400.0)).color(color(p().faint)))
-        .child(el().grow(1.0))
-        .child(
-            text(status.message())
-                .key("help-update-status")
-                .font(ui(11.5, 400.0))
-                .color(color(ink))
-                .max_lines(1)
-                .shrink(),
-        )
-        .child(button)
+        .children(rows.into_iter().map(|e| shortcut_row(prefix, e)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::actions::Action;
 
     #[test]
     fn every_action_is_listed_once_under_its_category() {
@@ -291,5 +446,12 @@ mod tests {
         assert_eq!(found[0].0, Category::Panes);
         assert!(found[0].1.iter().all(|e| e.title.to_lowercase().contains("split")));
         assert!(groups("zzzzqqq").is_empty());
+    }
+
+    #[test]
+    fn tab_walks_the_pages_round() {
+        assert_eq!(Page::Projects.step(1), Page::Help);
+        assert_eq!(Page::Updates.step(1), Page::Projects);
+        assert_eq!(Page::Projects.step(-1), Page::Updates);
     }
 }

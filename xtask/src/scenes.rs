@@ -137,6 +137,18 @@ pub(crate) const SCENES: &[Scene] = &[
     },
     Scene { name: "ports", at: 2.5 },
     Scene { name: "help", at: 2.5 },
+    Scene {
+        name: "hub-projects",
+        at: 2.5,
+    },
+    Scene {
+        name: "hub-projects-light",
+        at: 2.5,
+    },
+    Scene {
+        name: "hub-shortcuts",
+        at: 2.5,
+    },
     Scene { name: "git-a", at: 2.5 },
     Scene {
         name: "git-a-split",
@@ -270,6 +282,10 @@ pub(crate) const SCENES: &[Scene] = &[
     },
     Scene {
         name: "es-help",
+        at: 2.5,
+    },
+    Scene {
+        name: "es-hub-projects",
         at: 2.5,
     },
     Scene {

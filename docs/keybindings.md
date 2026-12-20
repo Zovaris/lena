@@ -1,7 +1,7 @@
 # Keyboard shortcuts
 
 Every shortcut lives in one table, `ACTIONS` in [`app/src/actions.rs`](../app/src/actions.rs). The
-command palette (⇧⌘P), the help overlay (⌘/) and the settings list all read it, with your
+command palette (⇧⌘P), the hub's Shortcuts page (⌘/, then Tab) and the settings list all read it, with your
 `keybind` lines applied (see [Changing shortcuts](#changing-shortcuts)), so they never disagree;
 a test fails when two defaults share a chord. Actions without a shortcut run from the palette.
 
@@ -15,6 +15,7 @@ share. Shortcuts for this app's own features go on ⇧⌘ letters none of them u
 |---|---|
 | ⇧⌘P | Command palette |
 | ⌘P | Open project |
+| ⌘O | Recent projects (↩ new tab, ⌘↩ split) |
 | ⌘, | Settings |
 | ⌘/ | Keyboard shortcuts and help |
 | ⌘+ ⌘− ⌘0 | Font size bigger, smaller, default |
@@ -120,7 +121,7 @@ keybind = ctrl+alt+left = previous_tab
   lowercase and add `shift`: `cmd+shift+t`, not `cmd+T`.
 - **Action**: an id from the table below, or `none` to free the chord.
 - A binding **replaces** the action's default shortcut: after `keybind = cmd+e = split_right`, ⌘D
-  does nothing. Several lines for the same action bind all their chords; the help overlay shows
+  does nothing. Several lines for the same action bind all their chords; the hub shows
   the first.
 - **Conflicts**: when your chord is another action's shortcut, your binding wins and that action
   loses it. Lena says so in a notice at the bottom of the window and in its log
@@ -145,6 +146,7 @@ The ids are stable: a title may change, the id does not.
 |---|---|
 | `command_palette` | Command palette |
 | `open_project` | Open project |
+| `recent_projects` | Recent projects |
 | `new_tab` | New tab |
 | `new_tab_in_new_group` | New tab in new group |
 | `move_tab_to_group` | Move tab to group… |

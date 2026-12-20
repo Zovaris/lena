@@ -153,11 +153,13 @@ pub const SCENES: &[Scene] = &[
         scene(s, BLOCKS);
         s.tabs[0].block = Some(0);
     }),
-    ("help", |s| {
-        chrome_scene(s);
-        s.overlay = crate::app::Overlay::Help(crate::chrome::help::Help::default());
-        s.updater.status = update::Status::NoReleases;
+    ("help", |s| hub_scene(s, crate::chrome::hub::Page::Help)),
+    ("hub-projects", |s| hub_scene(s, crate::chrome::hub::Page::Projects)),
+    ("hub-projects-light", |s| {
+        hub_scene(s, crate::chrome::hub::Page::Projects);
+        s.settings.appearance = theme::Appearance::Light;
     }),
+    ("hub-shortcuts", |s| hub_scene(s, crate::chrome::hub::Page::Shortcuts)),
     ("git-a", |s| git_scene(s, "git-a")),
     ("git-a-split", |s| git_scene(s, "git-a-split")),
     ("git-b", |s| git_scene(s, "git-b")),
@@ -276,9 +278,11 @@ pub const SCENES: &[Scene] = &[
         spanish(s);
     }),
     ("es-help", |s| {
-        chrome_scene(s);
-        s.overlay = crate::app::Overlay::Help(crate::chrome::help::Help::default());
-        s.updater.status = update::Status::NoReleases;
+        hub_scene(s, crate::chrome::hub::Page::Help);
+        spanish(s);
+    }),
+    ("es-hub-projects", |s| {
+        hub_scene(s, crate::chrome::hub::Page::Projects);
         spanish(s);
     }),
     ("git-es", |s| {
@@ -370,6 +374,16 @@ pub const SCENES: &[Scene] = &[
         }
     }),
 ];
+
+/// The hub open at `page` over the chrome, with a few recent projects and the first one in
+/// the scene's tab.
+pub fn hub_scene(s: &mut State, page: crate::chrome::hub::Page) {
+    chrome_scene(s);
+    s.updater.status = update::Status::NoReleases;
+    s.projects = crate::projects::sample(crate::hosts::SAMPLE_NOW);
+    FIXED_CLOCK.store(true, std::sync::atomic::Ordering::Relaxed);
+    crate::chrome::hub::show(s, page);
+}
 
 /// Set by the updater scenes: the settings count the last check as five minutes ago.
 pub static FIXED_CLOCK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

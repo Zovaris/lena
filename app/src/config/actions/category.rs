@@ -1,9 +1,9 @@
-//! The groups the help overlay lists the actions in.
+//! The groups the hub lists the actions in.
 
 use super::Action;
 use Action as A;
 
-/// A group of actions, as the help overlay lists them.
+/// A group of actions, as the hub lists them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Category {
     General,
@@ -17,7 +17,7 @@ pub enum Category {
 }
 
 impl Category {
-    /// The groups in the order the help overlay shows them.
+    /// The groups in the order the hub shows them.
     pub const ALL: [Category; 8] = [
         Category::General,
         Category::Tabs,
@@ -62,7 +62,7 @@ impl Category {
 pub fn category(action: Action) -> Category {
     use Category as C;
     match action {
-        A::Palette | A::Projects | A::Settings | A::Help | A::CheckUpdates => C::General,
+        A::Palette | A::Projects | A::RecentProjects | A::Settings | A::Help | A::CheckUpdates => C::General,
         A::NewTab
         | A::MoveTab(_)
         | A::NewGroup
