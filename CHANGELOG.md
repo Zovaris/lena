@@ -45,6 +45,13 @@ All notable changes to Lena are listed here. The format follows
   branch, changes, pull request, containers, CPU, memory, battery and addresses) and keeps the
   folder, the running command, a waiting agent, the network rate, free disk and the clock.
 
+### Changed
+
+- Crowded top tabs shrink the inactive tabs first: the active tab keeps its whole title (up to
+  the widest a tab gets), and a short title no longer leaves an empty gap after it. Tabs with
+  the same title in different folders add the folder, as `claude · api`, in the tab row and
+  its overflow list.
+
 ## [0.2.0] - 2026-12-20
 
 ### Changed

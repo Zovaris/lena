@@ -138,8 +138,14 @@ pub fn tabs_overflow_scene(s: &mut State) {
     let more = std::mem::take(&mut s.tabs);
     let again = |tab: &Tab| fixed(tab.argv.clone(), tab.place.clone());
     s.tabs = more.iter().map(again).chain(more.iter().map(again)).collect();
+    let n = more.len();
     for (i, tab) in more.into_iter().enumerate() {
         s.tabs[i] = tab;
+    }
+    // The second agent works in another folder, so the two `claude` tabs say where they are.
+    if let Some(agent) = s.tabs.iter().skip(n).position(|t| crate::chrome::label(t) == "claude") {
+        let tab = &mut s.tabs[n + agent];
+        tab.place.cwd = tab.place.cwd.as_ref().and_then(|c| c.parent()).map(|c| c.join("api"));
     }
     s.sidebar = false;
     s.active = 9;

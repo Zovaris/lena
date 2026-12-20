@@ -128,16 +128,51 @@ fn a_crowded_top_tab_shows_its_title_once_in_the_preview_card() {
 #[test]
 fn the_top_tabs_fit_the_room_they_have() {
     use chrome::tabbar::{TAB_MIN, fit};
-    assert_eq!(fit(3, 1, 1000.0), (0, 3, None), "all fit at their own width");
-    let (first, shown, width) = fit(20, 0, 800.0);
+    assert_eq!(fit(&[120.0; 3], 1, 1000.0), (0, 3, None), "all fit at their own width");
+    let (first, shown, widths) = fit(&[150.0; 20], 0, 800.0);
     assert_eq!(first, 0);
     assert!(shown > 1 && shown < 20);
-    assert!(width.unwrap() >= TAB_MIN);
-    let (first, shown, _) = fit(20, 15, 800.0);
+    assert!(widths.unwrap().iter().all(|&w| w >= TAB_MIN));
+    let (first, shown, _) = fit(&[150.0; 20], 15, 800.0);
     assert!(first <= 15 && 15 < first + shown, "the active tab is shown");
-    let (first, shown, _) = fit(20, 19, 800.0);
+    let (first, shown, _) = fit(&[150.0; 20], 19, 800.0);
     assert_eq!(first + shown, 20, "the run ends at the last tab");
-    assert_eq!(fit(5, 3, 10.0).1, 1, "at least the active tab");
+    assert_eq!(fit(&[150.0; 5], 3, 10.0).1, 1, "at least the active tab");
+}
+
+#[test]
+fn the_active_tab_keeps_its_title_while_the_others_shrink() {
+    use chrome::tabbar::{TAB_MAX, TAB_MIN, fit};
+    // Six tabs that would each take 180 points share 800.
+    let (first, shown, widths) = fit(&[180.0; 6], 2, 800.0);
+    let widths = widths.unwrap();
+    assert_eq!((first, shown), (0, 6));
+    assert_eq!(widths[2], 180.0, "the active tab is not cut");
+    for (i, w) in widths.iter().enumerate().filter(|(i, _)| *i != 2) {
+        assert!(*w < 180.0 && *w >= TAB_MIN, "tab {i} shrinks first: {w}");
+    }
+    // A short title takes no more than it needs, and leaves the rest to the long ones.
+    let (_, _, widths) = fit(&[260.0, 100.0, 260.0, 260.0, 260.0], 0, 800.0);
+    let widths = widths.unwrap();
+    assert_eq!(widths[0], TAB_MAX, "the active tab up to the most a tab takes");
+    assert_eq!(widths[1], TAB_MIN);
+    assert!(widths[2] > TAB_MIN && widths[2] == widths[4]);
+    // Crowded past the overflow button, the active tab still keeps its width.
+    let (first, shown, widths) = fit(&[190.0; 20], 12, 800.0);
+    assert!(first <= 12 && 12 < first + shown && shown < 20);
+    assert_eq!(widths.unwrap()[12 - first], 190.0);
+}
+
+#[test]
+fn tabs_with_the_same_title_add_their_folder() {
+    let mut s = init();
+    tabs_overflow_scene(&mut s);
+    let titles = chrome::tabbar::titles(&s);
+    assert!(titles.contains(&"claude · terminal".to_string()), "{titles:?}");
+    assert!(titles.contains(&"claude · api".to_string()), "{titles:?}");
+    // Twins in the same folder (the two shells, whatever the shell is) have nothing to add.
+    assert_eq!(titles[0], titles[titles.len() / 2], "{titles:?}");
+    assert!(!titles[0].contains(" · "), "{titles:?}");
 }
 
 #[test]
