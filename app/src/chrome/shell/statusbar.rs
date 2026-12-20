@@ -8,6 +8,9 @@
 //! few. A part with nothing to say takes no room. When the window is too narrow the parts leave in
 //! the order [`Item::rank`] gives, right group first; nothing is cut in the middle. Only SSH,
 //! changes, failures, a waiting agent and the warnings take color.
+//!
+//! While the context panel is open the bar leaves out what the panel already says: the branch,
+//! the changes, the pull request, the containers, CPU, memory, battery and the addresses.
 
 use std::time::{Duration, Instant};
 
@@ -44,7 +47,7 @@ const FRAME_W: f32 = 8.0 + 8.0 + 16.0;
 /// The status bar for a window `width` points wide.
 pub fn view(s: &State, width: f32) -> El {
     let panel = crate::chrome::context::shown(s);
-    bar(s, s.settings.bar_items(), width - FRAME_W, !panel)
+    bar(s, s.settings.bar_items(), width - FRAME_W, panel)
         .key("statusbar")
         .w_full()
         .h(BOTTOM)
@@ -57,9 +60,10 @@ pub fn view(s: &State, width: f32) -> El {
 }
 
 /// The bar's parts in `items` that fit in `room` points, as a row with the gap between the two
-/// groups. `addresses` is false while the context panel lists them.
-pub fn bar(s: &State, items: Items, room: f32, addresses: bool) -> El {
-    let parts: Vec<Part> = parts(s, items, addresses, Instant::now());
+/// groups. `panel` is true while the context panel shows, and the bar then leaves out what the
+/// panel says.
+pub fn bar(s: &State, items: Items, room: f32, panel: bool) -> El {
+    let parts: Vec<Part> = parts(s, items, panel, Instant::now());
     let widths: Vec<(Item, f32)> = parts.iter().map(|p| (p.item, p.w)).collect();
     let kept = fit(&widths, room);
     let mut left = Vec::new();
@@ -117,12 +121,30 @@ impl Part {
     }
 }
 
-/// Every part with something to say, in the bar's order.
-fn parts(s: &State, items: Items, addresses: bool, now: Instant) -> Vec<Part> {
+/// Whether the context panel also says what `item` shows, so the bar leaves it out while the
+/// panel is open.
+pub fn in_panel(item: Item) -> bool {
+    matches!(
+        item,
+        Item::Branch
+            | Item::Changes
+            | Item::PullRequest
+            | Item::Docker
+            | Item::LocalIp
+            | Item::TailscaleIp
+            | Item::Cpu
+            | Item::Memory
+            | Item::Battery
+    )
+}
+
+/// Every part with something to say, in the bar's order; with `panel`, none the context panel
+/// already says.
+fn parts(s: &State, items: Items, panel: bool, now: Instant) -> Vec<Part> {
     let tab = &s.tabs[s.active];
     let place = &*crate::chrome::place::of(tab);
     let system = &s.system;
-    let on = |item| items.shows(item);
+    let on = |item| items.shows(item) && !(panel && in_panel(item));
     let local = place.ssh.is_none();
     let (faint, dim) = (p().faint, p().dim);
     let mut out: Vec<Part> = Vec::new();
@@ -196,37 +218,34 @@ fn parts(s: &State, items: Items, addresses: bool, now: Instant) -> Vec<Part> {
             .child(value(&up, faint));
         out.push(Part::new(Item::Network, el, true, &[&down, &up]));
     }
-    // The context panel lists both addresses; the bar does not say them twice.
-    if addresses {
-        let net = &system.network;
-        let shown = |ip: &String| {
-            if s.settings.show_ip {
-                ip.clone()
-            } else {
-                MASK.to_string()
-            }
+    let net = &system.network;
+    let shown = |ip: &String| {
+        if s.settings.show_ip {
+            ip.clone()
+        } else {
+            MASK.to_string()
+        }
+    };
+    if let Some(ip) = net.local.as_ref().filter(|_| on(Item::LocalIp)) {
+        let said = shown(ip);
+        let el = address(
+            "local-ip",
+            &icons::WIFI,
+            said.clone(),
+            ip.clone(),
+            crate::t!("statusbar.local-ip").into(),
+        );
+        out.push(Part::new(Item::LocalIp, el, true, &[&said]));
+    }
+    // Only while Tailscale is installed and connected.
+    if let Some(ip) = net.tailscale.as_ref().filter(|_| on(Item::TailscaleIp)) {
+        let about = match s.hosts.tailnet.as_ref().map(tailnet_label) {
+            Some(t) => crate::t!("statusbar.tailscale-ip-on", tailnet = t),
+            None => crate::t!("statusbar.tailscale-ip").into(),
         };
-        if let Some(ip) = net.local.as_ref().filter(|_| on(Item::LocalIp)) {
-            let said = shown(ip);
-            let el = address(
-                "local-ip",
-                &icons::WIFI,
-                said.clone(),
-                ip.clone(),
-                crate::t!("statusbar.local-ip").into(),
-            );
-            out.push(Part::new(Item::LocalIp, el, true, &[&said]));
-        }
-        // Only while Tailscale is installed and connected.
-        if let Some(ip) = net.tailscale.as_ref().filter(|_| on(Item::TailscaleIp)) {
-            let about = match s.hosts.tailnet.as_ref().map(tailnet_label) {
-                Some(t) => crate::t!("statusbar.tailscale-ip-on", tailnet = t),
-                None => crate::t!("statusbar.tailscale-ip").into(),
-            };
-            let said = shown(ip);
-            let el = address("tailscale-ip", &icons::NETWORK, said.clone(), ip.clone(), about);
-            out.push(Part::new(Item::TailscaleIp, el, true, &[&said]));
-        }
+        let said = shown(ip);
+        let el = address("tailscale-ip", &icons::NETWORK, said.clone(), ip.clone(), about);
+        out.push(Part::new(Item::TailscaleIp, el, true, &[&said]));
     }
     if let Some(v) = system.cpu.filter(|_| on(Item::Cpu)) {
         let said = format!("{v}%");

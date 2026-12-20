@@ -143,6 +143,35 @@ fn the_status_bar_leaves_the_addresses_to_the_open_context_panel() {
 }
 
 #[test]
+fn the_status_bar_says_nothing_the_open_context_panel_already_says() {
+    let full = |panel: bool| {
+        frame_with({
+            let mut s = init();
+            chrome_scene(&mut s);
+            s.settings.layout = settings::Layout::Full;
+            s.settings.context_panel = panel;
+            s
+        })
+    };
+    let shared = ["git", "changes", "docker", "cpu", "ram", "battery"];
+    let closed = full(false);
+    for key in shared {
+        assert!(
+            closed.presented(key).is_some(),
+            "{key} in the bar while the panel is closed"
+        );
+    }
+    let open = full(true);
+    for key in shared {
+        assert!(open.presented(key).is_none(), "{key} only in the panel");
+    }
+    assert!(open.presented("context-branch").is_some() && open.presented("context-cpu").is_some());
+    for key in ["cwd", "clock"] {
+        assert!(open.presented(key).is_some(), "{key} stays in the bar");
+    }
+}
+
+#[test]
 fn the_context_panel_scrolls_in_a_short_window() {
     // Room for the sidebar's tabs, not for every section of the panel.
     const H: f32 = 390.0;
