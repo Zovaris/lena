@@ -244,6 +244,10 @@ pub(crate) fn track(s: &mut State) -> bool {
                     notify::Route::None => {}
                     notify::Route::System => notify::post(&s.channels, &notice, pane.pid(), sounds),
                     notify::Route::InApp => {
+                        // Scenes and tests have no channels, and stay silent.
+                        if sounds && live {
+                            crate::sound::play(crate::sound::Sound::of(notice.reason));
+                        }
                         toasts.push(chrome::toast::Draft::of(
                             &notice,
                             title.clone(),

@@ -110,7 +110,8 @@ optional context panel, all in greys from the D2 tokens below.
   stack, newest at the bottom; each leaves after 5 s, the pointer over them holds them, and
   only then do Return (go to the newest one's tab) and Escape (dismiss it) reach them, so the
   terminal keeps its keys. A press goes to the tab. Without focus, Notification Center instead,
-  unless the Notify setting is In app.
+  unless the Notify setting is In app. In-app toasts come with a short system sound (Glass,
+  Basso, Ping, Purr); Notification Center plays its own, which Focus silences.
 
 ## Visual language
 

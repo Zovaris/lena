@@ -28,6 +28,8 @@ All notable changes to Lena are listed here. The format follows
   the tab. A press goes to the tab; toasts leave after 5 s, stay while the pointer is over them
   (then Return goes to the newest one's tab and Escape dismisses it), and stack at most three.
   Without focus, they go to Notification Center as before, never to both.
+- Short sounds with in-app notifications, from the macOS system sounds: Glass when something
+  finished, Basso when it failed, Ping when an agent waits, Purr when a program asks.
 - Settings → General → Notifications: Notify (Off, In app, In app + macOS; the default), Sounds
   (on by default) and Long command (5, 10 or 30 s; 10 by default), also as `notifications`,
   `sounds` and `long-command` in the config file.

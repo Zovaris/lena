@@ -34,7 +34,7 @@ use std::time::Duration;
 use rune::{App, AppSpec};
 
 // The background services under their old crate-root paths.
-use services::{activity, bundle, notify, pr, probe, shell, update};
+use services::{activity, bundle, notify, pr, probe, shell, sound, update};
 // Configuration, input features and the block gutter under their old crate-root paths.
 use blocks::gutter;
 use config::{actions, keymap, settings, theme};
