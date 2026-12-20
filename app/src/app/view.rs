@@ -117,8 +117,7 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(bars)
         .children(chrome::hover_card(s))
         .children(
-            s.picker
-                .as_ref()
+            s.picker()
                 .map(|p| picker::view::<State>(p, cx.window_size(), chrome::left(s.sidebar)))
                 .into_iter()
                 .flatten(),

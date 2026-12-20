@@ -20,6 +20,11 @@ All notable changes to Lena are listed here. The format follows
   command to copy), a folder Lena cannot write to (with the installer line), a checksum mismatch
   or a release without the expected assets.
 
+### Fixed
+
+- A thread that crashes in the session server no longer takes the server down, and with it
+  every shell it keeps alive.
+
 ## [0.2.0] - 2026-12-20
 
 ### Changed

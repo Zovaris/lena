@@ -4,10 +4,10 @@ use std::path::PathBuf;
 
 use rune::{Tx, Waker};
 
+use super::Overlay;
 use crate::panes::{self, Rect, Split, Tool};
-use crate::picker::Picker;
 use crate::probe::{Probe, System};
-use crate::settings::{self, Settings};
+use crate::settings::{self, Key, Settings};
 use crate::tab::Tab;
 use crate::theme::{self, Rgb, p};
 use crate::{chrome, docker, groups, hosts, links, notify, passwords, shell, sysmon, tab, update};
@@ -51,15 +51,12 @@ pub struct State {
     /// The top tab whose close button the pointer is on; an inactive tab's button only shows
     /// then, so only then does it close the tab.
     pub(crate) over_close: Option<usize>,
-    /// Whether the settings modal is open, and the section it shows.
-    pub(crate) modal: bool,
+    /// The settings modal, a picker or the help overlay, whichever is open.
+    pub(crate) overlay: Overlay,
+    /// The section the settings modal shows.
     pub(crate) section: chrome::settings_view::Section,
     /// The config file the settings modal writes to; `None` in scenes and tests.
     pub(crate) config: Option<PathBuf>,
-    /// The projects picker or the command palette, while one is open.
-    pub(crate) picker: Option<Picker>,
-    /// The help overlay (⌘/), while it is open.
-    pub(crate) help: Option<chrome::help::Help>,
     /// The system monitor's readings, sampled while a system pane shows.
     pub(crate) monitor: sysmon::Monitor,
     /// The Docker panel's containers and logs, asked for while a docker pane shows.
@@ -105,7 +102,7 @@ impl State {
 
     /// Applies the settings after `keys` changed in the modal or from a shortcut: the theme,
     /// font and opacity for every pane of every tab, then writes those keys to the config.
-    pub(crate) fn changed(&mut self, keys: &[&str]) {
+    pub(crate) fn changed(&mut self, keys: &[Key]) {
         apply(&self.settings);
         for tab in &mut self.tabs {
             for pane in &mut tab.panes {
@@ -144,7 +141,7 @@ impl State {
         self.settings.context_panel = layout == Full;
         self.sidebar = full;
         self.focus = layout == TerminalOnly;
-        self.changed(&["layout", "status-bar", "context-panel"]);
+        self.changed(&[Key::Layout, Key::StatusBar, Key::ContextPanel]);
     }
 
     /// Changes the font size by `by` points, within the allowed range.
@@ -156,7 +153,7 @@ impl State {
         let size = size.round().clamp(theme::MIN_SIZE, theme::MAX_SIZE);
         if size != self.settings.font_size {
             self.settings.font_size = size;
-            self.changed(&["font-size"]);
+            self.changed(&[Key::FontSize]);
         }
     }
 
@@ -171,7 +168,7 @@ impl State {
         let opacity = ((opacity * 100.0).round() / 100.0).clamp(0.5, 1.0);
         if opacity != self.settings.opacity {
             self.settings.opacity = opacity;
-            self.changed(&["opacity"]);
+            self.changed(&[Key::Opacity]);
         }
     }
 
@@ -287,9 +284,7 @@ impl State {
 
     /// Opens the settings, closing the help overlay or a picker first: one modal at a time.
     pub(crate) fn open_settings(&mut self) {
-        self.help = None;
-        self.picker = None;
-        self.modal = true;
+        self.open(Overlay::Settings);
     }
 
     /// [`Self::close`], quitting after the last tab.
@@ -389,11 +384,9 @@ pub(crate) fn init() -> State {
         lights: false,
         hovered: None,
         over_close: None,
-        modal: false,
+        overlay: Overlay::None,
         section: chrome::settings_view::Section::default(),
         config: None,
-        picker: None,
-        help: None,
         monitor: sysmon::Monitor::default(),
         docker: docker::Docker::default(),
         updater: update::Updater::default(),

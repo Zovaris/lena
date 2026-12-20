@@ -65,8 +65,10 @@ use crate::keymap::{self, Keybind};
 use crate::theme::{self, Appearance, Font, Rgb, Theme};
 
 mod file;
+mod key;
 
 pub use file::{path, save};
+pub use key::Key;
 
 /// Rows of history a tab keeps unless the config says otherwise.
 pub const DEFAULT_SCROLLBACK: usize = 10_000;
@@ -505,95 +507,92 @@ impl Settings {
                 Some(on) => *slot = on,
                 None => bad("`on` or `off`"),
             };
-            match (key.trim(), value.trim()) {
-                ("ssh-tint", "off" | "none" | "false") => s.ssh_tint = Tint::Off,
-                ("ssh-tint", "theme") => s.ssh_tint = Tint::Theme,
-                ("ssh-tint", value) => match hex(value) {
+            match (Key::from_str(key.trim()), value.trim()) {
+                (Some(Key::SshTint), "off" | "none" | "false") => s.ssh_tint = Tint::Off,
+                (Some(Key::SshTint), "theme") => s.ssh_tint = Tint::Theme,
+                (Some(Key::SshTint), value) => match hex(value) {
                     Some(c) => s.ssh_tint = Tint::Color(c),
                     None => bad("a #rrggbb color, `theme` or `off`"),
                 },
-                ("ligatures", v) => on_off(v, &mut s.ligatures, &mut bad),
-                ("status-bar", v) => on_off(v, &mut s.status_bar, &mut bad),
-                ("group-tabs", v) => on_off(v, &mut s.group_tabs, &mut bad),
-                ("pane-captions", v) => on_off(v, &mut s.pane_captions, &mut bad),
-                ("hide-window-buttons", v) => on_off(v, &mut s.hide_window_buttons, &mut bad),
-                ("translucent-chrome", v) => on_off(v, &mut s.translucent_chrome, &mut bad),
-                ("show-ip", v) => on_off(v, &mut s.show_ip, &mut bad),
-                ("shell-integration", v) => on_off(v, &mut s.shell_integration, &mut bad),
-                ("persist-sessions", v) => on_off(v, &mut s.persist_sessions, &mut bad),
-                ("update-check", v) => on_off(v, &mut s.update_check, &mut bad),
-                ("blur", v) => on_off(v, &mut s.blur, &mut bad),
-                ("sounds", v) => on_off(v, &mut s.sounds, &mut bad),
-                ("notifications", v) => match Notify::from_key(v) {
+                (Some(Key::Ligatures), v) => on_off(v, &mut s.ligatures, &mut bad),
+                (Some(Key::StatusBar), v) => on_off(v, &mut s.status_bar, &mut bad),
+                (Some(Key::GroupTabs), v) => on_off(v, &mut s.group_tabs, &mut bad),
+                (Some(Key::PaneCaptions), v) => on_off(v, &mut s.pane_captions, &mut bad),
+                (Some(Key::HideWindowButtons), v) => on_off(v, &mut s.hide_window_buttons, &mut bad),
+                (Some(Key::TranslucentChrome), v) => on_off(v, &mut s.translucent_chrome, &mut bad),
+                (Some(Key::ShowIp), v) => on_off(v, &mut s.show_ip, &mut bad),
+                (Some(Key::ShellIntegration), v) => on_off(v, &mut s.shell_integration, &mut bad),
+                (Some(Key::PersistSessions), v) => on_off(v, &mut s.persist_sessions, &mut bad),
+                (Some(Key::UpdateCheck), v) => on_off(v, &mut s.update_check, &mut bad),
+                (Some(Key::Blur), v) => on_off(v, &mut s.blur, &mut bad),
+                (Some(Key::Sounds), v) => on_off(v, &mut s.sounds, &mut bad),
+                (Some(Key::Notifications), v) => match Notify::from_key(v) {
                     Some(n) => s.notify = n,
                     None => bad("`off`, `in-app` or `all`"),
                 },
-                ("long-command", v) => match v.trim_end_matches('s').trim().parse::<u16>() {
+                (Some(Key::LongCommand), v) => match v.trim_end_matches('s').trim().parse::<u16>() {
                     Ok(secs) if (1..=3600).contains(&secs) => s.long_command = secs,
                     _ => bad("a number of seconds from 1 to 3600"),
                 },
-                ("issue-url", "") => s.issue_url = None,
-                ("issue-url", v) => {
+                (Some(Key::IssueUrl), "") => s.issue_url = None,
+                (Some(Key::IssueUrl), v) => {
                     if v.contains(crate::links::ID) && (v.starts_with("https://") || v.starts_with("http://")) {
                         s.issue_url = Some(v.to_string());
                     } else {
                         bad("an http(s) URL with `{id}` in it, or nothing");
                     }
                 }
-                ("keybind", v) => match keymap::parse_line(v) {
+                (Some(Key::Keybind), v) => match keymap::parse_line(v) {
                     Ok(bind) => s.keybinds.push(bind),
                     Err(e) => warn(n + 1, &e),
                 },
-                ("context-panel", v) => match flag(v) {
+                (Some(Key::ContextPanel), v) => match flag(v) {
                     Some(on) => context_panel = Some(on),
                     None => bad("`on` or `off`"),
                 },
-                ("scrollback", value) => match value.replace('_', "").parse::<usize>() {
+                (Some(Key::Scrollback), value) => match value.replace('_', "").parse::<usize>() {
                     Ok(rows) if rows <= MAX_SCROLLBACK => s.scrollback = rows,
                     _ => bad("a number of rows from 0 to 1000000"),
                 },
-                ("system-layout", "strip") => s.system_layout = SystemLayout::Strip,
-                ("system-layout", "rail") => s.system_layout = SystemLayout::Rail,
-                ("system-layout", _) => bad("`strip` or `rail`"),
-                ("layout", v) => match Layout::from_key(v) {
+                (Some(Key::SystemLayout), "strip") => s.system_layout = SystemLayout::Strip,
+                (Some(Key::SystemLayout), "rail") => s.system_layout = SystemLayout::Rail,
+                (Some(Key::SystemLayout), _) => bad("`strip` or `rail`"),
+                (Some(Key::Layout), v) => match Layout::from_key(v) {
                     Some(l) => s.layout = l,
                     None => bad("`terminal-only`, `minimal`, `balanced` or `full`"),
                 },
-                ("theme", v) => match Theme::parse(v) {
+                (Some(Key::Theme), v) => match Theme::parse(v) {
                     Some((t, light)) => {
                         s.theme = t;
                         implied = light.map(|l| if l { Appearance::Light } else { Appearance::Dark });
                     }
                     None => bad("`graphite`, `rose-pine` or `ayu`"),
                 },
-                ("appearance", v) => match Appearance::from_key(v) {
+                (Some(Key::Appearance), v) => match Appearance::from_key(v) {
                     Some(a) => appearance = Some(a),
                     None => bad("`system`, `light` or `dark`"),
                 },
-                ("language", v) => match Language::from_key(v) {
+                (Some(Key::Language), v) => match Language::from_key(v) {
                     Some(l) => s.language = l,
                     None => bad("`system`, `en` or `es`"),
                 },
-                ("font", v) => match Font::from_key(v) {
+                (Some(Key::Font), v) => match Font::from_key(v) {
                     Some(f) => s.font = f,
                     None => bad("`jetbrains-mono`, `menlo` or `sf-mono`"),
                 },
-                ("font-size", v) => match v.parse::<f32>() {
+                (Some(Key::FontSize), v) => match v.parse::<f32>() {
                     Ok(pt) if (theme::MIN_SIZE..=theme::MAX_SIZE).contains(&pt) => s.font_size = pt,
                     _ => bad("a size in points from 9 to 24"),
                 },
-                ("opacity", v) => match v.parse::<f32>() {
+                (Some(Key::Opacity), v) => match v.parse::<f32>() {
                     Ok(o) if (0.5..=1.0).contains(&o) => s.opacity = o,
                     _ => bad("a number from 0.5 to 1"),
                 },
-                (key, v) if key.starts_with("status-") && Item::ALL.iter().any(|i| i.key() == key) => {
-                    let item = Item::ALL.into_iter().find(|i| i.key() == key).expect("known");
-                    match flag(v) {
-                        Some(on) => s.status_items.set(item, on),
-                        None => bad("`on` or `off`"),
-                    }
-                }
-                (key, _) => warn(n + 1, &format!("unknown setting `{key}`")),
+                (Some(Key::Status(item)), v) => match flag(v) {
+                    Some(on) => s.status_items.set(item, on),
+                    None => bad("`on` or `off`"),
+                },
+                (None, _) => warn(n + 1, &format!("unknown setting `{}`", key.trim())),
             }
         }
         s.context_panel = context_panel.unwrap_or(s.layout == Layout::Full);
@@ -624,34 +623,36 @@ impl Settings {
         }
     }
 
-    /// The config line value of `key`, as this version writes it.
-    pub fn value(&self, key: &str) -> Option<String> {
+    /// The config line value of `key`, as this version writes it; `None` for the keys the app
+    /// never writes back.
+    pub fn value(&self, key: Key) -> Option<String> {
         let on = |b: bool| if b { "on" } else { "off" }.to_string();
         Some(match key {
-            "layout" => self.layout.key().into(),
-            "theme" => self.theme.key().into(),
-            "appearance" => self.appearance.key().into(),
-            "language" => self.language.key().into(),
-            "font" => self.font.key().into(),
-            "font-size" => plain_number(self.font_size),
-            "ligatures" => on(self.ligatures),
-            "status-bar" => on(self.status_bar),
-            "group-tabs" => on(self.group_tabs),
-            "pane-captions" => on(self.pane_captions),
-            "hide-window-buttons" => on(self.hide_window_buttons),
-            "translucent-chrome" => on(self.translucent_chrome),
-            "show-ip" => on(self.show_ip),
-            "context-panel" => on(self.context_panel),
-            "shell-integration" => on(self.shell_integration),
-            "persist-sessions" => on(self.persist_sessions),
-            "update-check" => on(self.update_check),
-            "opacity" => plain_number(self.opacity),
-            "blur" => on(self.blur),
-            "sounds" => on(self.sounds),
-            "notifications" => self.notify.key().into(),
-            "long-command" => self.long_command.to_string(),
-            "system-layout" => self.system_layout.key().into(),
-            key => on(self.status_items.shows(Item::ALL.into_iter().find(|i| i.key() == key)?)),
+            Key::Layout => self.layout.key().into(),
+            Key::Theme => self.theme.key().into(),
+            Key::Appearance => self.appearance.key().into(),
+            Key::Language => self.language.key().into(),
+            Key::Font => self.font.key().into(),
+            Key::FontSize => plain_number(self.font_size),
+            Key::Ligatures => on(self.ligatures),
+            Key::StatusBar => on(self.status_bar),
+            Key::GroupTabs => on(self.group_tabs),
+            Key::PaneCaptions => on(self.pane_captions),
+            Key::HideWindowButtons => on(self.hide_window_buttons),
+            Key::TranslucentChrome => on(self.translucent_chrome),
+            Key::ShowIp => on(self.show_ip),
+            Key::ContextPanel => on(self.context_panel),
+            Key::ShellIntegration => on(self.shell_integration),
+            Key::PersistSessions => on(self.persist_sessions),
+            Key::UpdateCheck => on(self.update_check),
+            Key::Opacity => plain_number(self.opacity),
+            Key::Blur => on(self.blur),
+            Key::Sounds => on(self.sounds),
+            Key::Notifications => self.notify.key().into(),
+            Key::LongCommand => self.long_command.to_string(),
+            Key::SystemLayout => self.system_layout.key().into(),
+            Key::Status(item) => on(self.status_items.shows(item)),
+            Key::SshTint | Key::Scrollback | Key::IssueUrl | Key::Keybind => return None,
         })
     }
 }
