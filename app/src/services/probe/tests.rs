@@ -162,3 +162,40 @@ fn machine_readings_parse() {
     );
     assert_eq!(battery("Now drawing from 'AC Power'\n"), None);
 }
+
+#[test]
+fn the_probe_and_the_git_view_read_status_alike() {
+    use crate::gitview::ops::git::{Section, parse_status};
+    let records = [
+        "# branch.oid 4be1d59aa1",
+        "# branch.head feat/git-view",
+        "# branch.upstream origin/feat/git-view",
+        "# branch.ab +2 -1",
+        "1 M. N... 100644 100644 100644 aaa bbb app/src/main.rs",
+        "1 .D N... 100644 100644 000000 aaa bbb old.txt",
+        "u UU N... 100644 100644 100644 100644 a b c conflict.rs",
+        "? notes/draft one.md",
+        "? b.txt",
+        "! target/",
+    ];
+    let main = "/src/app\n/src/app/.git\n/src/app/.git\n";
+    let probe = git(&records.join("\n"), main).unwrap();
+    let view = parse_status(&records.join("\0"));
+    assert_eq!(Some(probe.branch.as_str()), view.branch.as_deref());
+    assert_eq!(probe.ahead_behind, Some((view.ahead, view.behind)));
+    assert_eq!((probe.changed, probe.untracked), (3, 2));
+    let tracked: BTreeSet<&str> = view
+        .files
+        .iter()
+        .filter(|f| f.section != Section::Untracked)
+        .map(|f| f.path.as_str())
+        .collect();
+    assert_eq!(probe.changed as usize, tracked.len());
+    assert_eq!(probe.untracked as usize, view.count(Section::Untracked));
+
+    let detached = ["# branch.oid 0123456789abcdef", "# branch.head (detached)"];
+    let probe = git(&detached.join("\n"), main).unwrap();
+    let view = parse_status(&detached.join("\0"));
+    assert_eq!((probe.branch.as_str(), view.oid.as_str()), ("0123456", "0123456"));
+    assert_eq!(view.branch, None);
+}

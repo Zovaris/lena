@@ -1,6 +1,7 @@
 //! The git state of each shell's work tree, and the work trees watched for changes.
 
 use super::*;
+use crate::gitview::ops::git::{Record, record};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Git {
@@ -152,16 +153,13 @@ pub(super) fn git(status: &str, dirs: &str) -> Option<Git> {
     let (mut changed, mut untracked) = (0, 0);
     let mut ahead_behind = None;
     for line in status.lines() {
-        if let Some(h) = line.strip_prefix("# branch.head ") {
-            head = Some(h.to_string());
-        } else if let Some(o) = line.strip_prefix("# branch.oid ") {
-            oid = Some(o.chars().take(7).collect::<String>());
-        } else if let Some(ab) = line.strip_prefix("# branch.ab ") {
-            ahead_behind = ahead_behind_of(ab);
-        } else if line.starts_with("? ") {
-            untracked += 1;
-        } else if !line.starts_with('#') && !line.starts_with("! ") && !line.is_empty() {
-            changed += 1;
+        match record(line) {
+            Record::Head(h) => head = Some(h.to_string()),
+            Record::Oid(o) => oid = Some(o.chars().take(7).collect::<String>()),
+            Record::AheadBehind(ahead, behind) => ahead_behind = ahead.zip(behind),
+            Record::Untracked(_) => untracked += 1,
+            Record::Changed(_) => changed += 1,
+            Record::Upstream(_) | Record::Header | Record::Ignored | Record::Empty => {}
         }
     }
     let branch = match head?.as_str() {
@@ -189,12 +187,4 @@ pub(super) fn git(status: &str, dirs: &str) -> Option<Git> {
         ahead_behind,
         pr: None,
     })
-}
-
-/// `+2 -1` from `# branch.ab` as (2, 1).
-pub(super) fn ahead_behind_of(ab: &str) -> Option<(u32, u32)> {
-    let mut parts = ab.split_whitespace();
-    let ahead = parts.next()?.strip_prefix('+')?.parse().ok()?;
-    let behind = parts.next()?.strip_prefix('-')?.parse().ok()?;
-    Some((ahead, behind))
 }
