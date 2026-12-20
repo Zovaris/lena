@@ -205,7 +205,10 @@ fn the_layout_switches_and_is_remembered() {
     assert_eq!(s.settings.system_layout, SystemLayout::Strip);
     assert!(on_key(&mut s, &key(Key::Command('l'), ctrl)));
     assert_eq!(s.settings.system_layout, SystemLayout::Rail);
-    assert_eq!(s.settings.value("system-layout").as_deref(), Some("rail"));
+    assert_eq!(
+        s.settings.value(crate::settings::Key::SystemLayout).as_deref(),
+        Some("rail")
+    );
 }
 
 #[test]

@@ -7,7 +7,7 @@ use rune::{Tx, Waker};
 use crate::panes::{self, Rect, Split, Tool};
 use crate::picker::Picker;
 use crate::probe::{Probe, System};
-use crate::settings::{self, Settings};
+use crate::settings::{self, Key, Settings};
 use crate::tab::Tab;
 use crate::theme::{self, Rgb, p};
 use crate::{chrome, docker, groups, hosts, links, notify, passwords, shell, sysmon, tab, update};
@@ -105,7 +105,7 @@ impl State {
 
     /// Applies the settings after `keys` changed in the modal or from a shortcut: the theme,
     /// font and opacity for every pane of every tab, then writes those keys to the config.
-    pub(crate) fn changed(&mut self, keys: &[&str]) {
+    pub(crate) fn changed(&mut self, keys: &[Key]) {
         apply(&self.settings);
         for tab in &mut self.tabs {
             for pane in &mut tab.panes {
@@ -144,7 +144,7 @@ impl State {
         self.settings.context_panel = layout == Full;
         self.sidebar = full;
         self.focus = layout == TerminalOnly;
-        self.changed(&["layout", "status-bar", "context-panel"]);
+        self.changed(&[Key::Layout, Key::StatusBar, Key::ContextPanel]);
     }
 
     /// Changes the font size by `by` points, within the allowed range.
@@ -156,7 +156,7 @@ impl State {
         let size = size.round().clamp(theme::MIN_SIZE, theme::MAX_SIZE);
         if size != self.settings.font_size {
             self.settings.font_size = size;
-            self.changed(&["font-size"]);
+            self.changed(&[Key::FontSize]);
         }
     }
 
@@ -171,7 +171,7 @@ impl State {
         let opacity = ((opacity * 100.0).round() / 100.0).clamp(0.5, 1.0);
         if opacity != self.settings.opacity {
             self.settings.opacity = opacity;
-            self.changed(&["opacity"]);
+            self.changed(&[Key::Opacity]);
         }
     }
 

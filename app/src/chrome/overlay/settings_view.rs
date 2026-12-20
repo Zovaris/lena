@@ -11,7 +11,7 @@ use crate::chrome::controls::{CONTROL_H, keycap};
 use crate::chrome::form::{group, hint, label};
 use crate::chrome::{ask, icons, intent, mono, ui};
 use crate::intent::{Intent, Switch};
-use crate::settings::{Layout, Tint};
+use crate::settings::{Key, Layout, Tint};
 use crate::theme::{color, p};
 
 /// The chrome's blue, whatever the theme.
@@ -499,14 +499,14 @@ fn layout(s: &State) -> El {
         ))
         .child(switch_cap(
             Action::StatusBar,
-            "status-bar".into(),
+            Key::StatusBar.as_str().into(),
             crate::t!("settings.status-bar"),
             None,
             s.settings.status_bar,
             intent(Action::StatusBar),
         ))
         .child(switch(
-            "pane-captions".into(),
+            Key::PaneCaptions.as_str().into(),
             crate::t!("settings.pane-captions"),
             Some(crate::t!("settings.pane-captions.about")),
             s.settings.pane_captions,
@@ -514,14 +514,14 @@ fn layout(s: &State) -> El {
         ))
         .child(switch_cap(
             Action::ContextPanel,
-            "context-panel".into(),
+            Key::ContextPanel.as_str().into(),
             crate::t!("settings.context-panel"),
             Some(crate::t!("settings.context-panel.about")),
             s.settings.context_panel,
             intent(Action::ContextPanel),
         ))
         .child(switch(
-            "group-tabs".into(),
+            Key::GroupTabs.as_str().into(),
             crate::t!("settings.group-tabs"),
             Some(crate::t!("settings.group-tabs.about")),
             s.settings.group_tabs,
@@ -537,7 +537,7 @@ fn layout(s: &State) -> El {
 /// The Window group of the Layout page.
 fn window(s: &State) -> Option<El> {
     let body = rune::col().w_full().child(switch(
-        "hide-window-buttons".into(),
+        Key::HideWindowButtons.as_str().into(),
         crate::t!("settings.hide-window-buttons"),
         Some(crate::t!("settings.hide-window-buttons.about")),
         s.settings.hide_window_buttons,
@@ -555,21 +555,21 @@ fn terminal(s: &State) -> El {
             rune::col()
                 .w_full()
                 .child(switch(
-                    "ssh-tint".into(),
+                    Key::SshTint.as_str().into(),
                     crate::t!("settings.ssh-tint"),
                     None,
                     s.settings.ssh_tint != Tint::Off,
                     ask(Intent::Flip(Switch::SshTint)),
                 ))
                 .child(switch(
-                    "show-ip".into(),
+                    Key::ShowIp.as_str().into(),
                     crate::t!("settings.show-ip"),
                     Some(crate::t!("settings.show-ip.about")),
                     s.settings.show_ip,
                     ask(Intent::Flip(Switch::ShowIp)),
                 ))
                 .child(switch(
-                    "shell-integration".into(),
+                    Key::ShellIntegration.as_str().into(),
                     crate::t!("settings.shell-integration"),
                     Some(crate::t!("settings.shell-integration.about")),
                     s.settings.shell_integration,
@@ -678,7 +678,7 @@ fn status_bar(s: &State) -> El {
         .w_full()
         .child(switch_cap(
             Action::StatusBar,
-            "status-bar".into(),
+            Key::StatusBar.as_str().into(),
             crate::t!("settings.status.show"),
             None,
             s.settings.status_bar,
