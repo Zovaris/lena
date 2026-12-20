@@ -32,6 +32,8 @@ All notable changes to Lena are listed here. The format follows
 
 ### Fixed
 
+- The SSH tint switch in Settings now saves: it was lost at the next launch. `scrollback`,
+  `issue-url` and `keybind` stay config-file settings the app never rewrites.
 - A thread that crashes in the session server no longer takes the server down, and with it
   every shell it keeps alive.
 

@@ -39,7 +39,8 @@
 //! - `ssh-tint = #3a3034` tints the window while the active tab is on SSH; `off` keeps the
 //!   normal background, `theme` (default) takes the theme's tint.
 //! - `scrollback = 10000` is how many lines of history each pane keeps; `0` keeps none. A change
-//!   applies to tabs opened after it.
+//!   applies to tabs opened after it. Config file only, like `issue-url` and `keybind`: the
+//!   settings window has no control for them and never rewrites them.
 //! - `shell-integration = off` starts zsh untouched, without the prompt and command marks the
 //!   app injects through `ZDOTDIR`; on by default. A change applies to panes opened after it.
 //! - `persist-sessions = on` keeps shells in a session server so they outlive the window:
@@ -652,7 +653,14 @@ impl Settings {
             Key::LongCommand => self.long_command.to_string(),
             Key::SystemLayout => self.system_layout.key().into(),
             Key::Status(item) => on(self.status_items.shows(item)),
-            Key::SshTint | Key::Scrollback | Key::IssueUrl | Key::Keybind => return None,
+            Key::SshTint => match self.ssh_tint {
+                Tint::Theme => "theme".into(),
+                Tint::Off => "off".into(),
+                Tint::Color([r, g, b]) => format!("#{r:02x}{g:02x}{b:02x}"),
+            },
+            // Config-file only: no control in the settings window changes them, and `keybind`
+            // is many lines, so the app never rewrites what the user typed.
+            Key::Scrollback | Key::IssueUrl | Key::Keybind => return None,
         })
     }
 }
