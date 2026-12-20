@@ -20,7 +20,7 @@ fn sessions_persist_only_when_asked() {
     assert!(!parse("").0.persist_sessions);
     assert!(parse("persist-sessions = on").0.persist_sessions);
     assert_eq!(
-        parse("persist-sessions = on").0.value("persist-sessions").as_deref(),
+        parse("persist-sessions = on").0.value(Key::PersistSessions).as_deref(),
         Some("on")
     );
 }
@@ -99,23 +99,23 @@ fn values_round_trip_through_the_parser() {
         ..Settings::default()
     };
     let keys = [
-        "shell-integration",
-        "layout",
-        "theme",
-        "appearance",
-        "font",
-        "font-size",
-        "ligatures",
-        "status-bar",
-        "group-tabs",
-        "pane-captions",
-        "hide-window-buttons",
-        "translucent-chrome",
-        "opacity",
-        "blur",
-        "show-ip",
+        Key::ShellIntegration,
+        Key::Layout,
+        Key::Theme,
+        Key::Appearance,
+        Key::Font,
+        Key::FontSize,
+        Key::Ligatures,
+        Key::StatusBar,
+        Key::GroupTabs,
+        Key::PaneCaptions,
+        Key::HideWindowButtons,
+        Key::TranslucentChrome,
+        Key::Opacity,
+        Key::Blur,
+        Key::ShowIp,
     ];
-    let pairs: Vec<(&str, String)> = keys.iter().map(|k| (*k, s.value(k).unwrap())).collect();
+    let pairs: Vec<(&str, String)> = keys.iter().map(|k| (k.as_str(), s.value(*k).unwrap())).collect();
     assert_eq!(parse(&rewrite("", &pairs)), (s, vec![]));
 }
 
@@ -131,7 +131,7 @@ fn the_context_panel_follows_the_layout_unless_set() {
         context_panel: true,
         ..Settings::default()
     };
-    assert_eq!(on.value("context-panel").as_deref(), Some("on"));
+    assert_eq!(on.value(Key::ContextPanel).as_deref(), Some("on"));
 }
 
 #[test]
@@ -148,8 +148,8 @@ fn status_bar_parts_turn_off_one_by_one() {
     assert_eq!(warned, vec![3]);
     assert!(!s.status_items.shows(Item::LocalIp) && !s.status_items.shows(Item::Branch));
     assert!(s.status_items.shows(Item::TailscaleIp) && s.status_items.shows(Item::Cpu));
-    assert_eq!(s.value("status-git").as_deref(), Some("off"));
-    assert_eq!(s.value("status-clock").as_deref(), Some("on"));
+    assert_eq!(s.value(Key::Status(Item::Branch)).as_deref(), Some("off"));
+    assert_eq!(s.value(Key::Status(Item::Clock)).as_deref(), Some("on"));
 }
 
 #[test]
@@ -207,7 +207,7 @@ fn the_network_rate_and_disk_start_off_and_turn_on() {
     assert!(warned.is_empty());
     assert!(s.status_items.shows(Item::Network) && s.status_items.shows(Item::Disk));
     assert!(!s.status_items.shows(Item::Ssh));
-    assert_eq!(s.value("status-disk").as_deref(), Some("on"));
+    assert_eq!(s.value(Key::Status(Item::Disk)).as_deref(), Some("on"));
 }
 
 #[test]
@@ -231,7 +231,7 @@ fn the_system_layout_is_remembered() {
     assert_eq!(parse("").0.system_layout, SystemLayout::Strip);
     let s = parse("system-layout = rail").0;
     assert_eq!(s.system_layout, SystemLayout::Rail);
-    assert_eq!(s.value("system-layout").as_deref(), Some("rail"));
+    assert_eq!(s.value(Key::SystemLayout).as_deref(), Some("rail"));
     assert_eq!(parse("system-layout = side").1, vec![1]);
 }
 
@@ -273,11 +273,41 @@ fn notifications_parse_and_write_back() {
     assert!(warned.is_empty());
     assert_eq!((s.notify, s.sounds, s.long_command), (Notify::InApp, false, 30));
     assert_eq!(s.long_command(), std::time::Duration::from_secs(30));
-    assert_eq!(s.value("notifications").as_deref(), Some("in-app"));
-    assert_eq!(s.value("sounds").as_deref(), Some("off"));
-    assert_eq!(s.value("long-command").as_deref(), Some("30"));
+    assert_eq!(s.value(Key::Notifications).as_deref(), Some("in-app"));
+    assert_eq!(s.value(Key::Sounds).as_deref(), Some("off"));
+    assert_eq!(s.value(Key::LongCommand).as_deref(), Some("30"));
     assert_eq!(parse("notifications = off").0.notify, Notify::Off);
     let (s, warned) = parse("notifications = loud\nlong-command = 0\nlong-command = forever");
     assert_eq!(warned, vec![1, 2, 3]);
     assert_eq!((s.notify, s.long_command), (Notify::All, 10));
+}
+
+#[test]
+fn every_key_round_trips_through_its_name() {
+    let names: Vec<&str> = Key::all().map(Key::as_str).collect();
+    for key in Key::all() {
+        assert_eq!(Key::from_str(key.as_str()), Some(key), "{}", key.as_str());
+        assert_eq!(
+            names.iter().filter(|n| **n == key.as_str()).count(),
+            1,
+            "{}",
+            key.as_str()
+        );
+    }
+    assert_eq!(Key::from_str("statusbar"), None);
+}
+
+#[test]
+fn the_writer_covers_every_key_it_saves() {
+    // Kept as the user wrote them: never written back by the app.
+    let read_only = [Key::SshTint, Key::Scrollback, Key::IssueUrl, Key::Keybind];
+    let s = Settings::default();
+    for key in Key::all() {
+        let value = s.value(key);
+        assert_eq!(value.is_none(), read_only.contains(&key), "{}", key.as_str());
+        if let Some(value) = value {
+            let (parsed, warned) = parse(&rewrite("", &[(key.as_str(), value)]));
+            assert_eq!((parsed, warned), (s.clone(), vec![]), "{}", key.as_str());
+        }
+    }
 }

@@ -35,7 +35,7 @@ fn a_group_chevron_collapses_and_expands_it() {
 #[test]
 fn settings_switches_flip_their_setting() {
     let mut state = init();
-    state.modal = true;
+    state.overlay = crate::app::Overlay::Settings;
     state.section = chrome::settings_view::Section::General;
     let mut rt = frame_sized(state, (1200.0, 1200.0));
     let before = rt.state.settings.update_check;
@@ -51,7 +51,7 @@ fn settings_switches_flip_their_setting() {
 #[test]
 fn a_status_bar_part_switch_hides_the_part() {
     let mut state = init();
-    state.modal = true;
+    state.overlay = crate::app::Overlay::Settings;
     state.section = chrome::settings_view::Section::StatusBar;
     let mut rt = frame_with(state);
     let item = crate::settings::Item::ALL[0];

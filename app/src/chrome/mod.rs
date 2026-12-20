@@ -410,7 +410,7 @@ fn hover_preview(el: El, i: usize) -> El {
 pub fn hover_card(s: &State) -> Option<El> {
     let i = s
         .hovered
-        .filter(|&i| i < s.tabs.len() && !s.modal && !s.focus && s.picker.is_none())?;
+        .filter(|&i| i < s.tabs.len() && !s.settings_open() && !s.focus && s.picker().is_none())?;
     let tab = &s.tabs[i];
     let place = &tab.place;
     let a = tab.activity();
