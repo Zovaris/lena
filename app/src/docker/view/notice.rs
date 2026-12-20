@@ -2,32 +2,14 @@
 
 use super::*;
 
-/// The block the empty states center: an icon, a title, then what to do.
+/// A state's head in the shared empty-state template.
 pub(super) fn notice(glyph: &'static Icon, title: &str, body: &str) -> El {
-    rune::col()
-        .key("docker-notice")
-        .w(520.0)
-        .gap(8.0)
-        .child(icon(glyph, 20.0).color(color(p().dim)).icon_stroke_scale(0.875))
-        .child(text(title.to_string()).font(ui(14.0, 600.0)).color(color(p().fg)))
-        .child(
-            text(body.to_string())
-                .font(ui(12.0, 400.0))
-                .color(color(p().dim))
-                .wrap()
-                .w_full(),
-        )
+    crate::chrome::empty::head("docker-notice", glyph, title, body)
 }
 
-pub(super) fn centered(block: El) -> El {
-    rune::col()
-        .w_full()
-        .h_full()
-        .pt(80.0)
-        .px(24.0)
-        .items_center()
-        .scroll(ScrollSpec::default())
-        .child(block)
+/// `block` centred in the panel `w` by `h`, as every empty state is.
+pub(super) fn centered(block: El, (w, h): (f32, f32)) -> El {
+    crate::chrome::empty::centered(block, w, h)
 }
 
 /// A command in a mono box with Copy, and a button that runs it in a new pane.
@@ -66,7 +48,7 @@ pub(super) fn command(key: &str, cmd: &str, run: Option<(&str, bool)>) -> El {
     r
 }
 
-pub(super) fn missing() -> El {
+pub(super) fn missing(size: (f32, f32)) -> El {
     let mut block = notice(
         &icons::CONTAINER,
         crate::t!("docker.missing.title"),
@@ -93,10 +75,10 @@ pub(super) fn missing() -> El {
                 )),
         );
     }
-    centered(block)
+    centered(block, size)
 }
 
-pub(super) fn stopped(runtime: Option<Runtime>, host: &str) -> El {
+pub(super) fn stopped(runtime: Option<Runtime>, host: &str, size: (f32, f32)) -> El {
     let at = if host.is_empty() {
         crate::t!("docker.stopped.socket").to_string()
     } else {
@@ -143,7 +125,7 @@ pub(super) fn stopped(runtime: Option<Runtime>, host: &str) -> El {
                 .child(row().pt(6.0).child(check_again()));
         }
     }
-    centered(block)
+    centered(block, size)
 }
 
 pub(super) fn check_again() -> El {
@@ -156,7 +138,7 @@ pub(super) fn check_again() -> El {
     .on_press(|s: &mut State| s.docker.check_again())
 }
 
-pub(super) fn empty() -> El {
+pub(super) fn empty(size: (f32, f32)) -> El {
     centered(
         notice(
             &icons::CONTAINER,
@@ -164,9 +146,13 @@ pub(super) fn empty() -> El {
             crate::t!("docker.empty.body"),
         )
         .child(row().pt(6.0).child(check_again())),
+        size,
     )
 }
 
-pub(super) fn checking() -> El {
-    centered(rune::col().child(label(crate::t!("docker.checking"), 12.0, p().faint)))
+pub(super) fn checking(size: (f32, f32)) -> El {
+    centered(
+        rune::col().child(label(crate::t!("docker.checking"), 12.0, p().faint)),
+        size,
+    )
 }

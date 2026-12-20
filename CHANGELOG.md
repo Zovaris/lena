@@ -52,6 +52,13 @@ All notable changes to Lena are listed here. The format follows
   the same title in different folders add the folder, as `claude · api`, in the tab row and
   its overflow list.
 
+### Changed
+
+- Empty and error states in the Docker panel and the git view (no containers, Docker missing or
+  stopped, git or gh missing, not a repository) share one template: centred in the panel, at
+  most about 60 characters wide. Their key row no longer repeats the state's own buttons, so
+  Check again shows once.
+
 ## [0.2.0] - 2026-12-20
 
 ### Changed

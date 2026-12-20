@@ -9,7 +9,7 @@ mod kit;
 mod overlay;
 mod shell;
 
-pub use kit::{controls, form, icons, layer};
+pub use kit::{controls, empty, form, icons, layer};
 pub use overlay::{hosts_view, hub, passwords_view, settings_view, updates_view};
 pub use shell::{agents, caption, context, place, sidebar, statusbar, tabbar, toast};
 

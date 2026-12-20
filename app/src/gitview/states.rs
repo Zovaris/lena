@@ -75,16 +75,9 @@ pub fn page(v: &View, id: PaneId, w: f32, h: f32) -> Option<El> {
     Some(centered(id, body, w, h))
 }
 
-/// `body` in a column 460 wide, centered across the view and a little down from its top.
+/// `body` centred in the view, in the shared empty-state template.
 fn centered(id: PaneId, body: El, w: f32, h: f32) -> El {
-    let cw = 460.0f32.min(w - 32.0).max(0.0);
-    rune::col()
-        .key(format!("git-body-{id}"))
-        .w(w)
-        .h(h)
-        .pt((h * 0.1).clamp(24.0, 100.0))
-        .items_center()
-        .child(body.w(cw))
+    crate::chrome::empty::centered(body, w, h).key(format!("git-state-{id}"))
 }
 
 fn check_again(id: PaneId) -> El {
@@ -111,15 +104,7 @@ fn missing(
     let mut col = rune::col()
         .key("git-missing")
         .gap(8.0)
-        .child(glyph(g, 20.0, pal.dim))
-        .child(strong(title, 15.0, pal.fg).pt(6.0))
-        .child(
-            text(why.to_string())
-                .font(ui(12.5, 400.0))
-                .color(color(pal.dim))
-                .max_w(460.0)
-                .pb(6.0),
-        );
+        .child(crate::chrome::empty::head("git-missing-head", g, title, why));
     for (i, (cmd, note)) in commands.iter().enumerate() {
         let cmd: &'static str = cmd;
         let copy = button(format!("git-copy-{i}"), crate::t!("git.copy"))
@@ -150,7 +135,8 @@ fn missing(
         text(foot.to_string())
             .font(ui(11.5, 400.0))
             .color(color(pal.faint))
-            .max_w(460.0)
+            .wrap()
+            .w_full()
             .pt(10.0),
     )
 }
@@ -340,30 +326,13 @@ pub fn keys(v: &View) -> Vec<(&'static str, &'static str)> {
         ];
     }
     match v.health {
-        Health::NoGit => {
-            return vec![
-                ("↩", crate::t!("git.key.install")),
-                ("r", crate::t!("git.key.check-again")),
-            ];
-        }
-        Health::NotRepo => {
-            return vec![
-                ("↩", crate::t!("git.key.run-git-init")),
-                ("c", crate::t!("git.key.clone")),
-                ("r", crate::t!("git.key.check-again")),
-            ];
-        }
-        Health::Loading => return Vec::new(),
+        // The page's own buttons carry its keys; the key row does not repeat them.
+        Health::NoGit | Health::NotRepo | Health::Loading => return Vec::new(),
         Health::Ready => {}
     }
     match v.mode {
         Mode::Prs if matches!(v.gh, Gh::Missing | Gh::SignedOut) => {
-            vec![
-                ("↩", crate::t!("git.key.install")),
-                ("r", crate::t!("git.key.check-again")),
-                ("1", crate::t!("git.key.changes")),
-                ("2", crate::t!("git.key.history")),
-            ]
+            vec![("1", crate::t!("git.key.changes")), ("2", crate::t!("git.key.history"))]
         }
         Mode::Prs => vec![
             ("j k", crate::t!("git.key.move")),
