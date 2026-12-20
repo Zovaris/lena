@@ -131,8 +131,8 @@ optional context panel, all in greys from the D2 tokens below.
   panel ⇧⌘B, Group tabs by project) and Window (Translucent chrome, Hide window buttons in
   Terminal only) switches:
   - **Terminal only**: just the terminal (see below).
-  - **Minimal**: tabs on top only, no status bar.
-  - **Balanced** (default): sidebar and status bar.
+  - **Minimal** (default): tabs on top only, no status bar.
+  - **Balanced**: sidebar and status bar.
   - **Full**: Balanced plus the context panel, and the date in the status bar.
 - Themes: Graphite (default), Graphite Light, Rosé Pine and Ayu. A theme colors the chrome and
   the terminal's ANSI colors together.
@@ -147,13 +147,29 @@ optional context panel, all in greys from the D2 tokens below.
   no shortcut, say so and run from the palette), grouped by category and filtered as you type, then the
   running version and "Check for updates", which asks GitHub for the latest release in the
   background and says so when there is none yet or it cannot reach it.
-- **Hosts** (⇧⌘H, "Connect to host"): a picker over the hosts saved in Settings → Hosts
-  (`~/.config/lena/hosts`, the only host file the app writes), the concrete hosts of
+- **Hosts** (⇧⌘H, "Connect to host"): the Connect sheet over the hosts saved in Settings →
+  Hosts (`~/.config/lena/hosts`, the only host file the app writes), the concrete hosts of
   `~/.ssh/config` and its includes (read, never written), the Tailscale peers with a dot for
-  online or offline, and the hosts recently reached over `ssh` in this terminal; an icon tells
-  which. Return opens a tab running `ssh` to it, ⌘Return a split. Tailscale is asked in the
-  background every half minute, wherever its CLI is, and never holds up the window; the context
-  panel's Network section adds the tailnet's name, state and peers online.
+  online or offline, and the hosts recently reached over `ssh` in this terminal. Only hosts that
+  answer SSH are listed (no Git-only hosts, no peers without SSH), pinned ones first. One search
+  field matches name, address, user and source; chips with counts (All, SSH config, Tailscale,
+  Pinned) filter by source, Tab and ⇧Tab move between them. Each row is two lines: the name in
+  bold over `user@host:port` in mono. Beside the list, a preview says what Lena knows: the
+  source, the config file and line, the port, online, offline or reachable when known, the last
+  connection and the tabs open to it. Return opens a tab running `ssh` to it, ⌘Return a split,
+  Escape closes. The selection, the chosen chip and the focus use the chrome accent (`#91aab9`
+  dark, `#4a6578` light). `~/.ssh/config` is read when the sheet or the hosts page opens, and
+  again only when its change time moves; opening either asks Tailscale at once. Tailscale is
+  otherwise asked in the background every half minute, wherever its CLI is, and never holds up
+  the window; the context panel's Network section adds the tailnet's name, state and peers
+  online.
+- **Settings → SSH hosts**: three lists, Pinned, Tailscale devices and SSH hosts, then the form
+  that adds or edits a saved host. Each row shows the name over `user@host:port`, a badge for
+  its source (Saved, SSH config, Tailscale, Recent), its status only when known (online or
+  offline from Tailscale, reachable when port 22 answered), when it was last connected to, a
+  pin, and Connect when it answers SSH, or a muted reason (No SSH, Git only, Offline) when it
+  does not. Pins live in `~/.config/lena/pinned-hosts`, last connections in
+  `~/.config/lena/last-connected`.
 - **Passwords** (⇧⌘K, "Paste password"): labels (with an optional host) saved in Settings →
   Passwords, their secrets in the macOS Keychain. Picking one pastes it into the focused pane,
   bracketed when the program asked, and wipes it from memory; it is never shown, logged or

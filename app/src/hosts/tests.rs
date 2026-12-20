@@ -34,9 +34,9 @@ fn each_kind_connects_its_own_way() {
     assert_eq!(argv("db-prod"), "ssh db-prod", "ssh applies the config itself");
     assert_eq!(argv("mini"), "ssh mini.tail1234.ts.net");
     assert_eq!(argv("build-box"), "ssh build-box");
-    let detail = |name: &str| all.iter().find(|h| h.name == name).unwrap().detail();
-    assert_eq!(detail("web-1"), "deploy@10.0.4.12:2222");
-    assert_eq!(detail("build-box"), "recent");
+    let address = |name: &str| all.iter().find(|h| h.name == name).unwrap().address();
+    assert_eq!(address("web-1"), "deploy@10.0.4.12:2222");
+    assert_eq!(address("build-box"), "build-box");
 }
 
 #[test]
@@ -60,23 +60,28 @@ fn only_hosts_that_answer_ssh_can_be_connected_to() {
         ["web-1", "staging", "db-prod", "mini", "nas", "build-box"],
         "the picker lists only these"
     );
-    let (ssh, devices) = hosts.sections();
-    assert_eq!(names(ssh), ["web-1", "staging", "db-prod", "build-box"]);
-    assert_eq!(names(devices), ["mini", "nas"]);
+    let sections = hosts.sections();
+    assert_eq!(
+        names(sections.pinned),
+        ["db-prod", "mini"],
+        "pinned hosts, in pin order"
+    );
+    assert_eq!(names(sections.ssh), ["web-1", "staging", "build-box"]);
+    assert_eq!(names(sections.devices), ["nas"]);
     hosts.show_all = true;
-    let (ssh, devices) = hosts.sections();
-    assert_eq!(ssh.len(), 6);
-    assert_eq!(names(devices), ["mini", "nas", "phone", "pi"]);
+    let sections = hosts.sections();
+    assert_eq!(sections.ssh.len(), 5);
+    assert_eq!(names(sections.devices), ["nas", "phone", "pi"]);
 
     hosts.show_all = false;
     hosts.ports.clear();
-    let (_, devices) = hosts.sections();
+    let devices = hosts.sections().devices;
     assert_eq!(
         names(devices.clone()),
-        ["mini", "nas", "phone"],
+        ["nas", "phone"],
         "unchecked peers show while being asked"
     );
-    assert!(devices[1..].iter().all(|h| h.reach == Reach::Checking));
+    assert!(devices.iter().all(|h| h.reach == Reach::Checking));
     hosts.show(true);
     assert!(hosts.probe.is_none(), "no waker, so no network in tests");
 }
@@ -125,4 +130,60 @@ fn the_form_adds_edits_and_removes_saved_hosts() {
     assert_eq!(hosts.saved[0].user.as_deref(), Some("me"));
     hosts.remove("box");
     assert!(hosts.saved.is_empty());
+}
+
+#[test]
+fn pins_and_last_connections_are_kept_and_read_back() {
+    let mut hosts = sample();
+    hosts.toggle_pin("db-prod");
+    assert_eq!(hosts.pinned, ["mini"], "unpinned");
+    hosts.toggle_pin("staging");
+    let all = hosts.all();
+    let of = |n: &str| all.iter().find(|h| h.name == n).unwrap().clone();
+    assert!(of("staging").pinned && !of("db-prod").pinned);
+    assert_eq!(of("db-prod").last, Some(SAMPLE_NOW - 7200));
+    assert_eq!(of("db-prod").origin, Some((PathBuf::from("~/.ssh/config"), 5)));
+    assert_eq!(ago(SAMPLE_NOW, SAMPLE_NOW - 7200), "2h ago");
+    assert_eq!(hosts.status(&of("nas")), Some("Reachable"), "port 22 answered");
+    assert_eq!(hosts.status(&of("pi")), Some("Offline"));
+    assert_eq!(hosts.status(&of("web-1")), None, "nothing asked, nothing said");
+    assert_eq!(
+        last_connected("a\t100\nbad\n\t5\nb\tx\nc\t7\n"),
+        HashMap::from([("a".to_string(), 100), ("c".to_string(), 7)])
+    );
+    assert!(hosts.remember("db-prod"));
+    assert!(hosts.last["db-prod"] > SAMPLE_NOW - 7200, "connecting dates it");
+}
+
+#[test]
+fn ssh_config_is_read_when_shown_and_again_only_when_it_changes() {
+    let home = std::env::temp_dir().join(format!("lena-hosts-mtime-{}", std::process::id()));
+    std::fs::create_dir_all(home.join(".ssh")).unwrap();
+    let path = home.join(".ssh/config");
+    std::fs::write(&path, "Host one\n").unwrap();
+    let mut hosts = Hosts {
+        ssh_config: Some((path.clone(), home.clone(), None)),
+        ..Hosts::default()
+    };
+    assert!(
+        hosts.config.is_empty(),
+        "nothing is read before the sheet or page opens"
+    );
+    hosts.show(true);
+    assert_eq!(hosts.config.len(), 1);
+    hosts.config.clear();
+    hosts.read_config();
+    assert!(hosts.config.is_empty(), "unchanged, so not read again");
+    std::fs::write(&path, "Host one\nHost two\n").unwrap();
+    let later = std::time::SystemTime::now() + Duration::from_secs(5);
+    std::fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(later)
+        .unwrap();
+    hosts.read_config();
+    std::fs::remove_dir_all(&home).unwrap();
+    assert_eq!(hosts.config.len(), 2, "read again after a change");
+    assert_eq!(hosts.origins["two"].1, 2);
 }

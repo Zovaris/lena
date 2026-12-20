@@ -80,6 +80,20 @@ pub struct State {
 }
 
 impl State {
+    /// How many tabs have a pane connected to each SSH host, by host name.
+    pub(crate) fn ssh_tabs(&self) -> std::collections::HashMap<String, usize> {
+        let mut out = std::collections::HashMap::new();
+        for tab in &self.tabs {
+            let mut hosts: Vec<&str> = tab.panes.iter().filter_map(|p| p.place.ssh.as_deref()).collect();
+            hosts.sort_unstable();
+            hosts.dedup();
+            for h in hosts {
+                *out.entry(h.to_string()).or_insert(0) += 1;
+            }
+        }
+        out
+    }
+
     /// The window background: the SSH tint while the active tab is on SSH, if set.
     pub(crate) fn surface(&self) -> Rgb {
         match (&self.tabs[self.active].place.ssh, self.settings.ssh_tint()) {

@@ -22,6 +22,9 @@ pub fn view<S: Intents>(picker: &Picker, size: (f32, f32), left: f32) -> [El; 2]
         .transition(rune::Transition::opacity())
         .transition_motion(crate::chrome::layer::motion::SCRIM, crate::chrome::layer::motion::EXIT)
         .on_press(|s: &mut S| *s.picker() = None);
+    if picker.kind == Kind::Hosts {
+        return super::connect::sheet::<S>(picker, size, left, scrim);
+    }
     let (placeholder, glyph): (&str, &'static Icon) = match picker.kind {
         Kind::Projects => (crate::t!("picker.projects"), &icons::FOLDER),
         Kind::Palette => (crate::t!("picker.palette"), &icons::SEARCH),
