@@ -37,6 +37,12 @@ All notable changes to Lena are listed here. The format follows
 - A thread that crashes in the session server no longer takes the server down, and with it
   every shell it keeps alive.
 
+### Changed
+
+- While the context panel is open, the status bar leaves out what the panel already shows (the
+  branch, changes, pull request, containers, CPU, memory, battery and addresses) and keeps the
+  folder, the running command, a waiting agent, the network rate, free disk and the clock.
+
 ## [0.2.0] - 2026-12-20
 
 ### Changed

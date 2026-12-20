@@ -667,7 +667,7 @@ fn status_bar(s: &State) -> El {
                 .child(hint(crate::t!("settings.status.preview"))),
         )
         .child(
-            crate::chrome::statusbar::bar(s, items, PREVIEW_W, true)
+            crate::chrome::statusbar::bar(s, items, PREVIEW_W, false)
                 .w_full()
                 .h(30.0)
                 .px(8.0)
