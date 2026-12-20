@@ -32,7 +32,7 @@ while [ $# -gt 1 ]; do
     esac
 done
 app="${1:?usage: frames.sh [--run CMD] [--seconds N] path/to/Lena.app}"
-app="$(cd "$app" && pwd)"
+app="$(cd "$app" && pwd -P)"
 exe="$app/Contents/MacOS/lena"
 [ -x "$exe" ] || { echo "no executable at $exe" >&2; exit 1; }
 
