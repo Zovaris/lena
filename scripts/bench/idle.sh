@@ -1,7 +1,8 @@
 #!/bin/bash
 # Measures what a Lena.app costs while it sits idle, or while a shell prints a lot.
 #
-#   scripts/bench/idle.sh [--seconds N] [--hidden] [--repo] [--scroll] path/to/Lena.app
+#   scripts/bench/idle.sh [--seconds N] [--hidden] [--repo] [--tabs N] [--scroll | --run CMD]
+#                         path/to/Lena.app
 #
 # Launches a new instance of the given bundle with `open -n -g` (in the background, so it does not
 # take focus; `--hidden` launches it hidden instead) under an empty, throwaway HOME, so it never
@@ -13,13 +14,18 @@
 #   cpu_avg_pct  that as a share of one core
 #   idle_wakeups idle wakeups during the window (`top`'s IDLEW delta), when top reports it
 #   footprint    the window process's phys_footprint at the end (`footprint`)
+#   server       the session server's phys_footprint, when sessions persist (`--tabs`)
 #
 # `--repo` starts the shell in a throwaway git repository, so the status bar's git state is read.
 #
 # `--scroll` makes the first shell run `yes | head -n 2000000` as it starts (from the throwaway
 # HOME's .zshrc) and measures from launch until that command ends instead: the CPU time, its
 # average over the run and the wall time the command took (`scroll_s`), to catch throughput
-# regressions. Nothing is typed and the window never takes focus.
+# regressions. Nothing is typed and the window never takes focus. `--run CMD` does the same with
+# another command, such as `seq 10000000` or `cat` of a big file.
+#
+# `--tabs N` opens N tabs instead of one: it turns `persist-sessions` on and leaves a saved layout
+# of N shell tabs for the instance to restore, so the footprint shows what each extra tab costs.
 #
 # It then kills the instance it started (and only that one) and removes the temporary HOME.
 set -euo pipefail
@@ -28,17 +34,21 @@ seconds=60
 settle=15
 hidden=0
 scroll=0
+run="yes | head -n 2000000"
 repo=0
+tabs=1
 while [ $# -gt 1 ]; do
     case "$1" in
         --seconds) seconds="$2"; shift 2 ;;
         --hidden) hidden=1; shift ;;
         --scroll) scroll=1; shift ;;
+        --run) scroll=1; run="$2"; shift 2 ;;
+        --tabs) tabs="$2"; shift 2 ;;
         --repo) repo=1; shift ;;
         *) echo "unknown option: $1" >&2; exit 2 ;;
     esac
 done
-app="${1:?usage: idle.sh [--seconds N] [--hidden] [--repo] [--scroll] path/to/Lena.app}"
+app="${1:?usage: idle.sh [--seconds N] [--hidden] [--repo] [--tabs N] [--scroll | --run CMD] path/to/Lena.app}"
 app="$(cd "$app" && pwd)"
 exe="$app/Contents/MacOS/lena"
 [ -x "$exe" ] || { echo "no executable at $exe" >&2; exit 1; }
@@ -83,10 +93,22 @@ if [ "$scroll" = 1 ]; then
     cat >>"$home/.zshrc" <<RC
 if [ -n "\$TERM" ] && [ ! -e "$home/started" ]; then
     touch "$home/started"
-    yes | head -n 2000000
+    $run
     touch "$home/done"
 fi
 RC
+fi
+if [ "$tabs" -gt 1 ]; then
+    mkdir -p "$home/.config/lena"
+    echo "persist-sessions = on" >"$home/.config/lena/config"
+    layout="$home/Library/Application Support/lena/layout"
+    mkdir -p "$(dirname "$layout")"
+    {
+        printf 'terminal-layout 1\nactive 0\n'
+        for i in $(seq 1 "$tabs"); do
+            printf 'tab -\nlayout 1 2 0 - L1\npane 1 - shell - -\n'
+        done
+    } >"$layout"
 fi
 open -n $flag --env HOME="$home" --env XDG_CONFIG_HOME="$home/.config" --env SHELL=/bin/zsh \
     --env ZDOTDIR="$home" "$app"
@@ -136,8 +158,11 @@ fi
 cpu1="$(cpu)"; wake1="$(wakeups)"; t1="$(date +%s)"
 [ "$t1" -gt "$t0" ] || t1=$((t0 + 1))
 fp="$(footprint --pid "$main" 2>/dev/null | awk '/phys_footprint:/ { print $2, $3; exit }')"
+server="$(pgrep -f "^$exe .+" | head -n 1 || true)"
+sfp=""
+[ -n "$server" ] && sfp="$(footprint --pid "$server" 2>/dev/null | awk '/phys_footprint:/ { print $2, $3; exit }')"
 
-awk -v a="$cpu0" -v b="$cpu1" -v w0="$wake0" -v w1="$wake1" -v t0="$t0" -v t1="$t1" -v fp="$fp" \
+awk -v a="$cpu0" -v b="$cpu1" -v w0="$wake0" -v w1="$wake1" -v t0="$t0" -v t1="$t1" -v fp="$fp" -v sfp="$sfp" \
     -v app="$app" 'BEGIN {
     d = b - a; s = t1 - t0
     printf "app          %s\n", app
@@ -146,4 +171,5 @@ awk -v a="$cpu0" -v b="$cpu1" -v w0="$wake0" -v w1="$wake1" -v t0="$t0" -v t1="$
     printf "cpu_avg_pct  %.2f\n", 100 * d / s
     printf "idle_wakeups %d (%.1f/s)\n", w1 - w0, (w1 - w0) / s
     printf "footprint    %s\n", fp
+    if (sfp != "") printf "server       %s\n", sfp
 }'
