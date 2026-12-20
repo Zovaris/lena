@@ -229,25 +229,41 @@ pub fn go(s: &mut State, toast: &Toast) {
 }
 
 /// The stack at the bottom right of the window, above the status bar, newest at the bottom.
+/// With the update banner showing, the stack sits above it, both pinned to that corner.
 pub fn view(s: &State, (w, h): (f32, f32)) -> Option<El> {
+    let bottom = s.insets().bottom;
+    if let Some(banner) = super::update_banner::view(s) {
+        return Some(
+            rune::col()
+                .key("toasts-and-banner")
+                .pin(None, None, Some(MARGIN), Some(bottom + MARGIN))
+                .w(W)
+                .gap(GAP)
+                .children((!s.toasts.is_empty()).then(|| stack(s)))
+                .child(banner),
+        );
+    }
     if s.toasts.is_empty() {
         return None;
     }
-    let bottom = s.insets().bottom;
     let n = s.toasts.items().len() as f32;
     let stack_h = n * H + (n - 1.0) * GAP;
     let x = (w - W - MARGIN).max(0.0);
     let y = (h - bottom - MARGIN - stack_h).max(0.0);
+    Some(stack(s).absolute(x, y))
+}
+
+/// The toasts, newest at the bottom; the pointer over them holds them.
+fn stack(s: &State) -> El {
     let mut stack = rune::col()
         .key("toasts")
-        .absolute(x, y)
         .w(W)
         .gap(GAP)
         .on_hover_change(|s: &mut State, inside, _: &mut Tx| s.toasts.hold(inside, Instant::now()));
     for toast in s.toasts.items() {
         stack = stack.child(card(toast));
     }
-    Some(stack)
+    stack
 }
 
 fn card(toast: &Toast) -> El {

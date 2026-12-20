@@ -9,6 +9,7 @@ mod source_lints;
 mod splits;
 mod tabs;
 mod toasts;
+mod updates;
 mod window;
 
 use super::*;

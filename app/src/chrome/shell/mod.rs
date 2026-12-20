@@ -8,3 +8,4 @@ pub mod sidebar;
 pub mod statusbar;
 pub mod tabbar;
 pub mod toast;
+pub mod update_banner;

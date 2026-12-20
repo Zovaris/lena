@@ -294,7 +294,7 @@ pub(super) fn stepper(key: &'static str, value: String, down: Intent, up: Intent
 
 /// The General page: the language, notifications, then the update check.
 fn general(s: &State) -> El {
-    use crate::chrome::form::{SECTION_GAP, inset, section, setting, switch_setting};
+    use crate::chrome::form::{SECTION_GAP, inset, section, setting};
     let languages = crate::chrome::controls::choice(
         "language",
         crate::i18n::Language::ALL
@@ -327,20 +327,7 @@ fn general(s: &State) -> El {
             ),
         ))
         .child(notifications(s))
-        .child(section(
-            "updates",
-            crate::t!("settings.group.updates"),
-            inset(
-                "updates-group",
-                [switch_setting(
-                    "update-check",
-                    crate::t!("settings.update-check"),
-                    Some(crate::t!("settings.update-check.about")),
-                    s.settings.update_check,
-                    Intent::Flip(Switch::UpdateCheck),
-                )],
-            ),
-        ))
+        .child(super::updates_view::section_view(s))
 }
 
 /// Where notifications go, whether they make a sound, and how long a command must run for its
