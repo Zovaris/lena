@@ -23,7 +23,8 @@ open target/release/Lena.app
      by `scripts/icon/build.sh`, which renders every size from 16 to 1024 pixels with headless
      Brave or Chrome, packs them with `iconutil` and refreshes `docs/icon.png`. Rerun it after
      changing the SVG; the bundle itself needs no browser.
-   - `Resources/fonts/`: the terminal fonts and their licences, from `app/fonts/`.
+   - `Resources/fonts/`: the licences of the terminal fonts, from `app/fonts/`. The fonts
+     themselves are compiled into the executable.
    - `Resources/shell/`: the zsh integration, from `app/shell/` (see
      [shell integration](shell-integration.md)).
 3. Signs the bundle ad hoc (`codesign -s - --deep --force`) and verifies the signature. An ad-hoc
@@ -59,8 +60,8 @@ name carries over:
 `app/src/services/bundle.rs` finds `Contents/Resources` from the executable's path. Outside a bundle
 (`cargo run`, tests, snapshots) nothing changes:
 
-- **Fonts** are read from `Resources/fonts`; if any is missing, the copies compiled into the
-  binary are used.
+- **Fonts** are the copies compiled into the binary, in and out of a bundle: they are mapped
+  from the executable rather than read into memory.
 - **Shell integration** is used in place from `Resources/shell`; outside a bundle it is written
   to `~/Library/Caches/lena/shell` as before.
 - **Environment.** An app opened from the Finder or the Dock gets launchd's bare `PATH`. When

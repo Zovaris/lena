@@ -23,15 +23,6 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 /// Variables that describe the probing shell rather than the user's environment.
 const SKIP: &[&str] = &["_", "PWD", "OLDPWD", "SHLVL", LOADED];
 
-/// The fonts the app registers, in this order, under `Contents/Resources/fonts`.
-pub const FONT_FILES: &[&str] = &[
-    "JetBrainsMono-Regular.ttf",
-    "JetBrainsMono-Bold.ttf",
-    "JetBrainsMono-Italic.ttf",
-    "JetBrainsMono-BoldItalic.ttf",
-    "SymbolsNerdFontMono-Regular.ttf",
-];
-
 /// `Contents/Resources` of the bundle the executable runs from, if it runs from one.
 pub fn resources() -> Option<PathBuf> {
     resources_of(&std::env::current_exe().ok()?)
@@ -43,27 +34,6 @@ fn resources_of(exe: &Path) -> Option<PathBuf> {
     let app = contents.parent()?;
     let bundled = contents.file_name()? == "Contents" && app.extension()? == "app";
     bundled.then(|| contents.join("Resources")).filter(|r| r.is_dir())
-}
-
-/// The fonts from the bundle, or `embedded` when not in one or a file is missing.
-pub fn fonts(embedded: &'static [&'static [u8]]) -> &'static [&'static [u8]] {
-    let Some(dir) = resources().map(|r| r.join("fonts")) else {
-        return embedded;
-    };
-    let read: Option<Vec<&'static [u8]>> = FONT_FILES
-        .iter()
-        .map(|f| std::fs::read(dir.join(f)).ok().map(|b| &*Vec::leak(b)))
-        .collect();
-    match read {
-        Some(fonts) => Vec::leak(fonts),
-        None => {
-            eprintln!(
-                "terminal: fonts missing from {}, using the built-in ones",
-                dir.display()
-            );
-            embedded
-        }
-    }
 }
 
 /// Relaunches the app with the login shell's environment when it was opened from the Finder
@@ -180,14 +150,5 @@ mod tests {
         }
         let env = login_env().expect("login environment");
         assert!(env.iter().any(|(k, v)| k == "PATH" && v.contains("/usr/bin")));
-    }
-
-    #[test]
-    fn the_bundled_font_list_matches_the_embedded_one() {
-        assert_eq!(FONT_FILES.len(), crate::FONTS.len());
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("fonts");
-        for (file, embedded) in FONT_FILES.iter().zip(crate::FONTS) {
-            assert_eq!(std::fs::read(dir.join(file)).unwrap(), *embedded, "{file}");
-        }
     }
 }
