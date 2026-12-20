@@ -221,3 +221,75 @@ pub fn toasts_scene(s: &mut State) {
     }
     s.toasts.hold(true, now);
 }
+
+/// Three agents in the sidebar: claude waiting on its task, codex working in the worktree and
+/// aider finished out of sight in another folder; the shell tab active.
+pub fn agents_scene(s: &mut State) {
+    use crate::activity::{AgentState, Run};
+    use std::time::{Duration, Instant};
+    chrome_scene(s);
+    let now = Instant::now();
+    let ago = |mins: u64| now - Duration::from_secs(mins * 60);
+    let agent = |name: &str, task: Option<&str>| {
+        Some(Agent {
+            name: name.into(),
+            title: task.map(Into::into),
+        })
+    };
+    s.tabs[2].argv = sh(AGENT);
+    s.tabs[2].set_activity(Activity {
+        agent: agent("claude", Some("Refactor sidebar groups")),
+        waiting: true,
+        run: Some(Run {
+            state: AgentState::Waiting,
+            since: now,
+            ..Run::new("claude", Some("Refactor sidebar groups".into()), ago(12))
+        }),
+        ..Activity::default()
+    });
+    s.tabs[3].place.command = Some("codex".into());
+    s.tabs[3].place.program = Some("codex".into());
+    s.tabs[3].set_activity(Activity {
+        agent: agent("codex", Some("Fix flaky snapshot test")),
+        run: Some(Run::new("codex", Some("Fix flaky snapshot test".into()), ago(4))),
+        ..Activity::default()
+    });
+    let home = tab::home().unwrap_or_else(|| PathBuf::from("/Users/me"));
+    s.tabs.insert(
+        4,
+        fixed(
+            sh(IDLE),
+            Place {
+                cwd: Some(home.join("Codes/site")),
+                ..Place::default()
+            },
+        ),
+    );
+    s.tabs[4].set_activity(Activity {
+        run: Some(Run {
+            state: AgentState::Finished,
+            since: ago(2),
+            ended: true,
+            unseen: true,
+            ..Run::new("aider", None, ago(20))
+        }),
+        ..Activity::default()
+    });
+    s.groups.sync(&mut s.tabs);
+}
+
+/// The agents in the Full layout's context panel, under the waiting agent's question.
+pub fn agents_context_scene(s: &mut State) {
+    agents_scene(s);
+    s.active = 2;
+    s.settings.layout = settings::Layout::Full;
+    s.settings.context_panel = true;
+    s.settings.show_ip = false;
+}
+
+/// The agents on the top tabs of the Minimal layout, the sidebar closed.
+pub fn agents_minimal_scene(s: &mut State) {
+    agents_scene(s);
+    s.settings.layout = settings::Layout::Minimal;
+    s.sidebar = false;
+}

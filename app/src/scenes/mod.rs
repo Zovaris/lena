@@ -289,6 +289,17 @@ pub const SCENES: &[Scene] = &[
         strip_scene(s);
         spanish(s);
     }),
+    ("agents", agents_scene),
+    ("agents-light", |s| {
+        agents_scene(s);
+        s.settings.appearance = theme::Appearance::Light;
+    }),
+    ("es-agents", |s| {
+        agents_scene(s);
+        spanish(s);
+    }),
+    ("agents-context", agents_context_scene),
+    ("agents-minimal", agents_minimal_scene),
     ("es-palette", |s| {
         scene(s, PROMPT);
         spanish(s);

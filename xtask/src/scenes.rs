@@ -284,6 +284,26 @@ pub(crate) const SCENES: &[Scene] = &[
         name: "es-palette",
         at: 2.5,
     },
+    Scene {
+        name: "agents",
+        at: 2.5,
+    },
+    Scene {
+        name: "agents-light",
+        at: 2.5,
+    },
+    Scene {
+        name: "es-agents",
+        at: 2.5,
+    },
+    Scene {
+        name: "agents-context",
+        at: 2.5,
+    },
+    Scene {
+        name: "agents-minimal",
+        at: 2.5,
+    },
 ];
 
 /// Full-screen apps, recorded into `snapshots/out/apps/`, not compared.
