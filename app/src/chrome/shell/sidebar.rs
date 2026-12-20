@@ -8,9 +8,10 @@ use crate::chrome::Surface;
 use rune::{El, el, icon, row, text, text_input};
 
 use crate::State;
-use crate::chrome::ask;
+use crate::activity::AgentState;
 use crate::chrome::controls::{icon_box, icon_button, keycap};
 use crate::chrome::{SIDEBAR_W, TOP, activity_mark, hover_preview, icons, kind_icon, label, mono, ui};
+use crate::chrome::{agents, ask};
 use crate::groups::{GroupId, Origin};
 use crate::intent::{Intent, Intents};
 use crate::panes::Pane;
@@ -18,6 +19,8 @@ use crate::tab::Tab;
 use crate::theme::{color, p};
 
 const ROW_H: f32 = 30.0;
+/// A row with an agent's run under its title.
+const AGENT_ROW_H: f32 = 46.0;
 const PANE_H: f32 = 26.0;
 const GROUP_H: f32 = 26.0;
 
@@ -485,22 +488,62 @@ fn tab_row(s: &State, i: usize, group: Option<Option<&Origin>>) -> El {
                 tx,
             );
         })
-        .child(kind_icon(tab, active))
-        .child(
-            text(title)
-                .font(ui(13.0, if active { 500.0 } else { 400.0 }))
-                .color(color(if active { p().fg } else { p().dim }))
-                .max_lines(1)
-                .shrink(),
-        )
-        .children(hint.map(|h| hint_text(h, if active { p().dim } else { p().faint })))
-        .child(el().grow(1.0))
-        .children(split)
-        .children(fold)
-        .children(activity_mark(tab))
-        .child(close);
+        .child(kind_icon(tab, active));
+    let name = text(title)
+        .font(ui(13.0, if active { 500.0 } else { 400.0 }))
+        .color(color(if active { p().fg } else { p().dim }))
+        .max_lines(1)
+        .shrink();
+    let run = agents::run_of(tab);
+    let waiting = run.is_some_and(|r| r.state == AgentState::Waiting);
+    tab_row = match run {
+        // An agent's row: the title with the time and the mark, and under it the task or the
+        // state in mono.
+        Some(run) => {
+            let now = std::time::Instant::now();
+            let folder = agents::folder(tab.focused());
+            let ink = if run.state == AgentState::Working {
+                if active { p().dim } else { p().faint }
+            } else {
+                agents::ink(run)
+            };
+            let top = row()
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .child(name)
+                .child(el().grow(1.0))
+                .children(agents::time_text(run, now).map(|t| {
+                    text(t)
+                        .font(mono(11.5, 400.0))
+                        .color(color(if waiting { p().warn } else { p().faint }))
+                        .max_lines(1)
+                }))
+                .children(agents::mark(run, format!("agent-mark-{i}")));
+            let line = text(agents::line_text(run, folder.as_deref(), now))
+                .key(format!("agent-line-{i}"))
+                .font(mono(11.5, 400.0))
+                .color(color(ink))
+                .max_lines(1);
+            tab_row
+                .h(AGENT_ROW_H)
+                .child(rune::col().grow(1.0).shrink().gap(2.0).child(top).child(line))
+                .children(split)
+                .children(fold)
+        }
+        None => tab_row
+            .child(name)
+            .children(hint.map(|h| hint_text(h, if active { p().dim } else { p().faint })))
+            .child(el().grow(1.0))
+            .children(split)
+            .children(fold)
+            .children(activity_mark(tab)),
+    }
+    .child(close);
     tab_row = hover_preview(tab_row, i);
-    if active {
+    if waiting {
+        tab_row.fill(color(p().attn_bg))
+    } else if active {
         tab_row.fill(color(p().raised))
     } else {
         tab_row.hover(color(p().hover))
