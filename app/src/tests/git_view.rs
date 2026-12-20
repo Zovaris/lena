@@ -173,3 +173,23 @@ fn empty_and_error_states_share_one_centred_template_and_keys_are_not_repeated()
         }
     }
 }
+
+#[test]
+fn the_keys_card_dims_the_view_behind_it_and_a_click_outside_closes_it() {
+    let mut rt = git_frame("git-a");
+    assert!(rt.presented("git-scrim").is_none(), "nothing dims at rest");
+    let active = rt.state.active;
+    rt.update(move |s, _| s.tabs[active].focused_mut().git.as_mut().unwrap().help = true);
+    rt.frame(0.1);
+    let id = rt.state.tabs[active].layout.focus;
+    let pane = rect(&rt, &format!("pane-{id}"));
+    let scrim = rect(&rt, "git-scrim");
+    assert_eq!(scrim, pane, "the scrim covers the whole view");
+    assert!(rt.presented("git-help").is_some());
+    // A press in the scrim's corner, clear of the card, closes it.
+    let (x, y) = (scrim[0] + 4.0, scrim[1] + scrim[3] - 4.0);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.2);
+    assert!(!rt.state.tabs[active].focused().git.as_ref().unwrap().help);
+}

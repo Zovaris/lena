@@ -180,6 +180,10 @@ pub(crate) const SCENES: &[Scene] = &[
         at: 2.5,
     },
     Scene {
+        name: "git-keys",
+        at: 2.5,
+    },
+    Scene {
         name: "docker",
         at: 2.5,
     },

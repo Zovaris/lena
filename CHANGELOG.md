@@ -38,22 +38,18 @@ All notable changes to Lena are listed here. The format follows
   every shell it keeps alive.
 - A status bar with nothing to show (every part off, or none with anything to say) no longer
   leaves an empty band at the window's foot: the terminal takes its height.
+- The git view's confirmation and keys cards dim the view behind them with the same scrim as
+  Settings and Help, and a click outside a card closes it.
 
 ### Changed
 
 - While the context panel is open, the status bar leaves out what the panel already shows (the
   branch, changes, pull request, containers, CPU, memory, battery and addresses) and keeps the
   folder, the running command, a waiting agent, the network rate, free disk and the clock.
-
-### Changed
-
 - Crowded top tabs shrink the inactive tabs first: the active tab keeps its whole title (up to
   the widest a tab gets), and a short title no longer leaves an empty gap after it. Tabs with
   the same title in different folders add the folder, as `claude · api`, in the tab row and
   its overflow list.
-
-### Changed
-
 - Empty and error states in the Docker panel and the git view (no containers, Docker missing or
   stopped, git or gh missing, not a repository) share one template: centred in the panel, at
   most about 60 characters wide. Their key row no longer repeats the state's own buttons, so

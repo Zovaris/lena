@@ -35,6 +35,17 @@ pub(super) fn toast(message: &str, ok: bool, w: f32, h: f32) -> El {
         .child(label(message.to_string(), 12.0, p().fg).shrink())
 }
 
+/// The scrim under a card: the window's overlay dim over the whole pane. A press on it closes
+/// the card (a confirmation answers no), so the view behind takes no clicks while it shows.
+pub(super) fn scrim(id: PaneId) -> El {
+    crate::chrome::layer::scrim("git-scrim").on_press(move |s: &mut State| {
+        with(s, id, |v| {
+            v.confirm = None;
+            v.help = false;
+        })
+    })
+}
+
 /// A card over the middle of the pane.
 pub(super) fn card(key: &'static str, w: f32, h: f32, card_w: f32, card_h: f32) -> El {
     let card_w = card_w.min(w - 16.0).max(0.0);
