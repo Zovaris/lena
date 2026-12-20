@@ -75,3 +75,33 @@ fn the_mode_tiles_are_small_and_start_at_the_section_edge() {
     let tile = rect(&rt, "appearance-system");
     assert!(tile[2] <= 90.0 && tile[3] <= 80.0, "small tiles, label below: {tile:?}");
 }
+
+#[test]
+fn a_font_from_the_list_becomes_the_terminal_font() {
+    let mut state = init();
+    chrome_scene(&mut state);
+    state.open_settings();
+    state.section = chrome::settings_view::Section::Appearance;
+    crate::chrome::settings_view::SCROLL_END.store(true, std::sync::atomic::Ordering::Relaxed);
+    let mut rt = frame_sized(state, (1200.0, 1200.0));
+    rt.click("font-1");
+    rt.frame(0.1);
+    assert_eq!(rt.state.settings.font_family, "Menlo");
+    assert!(theme::families().starts_with("Menlo, "));
+    assert_eq!(
+        rt.state.settings.value(settings::Key::FontFamily).as_deref(),
+        Some("Menlo")
+    );
+}
+
+#[test]
+fn the_font_search_narrows_the_list() {
+    let mut state = init();
+    state.open_settings();
+    state.section = chrome::settings_view::Section::Appearance;
+    state.fonts.query = rune::TextEdit::new("sf");
+    let rt = frame_with(state);
+    assert!(rt.presented("font-search").is_some());
+    assert!(rt.presented("font-1").is_none(), "only SF Mono matches");
+    assert!(rt.presented("font-loading").is_none());
+}

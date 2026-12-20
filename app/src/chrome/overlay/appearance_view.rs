@@ -8,10 +8,10 @@ use rune::{El, el, icon, row, text};
 
 use crate::State;
 use crate::chrome::controls::{CONTROL_H, slider, switch};
-use crate::chrome::form::{SECTION_GAP, inset, section, setting, switch_setting};
+use crate::chrome::form::{SECTION_GAP, field, hint, inset, section, setting, switch_setting};
 use crate::chrome::{ask, icons, ui};
 use crate::intent::{Intent, Switch};
-use crate::theme::{Appearance, Font, Palette, Theme, color, p};
+use crate::theme::{Appearance, Palette, Theme, color, p};
 
 use super::settings_view::stepper;
 
@@ -28,6 +28,8 @@ const FONT_SAMPLE: &str = "Aa 0O 1lI {}";
 const LIGATURE_SAMPLE: &str = "-> != >= =>";
 /// A row in the font list and the rows under it.
 const ROW_H: f32 = 44.0;
+/// How many fonts the list shows before it scrolls.
+const FONT_ROWS: usize = 6;
 
 pub fn view(s: &State) -> El {
     rune::col()
@@ -219,10 +221,10 @@ fn themes(s: &State) -> El {
         .children(Theme::ALL.into_iter().map(card))
 }
 
-/// The terminal's style for `font` at `size`, ligatures as `ligatures` says.
-fn face(font: Font, size: f32, ligatures: bool) -> rune::TextStyle {
+/// The terminal's style for the `family` at `size`, ligatures as `ligatures` says.
+fn face(family: &str, size: f32, ligatures: bool) -> rune::TextStyle {
     rune::TextStyle::new(size, 400.0)
-        .family(rune::Family::Named(font.families()))
+        .family(rune::Family::Named(crate::theme::families_for(family)))
         .features(if ligatures {
             "'calt' 1, 'liga' 1"
         } else {
@@ -230,13 +232,14 @@ fn face(font: Font, size: f32, ligatures: bool) -> rune::TextStyle {
         })
 }
 
-/// The fonts as a list, each name in its own face; then the size and ligatures.
+/// The installed monospaced fonts as a searchable list, each name and a sample line in its own
+/// face; then the size and ligatures.
 fn fonts(s: &State) -> El {
     let set = &s.settings;
-    let font_row = |f: Font| {
-        let on = set.font == f;
+    let font_row = |(i, f): (usize, String)| {
+        let on = set.font_family == f;
         let r = row()
-            .key(format!("font-{}", f.key()))
+            .key(format!("font-{i}"))
             .w_full()
             .h(ROW_H)
             .px(crate::chrome::form::ROW_INSET)
@@ -244,11 +247,10 @@ fn fonts(s: &State) -> El {
             .center_y()
             .role("radio")
             .a11y_selected(on)
-            .label(f.label())
-            .on_press(ask(Intent::SetFont(f)))
+            .label(f.clone())
             .child(
-                text(f.label())
-                    .font(face(f, 13.0, true))
+                text(f.clone())
+                    .font(face(&f, 13.0, true))
                     .color(color(p().fg))
                     .max_lines(1)
                     .grow(1.0)
@@ -256,7 +258,7 @@ fn fonts(s: &State) -> El {
             )
             .child(
                 text(FONT_SAMPLE)
-                    .font(face(f, 12.0, true))
+                    .font(face(&f, 12.0, true))
                     .color(color(p().faint))
                     .max_lines(1),
             )
@@ -265,10 +267,37 @@ fn fonts(s: &State) -> El {
                     .h(16.0)
                     .center()
                     .children(on.then(|| icon(&icons::CHECK, 14.0).color(color(crate::theme::chrome().brand)))),
-            );
+            )
+            .on_press(ask(Intent::SetFont(f)));
         if on { r } else { r.hover(color(p().hover)) }
     };
-    let list = inset("font-list", Font::ALL.into_iter().map(font_row));
+    let offered = s.fonts.offered(&set.font_family);
+    let first = offered.first().cloned().unwrap_or_else(|| set.font_family.clone());
+    let search = field(
+        "font-search",
+        crate::t!("settings.font.search"),
+        &s.fonts.query,
+        |s| &mut s.fonts.query,
+        Intent::SetFont(first),
+    );
+    let count = offered.len();
+    let mut list = inset("font-list", offered.into_iter().enumerate().map(font_row));
+    if count == 0 {
+        list = inset(
+            "font-list",
+            [hint(crate::t!("settings.font.none"))
+                .px(crate::chrome::form::ROW_INSET)
+                .py(12.0)],
+        );
+    } else if count > FONT_ROWS {
+        list = list
+            .h(FONT_ROWS as f32 * ROW_H + ROW_H / 2.0)
+            .scroll(rune::ScrollSpec::default());
+    }
+    let status = s
+        .fonts
+        .loading()
+        .then(|| hint(crate::t!("settings.font.loading")).key("font-loading"));
     let size = setting(
         "font-size-row",
         crate::t!("settings.font-size.name"),
@@ -290,7 +319,7 @@ fn fonts(s: &State) -> El {
         .child(
             text(LIGATURE_SAMPLE)
                 .key("ligatures-sample")
-                .font(face(set.font, 13.0, set.ligatures))
+                .font(face(&set.font_family, 13.0, set.ligatures))
                 .color(color(p().fg))
                 .max_lines(1),
         );
@@ -307,7 +336,9 @@ fn fonts(s: &State) -> El {
     rune::col()
         .w_full()
         .gap(10.0)
+        .child(search)
         .child(list)
+        .children(status)
         .child(inset("font-options", [size, ligatures]))
 }
 

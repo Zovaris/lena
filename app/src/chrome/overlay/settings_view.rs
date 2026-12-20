@@ -208,14 +208,14 @@ pub fn view(s: &State) -> Option<El> {
         .pb(20.0)
         .gap(6.0)
         .child(header)
-        .child(
+        .child(stop_at(
             rune::col()
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
                 .scroll(scroll_spec())
                 .child(body.key(format!("section-{}", s.section.key()))),
-        );
+        ));
     let panel = row()
         .key("settings-dialog")
         .w(W)
@@ -244,6 +244,19 @@ pub fn view(s: &State) -> Option<El> {
 /// Scenes that show the end of a long page set this, so the page opens scrolled to its end.
 #[cfg(any(test, feature = "tooling"))]
 pub static SCROLL_END: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Scenes that show the Text group set this with [`SCROLL_END`], so the page scrolls down only
+/// until the group reaches the top.
+#[cfg(any(test, feature = "tooling"))]
+pub static STOP_AT_TEXT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn stop_at(page: El) -> El {
+    #[cfg(any(test, feature = "tooling"))]
+    if STOP_AT_TEXT.load(std::sync::atomic::Ordering::Relaxed) {
+        return page.stick_bottom_stop_at("section-text", 0.0);
+    }
+    page
+}
 
 fn scroll_spec() -> rune::ScrollSpec {
     #[cfg(any(test, feature = "tooling"))]

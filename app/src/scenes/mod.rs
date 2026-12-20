@@ -122,6 +122,11 @@ pub const SCENES: &[Scene] = &[
         s.overlay = crate::app::Overlay::Settings;
         s.section = crate::chrome::settings_view::Section::Appearance;
     }),
+    ("settings-fonts", fonts_scene),
+    ("settings-fonts-light", |s| {
+        fonts_scene(s);
+        s.settings.appearance = theme::Appearance::Light;
+    }),
     ("full", |s| {
         chrome_scene(s);
         s.settings.layout = settings::Layout::Full;
@@ -281,6 +286,11 @@ pub const SCENES: &[Scene] = &[
         scrolled_to_end();
         spanish(s);
     }),
+    ("es-settings-fonts", |s| {
+        fonts_scene(s);
+        s.fonts.query = rune::TextEdit::new("mo");
+        spanish(s);
+    }),
     ("es-settings-general", |s| {
         chrome_scene(s);
         s.overlay = crate::app::Overlay::Settings;
@@ -432,6 +442,26 @@ pub fn banner_scene(s: &mut State, status: update::Status) {
     chrome_scene(s);
     s.updater.status = status;
     s.updater.banner = true;
+}
+
+/// The Appearance settings at the font list, with more fonts than fit and Menlo chosen. Only
+/// fonts every Mac has, so the scene draws the same everywhere.
+fn fonts_scene(s: &mut State) {
+    chrome_scene(s);
+    s.overlay = crate::app::Overlay::Settings;
+    s.section = crate::chrome::settings_view::Section::Appearance;
+    s.settings.font_family = "Menlo".into();
+    s.fonts = crate::fonts::Fonts::fixed(&[
+        theme::FAMILY,
+        "Andale Mono",
+        "Courier New",
+        "Menlo",
+        "Monaco",
+        "PT Mono",
+        "SF Mono",
+    ]);
+    scrolled_to_end();
+    crate::chrome::settings_view::STOP_AT_TEXT.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// Opens the settings page scrolled to its end.

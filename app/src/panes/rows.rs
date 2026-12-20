@@ -8,7 +8,7 @@ use rune::text::Span;
 use rune::{GridRow, TextStyle};
 
 use crate::selection;
-use crate::theme::{Rgb, cell_h, color, font, glyph_size};
+use crate::theme::{Rgb, cell_h, color, glyph_size};
 use crate::vt::PlainRow;
 
 /// Whether the grid joins character sequences such as `->` and `!=` into ligatures; the
@@ -24,7 +24,7 @@ pub fn style() -> TextStyle {
         "'calt' 0, 'liga' 0, 'clig' 0"
     };
     TextStyle::new(glyph_size(), 400.0)
-        .family(rune::Family::Named(font().families()))
+        .family(rune::Family::Named(crate::theme::families()))
         .lh(cell_h())
         .features(features)
 }

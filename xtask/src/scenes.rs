@@ -104,6 +104,14 @@ pub(crate) const SCENES: &[Scene] = &[
         name: "settings-appearance-ayu",
         at: 2.5,
     },
+    Scene {
+        name: "settings-fonts",
+        at: 2.5,
+    },
+    Scene {
+        name: "settings-fonts-light",
+        at: 2.5,
+    },
     Scene { name: "light", at: 2.5 },
     Scene {
         name: "light-rose-pine",
@@ -274,6 +282,10 @@ pub(crate) const SCENES: &[Scene] = &[
     },
     Scene {
         name: "es-settings-appearance",
+        at: 2.5,
+    },
+    Scene {
+        name: "es-settings-fonts",
         at: 2.5,
     },
     Scene {

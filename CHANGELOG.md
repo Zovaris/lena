@@ -8,6 +8,11 @@ All notable changes to Lena are listed here. The format follows
 
 ### Added
 
+- A font picker: Settings ▸ Appearance ▸ Text lists the monospaced fonts installed on the Mac,
+  each name and a sample line in its own face, with a search field for long lists. The choice is
+  saved as `font-family = <name>`; JetBrains Mono stays the bundled default, the Nerd Font icons
+  and the ligatures switch keep working with any font, and the older `font = menlo` still reads.
+  A configured font that is not installed falls back to JetBrains Mono with a notice at launch.
 - An updater. **Lena ▸ Check for Updates…** in the menu bar, the palette and a new Updates row in
   Settings ▸ General (with the running version and when GitHub was last asked) check for a newer
   release and show its notes. **Install and Restart** runs `brew upgrade --cask lena` for a
