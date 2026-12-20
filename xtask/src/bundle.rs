@@ -25,15 +25,20 @@ pub fn bundle(root: &Path, universal: bool) -> Result<PathBuf, String> {
     let exe = if universal {
         let mut lipo = Command::new("lipo");
         lipo.arg("-create");
+        // `LENA_PREBUILT=1`: the per-target executables are already built (the release workflow
+        // builds each CPU in its own job), so only join them.
+        let prebuilt = std::env::var_os("LENA_PREBUILT").is_some_and(|v| v == "1");
         for target in UNIVERSAL {
-            run(Command::new(&cargo).current_dir(root).args([
-                "build",
-                "--release",
-                "-p",
-                EXECUTABLE,
-                "--target",
-                target,
-            ]))?;
+            if !prebuilt {
+                run(Command::new(&cargo).current_dir(root).args([
+                    "build",
+                    "--release",
+                    "-p",
+                    EXECUTABLE,
+                    "--target",
+                    target,
+                ]))?;
+            }
             lipo.arg(root.join(format!("target/{target}/release/{EXECUTABLE}")));
         }
         let out = root.join(format!("target/release/{EXECUTABLE}-universal"));
