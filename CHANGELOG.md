@@ -36,6 +36,8 @@ All notable changes to Lena are listed here. The format follows
   `issue-url` and `keybind` stay config-file settings the app never rewrites.
 - A thread that crashes in the session server no longer takes the server down, and with it
   every shell it keeps alive.
+- A status bar with nothing to show (every part off, or none with anything to say) no longer
+  leaves an empty band at the window's foot: the terminal takes its height.
 
 ### Changed
 

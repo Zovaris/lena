@@ -202,9 +202,10 @@ impl State {
         }
     }
 
-    /// Whether the status bar shows: on in the settings, and not in Terminal only.
+    /// Whether the status bar shows: on in the settings, not in Terminal only, and with
+    /// something to say.
     pub(crate) fn status_bar_shown(&self) -> bool {
-        self.settings.status_bar && !self.focus
+        self.settings.status_bar && !self.focus && !chrome::statusbar::empty(self)
     }
 
     /// The tabs' indices in the order the sidebar and the top tabs show them.
