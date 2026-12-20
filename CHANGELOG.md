@@ -19,6 +19,13 @@ All notable changes to Lena are listed here. The format follows
   an install says why it failed: an untrusted Homebrew tap (with the `brew trust sthbryan/tap`
   command to copy), a folder Lena cannot write to (with the installer line), a checksum mismatch
   or a release without the expected assets.
+- A hub the size of Settings with Projects (⌘O), Help (⌘/), Shortcuts and Updates down the
+  left. Projects lists the folders your tabs have been in (the top of a repository, the 30 most
+  recent, kept in `~/.config/lena/recent-projects`; nothing is scanned) with their branch and
+  open tabs, then `zoxide`'s folders when it is installed. Type to filter, ↑↓ to pick, ↩ opens
+  it in a new tab and ⌘↩ in a split. Help covers getting started, shell integration (and whether
+  it is on) and changing shortcuts, with links to the docs; Updates is the updater of Settings ▸
+  General. Tab and ⇧Tab change page; it replaces the old shortcuts overlay.
 - `LENA_FRAME_LOG=<file>` logs each frame's start, the gap since the last one, its CPU time and
   the display's refresh rate, and `scripts/bench/frames.sh` reads it to report the frame rate,
   frame-time percentiles and dropped frames while a shell streams output.
