@@ -199,9 +199,7 @@ pub fn cursor_line(pane: &Pane) -> String {
 pub fn offer(s: &State) -> bool {
     let pane = s.tabs[s.active].focused();
     !s.vault.entries.is_empty()
-        && !s.modal
-        && s.picker.is_none()
-        && s.help.is_none()
+        && matches!(s.overlay, crate::app::Overlay::None)
         && pane.term.is_some()
         && at_prompt(&cursor_line(pane))
 }

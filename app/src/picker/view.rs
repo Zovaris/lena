@@ -21,7 +21,7 @@ pub fn view<S: Intents>(picker: &Picker, size: (f32, f32), left: f32) -> [El; 2]
         .fill(crate::chrome::layer::scrim_color())
         .transition(rune::Transition::opacity())
         .transition_motion(crate::chrome::layer::motion::SCRIM, crate::chrome::layer::motion::EXIT)
-        .on_press(|s: &mut S| *s.picker() = None);
+        .on_press(|s: &mut S| s.close_picker());
     if picker.kind == Kind::Hosts {
         return super::connect::sheet::<S>(picker, size, left, scrim);
     }
