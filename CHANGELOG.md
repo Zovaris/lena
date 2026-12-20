@@ -16,6 +16,9 @@ All notable changes to Lena are listed here. The format follows
   row badges where the host comes from, shows its status only when known, when it was last
   connected to, a pin, and Connect or the reason it cannot connect.
 - `~/.ssh/config` is read when the sheet or the hosts page opens, and again only when it changes.
+- Higher contrast in the themes: Rosé Pine's pine (ANSI green) and muted grey (comments) now
+  reach 4.5:1, Rosé Pine Dawn's and Ayu Light's text reach 7:1, Ayu Light's cursor and the
+  focus outline in Graphite Light, Rosé Pine Dawn and Ayu reach 3:1. Hues are unchanged.
 
 ### Added
 
