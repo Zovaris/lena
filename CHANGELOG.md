@@ -22,6 +22,9 @@ All notable changes to Lena are listed here. The format follows
 - Higher contrast in the themes: Rosé Pine's pine (ANSI green) and muted grey (comments) now
   reach 4.5:1, Rosé Pine Dawn's and Ayu Light's text reach 7:1, Ayu Light's cursor and the
   focus outline in Graphite Light, Rosé Pine Dawn and Ayu reach 3:1. Hues are unchanged.
+- Lena builds Rune with only the features it uses on macOS (no extra image codecs, media, PDF
+  preview, spell checking, bundled Inter, devtools or Linux and Windows backends): 16 fewer
+  crates and a 1.8 MB smaller executable.
 
 ### Added
 
