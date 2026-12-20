@@ -29,7 +29,7 @@ pub(crate) fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     {
         return done;
     }
-    if s.modal {
+    if s.settings_open() {
         return false;
     }
     // Toasts take Return and Escape only while the pointer holds them, so the terminal keeps
@@ -49,13 +49,13 @@ pub(crate) fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             _ => {}
         }
     }
-    if s.help.is_some() {
+    if s.help().is_some() {
         if actions::of(ev) == Some(Action::Help) {
             return perform(s, Action::Help, tx);
         }
         return chrome::help::on_key(s, ev, tx);
     }
-    if s.picker.is_some() {
+    if s.picker().is_some() {
         return on_picker_key(s, ev, tx);
     }
     if sysmon::focused(s) && sysmon::on_key(s, ev) {
@@ -127,7 +127,7 @@ pub(crate) fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 /// change the font size, ⌘0 resets it.
 fn window_shortcut(s: &mut State, c: char, tx: &mut Tx) -> Option<bool> {
     match c {
-        ',' if s.modal => chrome::settings_view::close(s, tx),
+        ',' if s.settings_open() => chrome::settings_view::close(s, tx),
         ',' => s.open_settings(),
         '=' | '+' => s.step_font_size(1.0),
         '-' | '_' => s.step_font_size(-1.0),
@@ -144,7 +144,7 @@ fn on_picker_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     {
         return perform(s, action, tx);
     }
-    let Some(picker) = &mut s.picker else { return false };
+    let Some(picker) = s.picker_mut() else { return false };
     let response = picker.on_key(ev);
     respond(s, response, tx);
     true
@@ -157,7 +157,7 @@ pub(crate) fn on_ime(s: &mut State, ev: &Ime, _: &mut Tx) -> bool {
         Ime::Preedit(text, ..) => tab.preedit.clone_from(text),
         Ime::Commit(text) => {
             tab.preedit.clear();
-            if let Some(picker) = &mut s.picker {
+            if let crate::app::Overlay::Picker(picker) = &mut s.overlay {
                 picker.type_text(text);
             } else if tab.find.is_some() {
                 find::type_text(tab, text);
@@ -245,7 +245,7 @@ pub(crate) fn blank(sel: &Selection, lines: &[Vec<char>]) -> bool {
 fn respond(s: &mut State, response: Response, tx: &mut Tx) {
     match response {
         Response::Keep => {}
-        Response::Close => s.picker = None,
+        Response::Close => s.close_picker(),
         Response::Pick(picker::Pick::Kill(id)) => {
             // The picker stays open on the rest.
             if let Some(socket) = mux::active()
@@ -255,7 +255,7 @@ fn respond(s: &mut State, response: Response, tx: &mut Tx) {
             }
         }
         Response::Pick(pick) => {
-            s.picker = None;
+            s.close_picker();
             match pick {
                 picker::Pick::Open(dir) => s.open_tab_in(Some(dir)),
                 picker::Pick::Attach(id) => s.attach_tab(id),
@@ -286,8 +286,12 @@ impl Intents for State {
         super::ask::ask(self, intent, tx);
     }
 
-    fn picker(&mut self) -> &mut Option<Picker> {
-        &mut self.picker
+    fn picker(&mut self) -> Option<&mut Picker> {
+        self.picker_mut()
+    }
+
+    fn close_picker(&mut self) {
+        State::close_picker(self);
     }
 
     fn respond(&mut self, response: Response, tx: &mut Tx) {

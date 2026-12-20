@@ -15,6 +15,7 @@ mod hosts;
 mod i18n;
 mod input;
 mod intent;
+mod lock;
 mod mux;
 mod panes;
 mod passwords;

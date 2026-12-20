@@ -7,6 +7,7 @@ use rune::{El, Key, KeyEvent, Tx, el, icon, row, text};
 
 use crate::State;
 use crate::actions::{ACTIONS, Category, Entry, category};
+use crate::app::Overlay;
 use crate::chrome::controls::keycap;
 use crate::chrome::{icons, mono, ui};
 use crate::fuzzy;
@@ -42,21 +43,22 @@ pub fn groups(query: &str) -> Vec<(Category, Vec<&'static Entry>)> {
 
 /// Opens the overlay, or closes it while open.
 pub fn toggle(s: &mut State) {
-    s.help = match s.help {
-        Some(_) => None,
-        None => Some(Help::default()),
-    };
+    if s.help().is_some() {
+        s.close_overlay();
+    } else {
+        s.open(Overlay::Help(Help::default()));
+    }
 }
 
 fn close(s: &mut State, tx: &mut Tx) {
     tx.instant();
-    s.help = None;
+    s.close_help();
     tx.blur();
 }
 
 /// A key while the overlay is open: typing filters, Escape closes; every key stays in it.
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    let Some(help) = &mut s.help else { return false };
+    let Some(help) = s.help_mut() else { return false };
     match &ev.key {
         Key::Escape => close(s, tx),
         Key::Backspace if ev.mods.cmd || ev.mods.alt => help.query.clear(),
@@ -71,7 +73,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 
 /// The overlay over a dimmed window, while it is open.
 pub fn view(s: &State) -> Option<El> {
-    let help = s.help.as_ref()?;
+    let help = s.help()?;
     let close_button = el()
         .key("help-close")
         .w(24.0)

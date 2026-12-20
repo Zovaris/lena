@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use super::proto::{self, ClientMsg, Info, ServerMsg, Size, Style};
 use crate::activity::Signal;
+use crate::lock::LockExt;
 use crate::term::{self, Handle, ToVt};
 
 /// How long the server stays up with no session and no client.
@@ -32,7 +33,7 @@ struct Session {
 impl Session {
     /// Sends `msg` to the stream `conn` when it is still the attached one.
     fn send_to(&self, conn: u64, msg: &ServerMsg) {
-        let mut client = self.client.lock().unwrap();
+        let mut client = self.client.lock_or_recover();
         if let Some((c, stream)) = client.as_mut()
             && *c == conn
             && proto::send_server(stream, msg).is_err()
@@ -43,7 +44,7 @@ impl Session {
 }
 
 #[derive(Default)]
-struct Shared {
+pub(super) struct Shared {
     sessions: Mutex<HashMap<u64, Arc<Session>>>,
     next_session: AtomicU64,
     next_conn: AtomicU64,
@@ -86,7 +87,10 @@ pub fn main(path: PathBuf) {
 /// Accepts connections on `listener` forever, or, with `idle`, until no session and no client
 /// has been there for that long, when it removes the socket and exits.
 pub fn serve(listener: UnixListener, idle: Option<(Duration, PathBuf)>) {
-    let shared = Arc::new(Shared::default());
+    serve_with(listener, idle, Arc::new(Shared::default()));
+}
+
+fn serve_with(listener: UnixListener, idle: Option<(Duration, PathBuf)>, shared: Arc<Shared>) {
     if let Some((idle, path)) = idle {
         let shared = shared.clone();
         std::thread::spawn(move || {
@@ -94,7 +98,7 @@ pub fn serve(listener: UnixListener, idle: Option<(Duration, PathBuf)>) {
             let tick = Duration::from_millis(500);
             loop {
                 std::thread::sleep(tick);
-                let empty = shared.sessions.lock().unwrap().is_empty() && shared.clients.load(Ordering::Acquire) == 0;
+                let empty = shared.sessions.lock_or_recover().is_empty() && shared.clients.load(Ordering::Acquire) == 0;
                 quiet = if empty { quiet + tick } else { Duration::ZERO };
                 if quiet >= idle {
                     let _ = std::fs::remove_file(&path);
@@ -140,13 +144,13 @@ fn connection(shared: &Arc<Shared>, mut stream: UnixStream) -> io::Result<()> {
     loop {
         let session = match proto::recv_client(&mut stream)? {
             ClientMsg::List => {
-                let list = shared.sessions.lock().unwrap().values().map(|s| info(s)).collect();
+                let list = shared.sessions.lock_or_recover().values().map(|s| info(s)).collect();
                 proto::send_server(&mut stream, &ServerMsg::Sessions(list))?;
                 continue;
             }
             ClientMsg::KillSession(id) => {
-                if let Some(s) = shared.sessions.lock().unwrap().get(&id) {
-                    s.handle.lock().unwrap().send(ToVt::Kill);
+                if let Some(s) = shared.sessions.lock_or_recover().get(&id) {
+                    s.handle.lock_or_recover().send(ToVt::Kill);
                 }
                 proto::send_server(&mut stream, &ServerMsg::Done)?;
                 continue;
@@ -163,11 +167,11 @@ fn connection(shared: &Arc<Shared>, mut stream: UnixStream) -> io::Result<()> {
                 Err(e) => return proto::send_server(&mut stream, &ServerMsg::Error(e.to_string())),
             },
             ClientMsg::Attach { id, size, style } => {
-                let Some(s) = shared.sessions.lock().unwrap().get(&id).cloned() else {
+                let Some(s) = shared.sessions.lock_or_recover().get(&id).cloned() else {
                     return proto::send_server(&mut stream, &ServerMsg::Error("no such session".into()));
                 };
                 restyle(&style);
-                s.handle.lock().unwrap().resize(size.cols, size.rows, size.scale);
+                s.handle.lock_or_recover().resize(size.cols, size.rows, size.scale);
                 s
             }
             ClientMsg::Ping(n) => {
@@ -183,10 +187,10 @@ fn connection(shared: &Arc<Shared>, mut stream: UnixStream) -> io::Result<()> {
 fn info(s: &Session) -> Info {
     Info {
         id: s.id,
-        title: s.title.lock().unwrap().clone(),
+        title: s.title.lock_or_recover().clone(),
         cwd: s.cwd.clone(),
         pid: s.pid,
-        attached: s.client.lock().unwrap().is_some(),
+        attached: s.client.lock_or_recover().is_some(),
     }
 }
 
@@ -213,7 +217,7 @@ fn start(
         let _ = wake_tx.try_send(());
     });
     let handle = {
-        let _guard = shared.spawning.lock().unwrap();
+        let _guard = shared.spawning.lock_or_recover();
         restyle(style);
         crate::shell::ENABLED.store(integrate, Ordering::Relaxed);
         let dir = cwd.as_deref().map(Path::new).filter(|d| d.is_dir());
@@ -234,7 +238,7 @@ fn start(
         title: Mutex::new(title),
         cwd,
     });
-    shared.sessions.lock().unwrap().insert(id, session.clone());
+    shared.sessions.lock_or_recover().insert(id, session.clone());
     let (shared, s) = (shared.clone(), session.clone());
     std::thread::Builder::new()
         .name("mux-session".into())
@@ -247,7 +251,7 @@ fn start(
 fn forward(shared: &Shared, s: &Session, wake: &std::sync::mpsc::Receiver<()>) {
     while let Ok(()) | Err(RecvTimeoutError::Timeout) = wake.recv_timeout(Duration::from_millis(250)) {
         let (batches, tracking, scrollable, exited) = {
-            let handle = s.handle.lock().unwrap();
+            let handle = s.handle.lock_or_recover();
             let mut batches = Vec::new();
             while let Some(b) = handle.try_recv() {
                 batches.push(b);
@@ -261,14 +265,14 @@ fn forward(shared: &Shared, s: &Session, wake: &std::sync::mpsc::Receiver<()>) {
         };
         for batch in batches {
             if let Some(Signal::Title(t)) = batch.signals.iter().rev().find(|s| matches!(s, Signal::Title(_))) {
-                *s.title.lock().unwrap() = t.clone();
+                *s.title.lock_or_recover() = t.clone();
             }
             let msg = ServerMsg::Batch {
                 batch: Box::new(batch),
                 mouse_tracking: tracking,
                 scrollable,
             };
-            let mut client = s.client.lock().unwrap();
+            let mut client = s.client.lock_or_recover();
             if let Some((_, stream)) = client.as_mut()
                 && proto::send_server(stream, &msg).is_err()
             {
@@ -279,8 +283,8 @@ fn forward(shared: &Shared, s: &Session, wake: &std::sync::mpsc::Receiver<()>) {
             break;
         }
     }
-    shared.sessions.lock().unwrap().remove(&s.id);
-    let mut client = s.client.lock().unwrap();
+    shared.sessions.lock_or_recover().remove(&s.id);
+    let mut client = s.client.lock_or_recover();
     if let Some((_, stream)) = client.as_mut() {
         let _ = proto::send_server(stream, &ServerMsg::Exited);
         let _ = stream.shutdown(std::net::Shutdown::Both);
@@ -294,7 +298,7 @@ fn attached(shared: &Shared, s: &Arc<Session>, stream: UnixStream) -> io::Result
     let conn = shared.next_conn.fetch_add(1, Ordering::AcqRel);
     let mut reader = stream.try_clone()?;
     {
-        let mut client = s.client.lock().unwrap();
+        let mut client = s.client.lock_or_recover();
         if let Some((_, old)) = client.take() {
             let _ = old.shutdown(std::net::Shutdown::Both);
         }
@@ -302,9 +306,9 @@ fn attached(shared: &Shared, s: &Arc<Session>, stream: UnixStream) -> io::Result
         proto::send_server(&mut writer, &ServerMsg::Attached { id: s.id, pid: s.pid })?;
         *client = Some((conn, writer));
     }
-    s.handle.lock().unwrap().repaint();
+    s.handle.lock_or_recover().repaint();
     let result = serve_stream(s, conn, &mut reader);
-    let mut client = s.client.lock().unwrap();
+    let mut client = s.client.lock_or_recover();
     if client.as_ref().is_some_and(|(c, _)| *c == conn) {
         *client = None;
     }
@@ -314,7 +318,7 @@ fn attached(shared: &Shared, s: &Arc<Session>, stream: UnixStream) -> io::Result
 fn serve_stream(s: &Session, conn: u64, reader: &mut UnixStream) -> io::Result<()> {
     loop {
         let msg = proto::recv_client(reader)?;
-        let handle = s.handle.lock().unwrap();
+        let handle = s.handle.lock_or_recover();
         match msg {
             ClientMsg::Resize(size) => handle.resize(size.cols, size.rows, size.scale),
             ClientMsg::Key(k) => handle.key(k),
@@ -346,4 +350,19 @@ fn serve_stream(s: &Session, conn: u64, reader: &mut UnixStream) -> io::Result<(
             _ => return Err(io::Error::new(io::ErrorKind::InvalidData, "unexpected request")),
         }
     }
+}
+
+/// Serves `listener` after a thread panicked while holding the session list, as a panic in any
+/// connection would leave it.
+#[cfg(test)]
+pub(super) fn serve_poisoned(listener: UnixListener) {
+    let shared = Arc::new(Shared::default());
+    let held = shared.clone();
+    let _ = std::thread::spawn(move || {
+        let _sessions = held.sessions.lock();
+        panic!("a connection panicked");
+    })
+    .join();
+    assert!(shared.sessions.is_poisoned());
+    serve_with(listener, None, shared);
 }

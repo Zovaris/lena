@@ -23,6 +23,11 @@ All notable changes to Lena are listed here. The format follows
   the display's refresh rate, and `scripts/bench/frames.sh` reads it to report the frame rate,
   frame-time percentiles and dropped frames while a shell streams output.
 
+### Fixed
+
+- A thread that crashes in the session server no longer takes the server down, and with it
+  every shell it keeps alive.
+
 ## [0.2.0] - 2026-12-20
 
 ### Changed
