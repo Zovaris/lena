@@ -34,7 +34,7 @@ use std::time::Duration;
 use rune::{App, AppSpec};
 
 // The background services under their old crate-root paths.
-use services::{activity, bundle, notify, pr, probe, shell, sound, update};
+use services::{activity, bundle, notify, pr, probe, shell, sound, startup, update};
 // Configuration, input features and the block gutter under their old crate-root paths.
 use blocks::gutter;
 use config::{actions, keymap, settings, theme};
@@ -79,6 +79,7 @@ fn main() {
         bench::run();
         return;
     }
+    startup::begin();
     bundle::adopt_login_env();
     let spec = AppSpec {
         fonts: bundle::fonts(FONTS),
@@ -97,6 +98,7 @@ fn main() {
         .on_close(on_close)
         .on_visibility(on_visibility)
         .on_focus(on_focus)
+        .on_frame_drawn(|_| startup::frame_drawn())
         .on_network_change(on_network_change)
         .settle_ready(Duration::from_secs(5), |s: &State| {
             s.tabs[s.active]
