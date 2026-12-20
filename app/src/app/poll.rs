@@ -43,6 +43,10 @@ pub(crate) fn setup(s: &mut State, wake: Waker) {
         }
         .map(|m| (m, std::time::Instant::now() + NOTICE_FOR));
     }
+    if s.probing {
+        s.fonts = crate::fonts::Fonts::default();
+        s.fonts.check(&s.settings.font_family, &wake);
+    }
     if s.probing && s.settings.persist_sessions && mux::enable() {
         restore(s);
     }
@@ -188,6 +192,7 @@ pub(crate) fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
             changed = true;
         }
     }
+    changed |= poll_fonts(s);
     changed |= sysmon::poll(s);
     changed |= docker::poll(s);
     let showing = (s.settings_open() && s.section == crate::chrome::settings_view::Section::SshHosts)
@@ -283,4 +288,28 @@ pub(crate) fn track(s: &mut State) -> bool {
 }
 
 /// How long a notice stays.
+/// Lists the installed fonts once the Appearance settings show, and tells, once, that the
+/// configured font is missing (the bundled one stands in for it).
+fn poll_fonts(s: &mut State) -> bool {
+    if let Some(wake) = &s.wake
+        && s.settings_open()
+        && s.section == crate::chrome::settings_view::Section::Appearance
+    {
+        s.fonts.want(wake);
+    }
+    let (changed, missing) = s.fonts.poll();
+    let Some(family) = missing else {
+        return changed;
+    };
+    eprintln!(
+        "lena: the font {family} is not installed; using {}",
+        crate::theme::FAMILY
+    );
+    s.notice = Some((
+        crate::t!("notice.font-missing", family = family, fallback = crate::theme::FAMILY).to_string(),
+        std::time::Instant::now() + NOTICE_FOR,
+    ));
+    true
+}
+
 const NOTICE_FOR: Duration = Duration::from_secs(8);

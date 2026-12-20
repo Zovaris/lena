@@ -77,6 +77,8 @@ pub struct State {
     pub(crate) notice: Option<(String, std::time::Instant)>,
     /// The toasts at the bottom right: notices from panes out of sight.
     pub(crate) toasts: chrome::toast::Toasts,
+    /// The installed monospaced fonts, listed when the font picker first shows.
+    pub(crate) fonts: crate::fonts::Fonts,
 }
 
 impl State {
@@ -351,7 +353,7 @@ pub(crate) fn grid_size(size: (f32, f32), sidebar: bool) -> (u16, u16) {
 pub(crate) fn apply(settings: &Settings) {
     theme::set_theme(settings.theme, settings.appearance.light(theme::system_dark()));
     crate::i18n::set(settings.language);
-    theme::set_font(settings.font, settings.font_size);
+    theme::set_font(&settings.font_family, settings.font_size);
     theme::set_opacity(settings.opacity);
     theme::set_translucent(settings.translucent_chrome);
     tab::LIGATURES.store(settings.ligatures, std::sync::atomic::Ordering::Relaxed);
@@ -400,6 +402,8 @@ pub(crate) fn init() -> State {
         groups: groups::Groups::default(),
         notice: None,
         toasts: Default::default(),
+        // Scenes and tests offer the same fonts on every Mac.
+        fonts: crate::fonts::Fonts::fixed(&[theme::FAMILY, "Menlo", "SF Mono"]),
     };
     s.groups.sync(&mut s.tabs);
     s

@@ -10,7 +10,7 @@ use crate::groups::GroupId;
 use crate::panes::PaneId;
 use crate::picker::{Picker, Response};
 use crate::settings::{Item, Layout, Notify};
-use crate::theme::{Appearance, Font, Theme};
+use crate::theme::{Appearance, Theme};
 
 /// A setting the settings page turns on or off.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,7 +67,8 @@ pub enum Intent {
     SetAppearance(Appearance),
     /// The chrome's language.
     SetLanguage(crate::i18n::Language),
-    SetFont(Font),
+    /// The terminal's font family.
+    SetFont(String),
     /// Where notifications go.
     SetNotify(Notify),
     /// How many seconds a command must run for its end to notify.

@@ -441,11 +441,10 @@ pub const AYU_LIGHT: Palette = Palette {
     light: true,
 };
 
-/// What the settings point the window at: the theme's index, the font's index, the font size
-/// and the opacity (`f32` bits). Each test thread has its own, so tests that change them don't
+/// What the settings point the window at: the theme's index, the font size and the opacity (`f32` bits). Each test thread has its own, so tests that change them don't
 /// race the others.
 const THEME: usize = 0;
-const FONT: usize = 1;
+// Slot 1 held the font's index; the family list is kept in `families` now.
 const SIZE: usize = 2;
 const OPACITY: usize = 3;
 /// The height of the caption over each pane, 0 while captions are off.
@@ -524,49 +523,38 @@ pub fn set_system_dark(dark: bool) -> bool {
     changed
 }
 
-/// The terminal fonts the settings offer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Font {
-    #[default]
-    JetBrainsMono,
-    Menlo,
-    SfMono,
+/// The fonts the older `font` setting named, by its values: `font = menlo` reads as
+/// `font-family = Menlo`.
+pub const LEGACY_FONTS: [(&str, &str); 3] = [("jetbrains-mono", FAMILY), ("menlo", "Menlo"), ("sf-mono", "SF Mono")];
+
+/// The family the older `font` setting's `key` named.
+pub fn legacy_font(key: &str) -> Option<&'static str> {
+    LEGACY_FONTS.iter().find(|(k, _)| *k == key).map(|(_, f)| *f)
 }
 
-impl Font {
-    pub const ALL: [Font; 3] = [Font::JetBrainsMono, Font::Menlo, Font::SfMono];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Font::JetBrainsMono => "JetBrains Mono",
-            Font::Menlo => "Menlo",
-            Font::SfMono => "SF Mono",
-        }
+/// The grid's family list for `family`: the font, the bundled JetBrains Mono for a font that is
+/// missing or lacks a glyph, then the bundled Nerd Font symbols for the icons prompts and file
+/// managers draw from the Private Use Area. Each list is kept for the life of the app, as
+/// Rune's named families are `'static`; the app only ever builds a handful.
+pub fn families_for(family: &str) -> &'static str {
+    static LISTS: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+    let list = match family {
+        FAMILY => format!("{FAMILY}, {SYMBOLS}"),
+        // SF Mono is not public under one name on every macOS.
+        "SF Mono" => format!("SF Mono, SFMono-Regular, Menlo, {FAMILY}, {SYMBOLS}"),
+        other => format!("{}, {FAMILY}, {SYMBOLS}", other.replace(',', " ")),
+    };
+    let mut lists = LISTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(found) = lists.iter().find(|l| **l == list) {
+        return found;
     }
-
-    /// The value of the `font` setting.
-    pub fn key(self) -> &'static str {
-        match self {
-            Font::JetBrainsMono => "jetbrains-mono",
-            Font::Menlo => "menlo",
-            Font::SfMono => "sf-mono",
-        }
-    }
-
-    pub fn from_key(key: &str) -> Option<Font> {
-        Font::ALL.into_iter().find(|f| f.key() == key)
-    }
-
-    /// The grid's families: the font, then the bundled Nerd Font symbols for the icons prompts
-    /// and file managers draw from the Private Use Area.
-    pub fn families(self) -> &'static str {
-        match self {
-            Font::JetBrainsMono => "JetBrains Mono, Symbols Nerd Font Mono",
-            Font::Menlo => "Menlo, Symbols Nerd Font Mono",
-            Font::SfMono => "SF Mono, SFMono-Regular, Menlo, Symbols Nerd Font Mono",
-        }
-    }
+    let leaked: &'static str = Box::leak(list.into_boxed_str());
+    lists.push(leaked);
+    leaked
 }
+
+/// The bundled Nerd Font symbols.
+const SYMBOLS: &str = "Symbols Nerd Font Mono";
 
 /// The bundled font, registered with the app.
 pub const FAMILY: &str = "JetBrains Mono";
@@ -577,8 +565,22 @@ pub const DEFAULT_SIZE: f32 = 13.0;
 pub const MIN_SIZE: f32 = 9.0;
 pub const MAX_SIZE: f32 = 24.0;
 
-pub fn font() -> Font {
-    Font::ALL[(get(FONT) as usize).min(Font::ALL.len() - 1)]
+/// The grid's family list, as [`families_for`] builds it.
+pub fn families() -> &'static str {
+    #[cfg(not(test))]
+    return FAMILIES.read().map_or(DEFAULT_FAMILIES, |f| *f);
+    #[cfg(test)]
+    return TEST_FAMILIES.with(std::cell::Cell::get);
+}
+
+const DEFAULT_FAMILIES: &str = "JetBrains Mono, Symbols Nerd Font Mono";
+
+#[cfg(not(test))]
+static FAMILIES: std::sync::RwLock<&'static str> = std::sync::RwLock::new(DEFAULT_FAMILIES);
+
+#[cfg(test)]
+thread_local! {
+    static TEST_FAMILIES: std::cell::Cell<&'static str> = const { std::cell::Cell::new(DEFAULT_FAMILIES) };
 }
 
 /// The font size in points, as the settings show it.
@@ -586,10 +588,20 @@ pub fn size() -> f32 {
     f32::from_bits(get(SIZE))
 }
 
-/// Sets the grid's font and size; tabs must restyle their rows to show it.
-pub fn set_font(font: Font, size: f32) {
-    let i = Font::ALL.iter().position(|f| *f == font).unwrap_or(0);
-    set(FONT, i as u32);
+/// Sets the grid's font family and size; tabs must restyle their rows to show it.
+pub fn set_font(family: &str, size: f32) {
+    let list = families_for(family);
+    #[cfg(not(test))]
+    if let Ok(mut f) = FAMILIES.write() {
+        *f = list;
+    }
+    #[cfg(test)]
+    TEST_FAMILIES.with(|f| f.set(list));
+    set_size(size);
+}
+
+/// Sets the grid's font size, keeping its family.
+pub fn set_size(size: f32) {
     set(SIZE, size.clamp(MIN_SIZE, MAX_SIZE).to_bits());
 }
 
@@ -724,8 +736,18 @@ mod tests {
         assert_eq!(Theme::parse("ayu-dark"), Some((Theme::Ayu, Some(false))));
         assert_eq!(Theme::parse("rose-pine-dawn"), Some((Theme::RosePine, Some(true))));
         assert_eq!(Theme::parse("neon"), None);
-        for f in Font::ALL {
-            assert_eq!(Font::from_key(f.key()), Some(f));
-        }
+        assert_eq!(legacy_font("menlo"), Some("Menlo"));
+        assert_eq!(legacy_font("comic-sans"), None);
+    }
+
+    #[test]
+    fn a_family_list_falls_back_to_the_bundled_fonts_and_is_built_once() {
+        assert_eq!(families_for(FAMILY), "JetBrains Mono, Symbols Nerd Font Mono");
+        let list = families_for("Iosevka Term");
+        assert_eq!(list, "Iosevka Term, JetBrains Mono, Symbols Nerd Font Mono");
+        assert!(std::ptr::eq(list, families_for("Iosevka Term")));
+        set_font("Menlo", 14.0);
+        assert!(families().starts_with("Menlo, "));
+        assert_eq!(size(), 14.0);
     }
 }

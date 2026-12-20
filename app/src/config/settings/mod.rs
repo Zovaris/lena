@@ -14,7 +14,10 @@
 //!   (unless `appearance` is set), and `<theme>-light` or `<theme>-dark` work the same way.
 //! - `language = system | en | es`: the language of the chrome; `system` (default) takes the
 //!   first of macOS's preferred languages the app has, else English.
-//! - `font = jetbrains-mono | menlo | sf-mono` and `font-size = 13` (9 to 24 points).
+//! - `font-family = Menlo` is the terminal's font, any installed family by name (the settings
+//!   list the monospaced ones); JetBrains Mono (default) is bundled, and stands in for a family
+//!   that is not installed. `font-size = 13` (9 to 24 points). The older
+//!   `font = jetbrains-mono | menlo | sf-mono` still reads, unless `font-family` is set.
 //! - `ligatures = off` draws `->`, `!=` and the like as separate characters; on by default.
 //! - `status-bar = off` hides the status bar; `group-tabs = off` lists the sidebar's tabs in
 //!   order without project groups; `pane-captions = on` shows a row over each split pane
@@ -63,7 +66,7 @@
 
 use crate::i18n::Language;
 use crate::keymap::{self, Keybind};
-use crate::theme::{self, Appearance, Font, Rgb, Theme};
+use crate::theme::{self, Appearance, Rgb, Theme};
 
 mod file;
 mod key;
@@ -392,7 +395,8 @@ pub struct Settings {
     pub appearance: Appearance,
     /// The language of the chrome.
     pub language: Language,
-    pub font: Font,
+    /// The terminal's font family.
+    pub font_family: String,
     /// Font size in points.
     pub font_size: f32,
     /// Whether the grid draws ligatures.
@@ -447,7 +451,7 @@ impl Default for Settings {
             theme: Theme::Graphite,
             appearance: Appearance::System,
             language: Language::System,
-            font: Font::JetBrainsMono,
+            font_family: theme::FAMILY.to_string(),
             font_size: theme::DEFAULT_SIZE,
             ligatures: true,
             status_bar: true,
@@ -494,6 +498,7 @@ impl Settings {
         let mut s = Self::default();
         let mut context_panel = None;
         let (mut appearance, mut implied) = (None, None);
+        let (mut family, mut legacy_font) = (None, None);
         for (n, line) in text.lines().enumerate() {
             let line = line.trim();
             if line.is_empty() || line.starts_with('#') {
@@ -577,10 +582,12 @@ impl Settings {
                     Some(l) => s.language = l,
                     None => bad("`system`, `en` or `es`"),
                 },
-                (Some(Key::Font), v) => match Font::from_key(v) {
-                    Some(f) => s.font = f,
+                (Some(Key::Font), v) => match theme::legacy_font(v) {
+                    Some(f) => legacy_font = Some(f),
                     None => bad("`jetbrains-mono`, `menlo` or `sf-mono`"),
                 },
+                (Some(Key::FontFamily), "") => bad("a font family's name"),
+                (Some(Key::FontFamily), v) => family = Some(v.trim_matches('"').to_string()),
                 (Some(Key::FontSize), v) => match v.parse::<f32>() {
                     Ok(pt) if (theme::MIN_SIZE..=theme::MAX_SIZE).contains(&pt) => s.font_size = pt,
                     _ => bad("a size in points from 9 to 24"),
@@ -598,6 +605,9 @@ impl Settings {
         }
         s.context_panel = context_panel.unwrap_or(s.layout == Layout::Full);
         s.appearance = appearance.or(implied).unwrap_or_default();
+        if let Some(f) = family.or(legacy_font.map(str::to_string)) {
+            s.font_family = f;
+        }
         s
     }
 
@@ -633,7 +643,7 @@ impl Settings {
             Key::Theme => self.theme.key().into(),
             Key::Appearance => self.appearance.key().into(),
             Key::Language => self.language.key().into(),
-            Key::Font => self.font.key().into(),
+            Key::FontFamily => self.font_family.clone(),
             Key::FontSize => plain_number(self.font_size),
             Key::Ligatures => on(self.ligatures),
             Key::StatusBar => on(self.status_bar),
@@ -661,6 +671,9 @@ impl Settings {
             // Config-file only: no control in the settings window changes them, and `keybind`
             // is many lines, so the app never rewrites what the user typed.
             Key::Scrollback | Key::IssueUrl | Key::Keybind => return None,
+            // The older name of `font-family`, read but no longer written: the font picker
+            // writes `font-family`.
+            Key::Font => return None,
         })
     }
 }

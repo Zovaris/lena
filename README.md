@@ -108,7 +108,7 @@ Settings live in `~/.config/lena/config`, one `key = value` per line. The settin
 
 ```
 theme = rose-pine            # graphite, graphite-light, rose-pine or ayu
-font = jetbrains-mono        # jetbrains-mono, menlo or sf-mono
+font-family = JetBrains Mono  # any installed monospaced font
 font-size = 14
 layout = minimal             # terminal-only, minimal, balanced or full
 keybind = cmd+e = split_right

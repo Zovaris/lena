@@ -39,7 +39,7 @@ use rune::{App, AppSpec, MenuItem, Tx};
 use services::{activity, bundle, frames, notify, pr, probe, shell, sound, startup, update};
 // Configuration, input features and the block gutter under their old crate-root paths.
 use blocks::gutter;
-use config::{actions, keymap, settings, theme};
+use config::{actions, fonts, keymap, settings, theme};
 use input::{copymode, find, fuzzy, keys, links, quick, selection};
 
 // The rest of the crate and the window tests reach the app's state and handlers from the root.
@@ -87,7 +87,7 @@ fn main() {
     bundle::adopt_login_env();
     let spec = AppSpec {
         fonts: FONTS,
-        families: (theme::FAMILY, theme::Font::JetBrainsMono.families()),
+        families: (theme::FAMILY, theme::families_for(theme::FAMILY)),
         #[cfg(feature = "tooling")]
         scenes: scenes::SCENES,
         setup: Some(setup),

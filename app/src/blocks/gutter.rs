@@ -8,7 +8,7 @@ use rune::{Cursor, El, Family, TextStyle};
 use crate::actions::Action;
 use crate::blocks::{self, Shown};
 use crate::panes::{PAD_X, PAD_Y, Pane};
-use crate::theme::{cell_h, cell_w, color, font, glyph_size, p};
+use crate::theme::{cell_h, cell_w, color, glyph_size, p};
 use crate::vt::{BlockText, Scroll};
 use crate::{Outcome, State};
 
@@ -113,7 +113,7 @@ fn took_label(pane: &Pane, b: &Shown) -> Option<El> {
             .key(format!("block-took-{}-{}", pane.id, b.id))
             .font(
                 TextStyle::new(glyph_size(), 400.0)
-                    .family(Family::Named(font().families()))
+                    .family(Family::Named(crate::theme::families()))
                     .lh(cell_h()),
             )
             .color(color(p().dim))

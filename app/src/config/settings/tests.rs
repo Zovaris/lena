@@ -50,8 +50,8 @@ fn appearance_keys_parse_and_check_their_range() {
     );
     assert!(warned.is_empty());
     assert_eq!(
-        (s.layout, s.theme, s.font),
-        (Layout::Full, Theme::RosePine, Font::Menlo)
+        (s.layout, s.theme, s.font_family.as_str()),
+        (Layout::Full, Theme::RosePine, "Menlo")
     );
     assert_eq!((s.font_size, s.opacity), (15.0, 0.8));
     assert!(!s.show_ip && !s.status_bar && !s.group_tabs);
@@ -84,7 +84,7 @@ fn values_round_trip_through_the_parser() {
         layout: Layout::Minimal,
         theme: Theme::Ayu,
         appearance: Appearance::Light,
-        font: Font::SfMono,
+        font_family: "Iosevka Term".into(),
         font_size: 15.0,
         ligatures: false,
         status_bar: false,
@@ -103,7 +103,7 @@ fn values_round_trip_through_the_parser() {
         Key::Layout,
         Key::Theme,
         Key::Appearance,
-        Key::Font,
+        Key::FontFamily,
         Key::FontSize,
         Key::Ligatures,
         Key::StatusBar,
@@ -299,8 +299,9 @@ fn every_key_round_trips_through_its_name() {
 
 #[test]
 fn the_writer_covers_every_key_it_saves() {
-    // Config-file only: no control in the settings window, so kept as the user wrote them.
-    let read_only = [Key::Scrollback, Key::IssueUrl, Key::Keybind];
+    // Config-file only: no control in the settings window, so kept as the user wrote them. `font`
+    // is the older name of `font-family`: read, but the picker writes `font-family` instead.
+    let read_only = [Key::Scrollback, Key::IssueUrl, Key::Keybind, Key::Font];
     let s = Settings::default();
     for key in Key::all() {
         let value = s.value(key);
@@ -322,4 +323,25 @@ fn the_ssh_tint_saves_every_form() {
         let text = rewrite("ssh-tint = #000000\n", &[("ssh-tint", s.value(Key::SshTint).unwrap())]);
         assert_eq!(parse(&text), (s, vec![]), "{text}");
     }
+}
+
+#[test]
+fn the_font_family_takes_any_name_and_wins_over_the_older_font_key() {
+    assert_eq!(parse("font-family = Iosevka Term").0.font_family, "Iosevka Term");
+    assert_eq!(parse("font-family = \"Fira Code\"").0.font_family, "Fira Code");
+    assert_eq!(parse("font = sf-mono").0.font_family, "SF Mono");
+    let (s, warned) = parse("font-family = Monaco\nfont = menlo");
+    assert_eq!((s.font_family.as_str(), warned), ("Monaco", vec![]));
+    let (s, warned) = parse("font-family =\nfont = comic");
+    assert_eq!((s.font_family.as_str(), warned), ("JetBrains Mono", vec![1, 2]));
+}
+
+#[test]
+fn a_saved_font_family_replaces_the_older_font_key_on_reading() {
+    let s = Settings {
+        font_family: "Monaco".into(),
+        ..Settings::default()
+    };
+    let text = rewrite("font = menlo\n", &[("font-family", s.value(Key::FontFamily).unwrap())]);
+    assert_eq!(parse(&text), (s, vec![]));
 }

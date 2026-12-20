@@ -199,7 +199,7 @@ fn restyle(style: &Style) {
     if let Some((theme, light)) = crate::theme::Theme::parse(&style.theme) {
         crate::theme::set_theme(theme, light.unwrap_or(false));
     }
-    crate::theme::set_font(crate::theme::font(), style.font_size);
+    crate::theme::set_size(style.font_size);
 }
 
 /// Starts a session and the thread that forwards its batches.

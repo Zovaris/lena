@@ -35,6 +35,7 @@ keys! {
     Appearance => "appearance",
     Language => "language",
     Font => "font",
+    FontFamily => "font-family",
     FontSize => "font-size",
     Ligatures => "ligatures",
     StatusBar => "status-bar",
