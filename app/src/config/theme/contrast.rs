@@ -116,3 +116,31 @@ fn chrome_controls_read_on_every_theme() {
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+/// The floors every variant keeps: body text 7:1, secondary text and every ANSI text color
+/// 4.5:1, and the cues that carry meaning without text (the cursor, the focus outline) 3:1.
+/// Fills that text sits on (`raised`, `selection`) can't reach 3:1 against their neighbours
+/// and still hold text at 4.5:1, so they only have to stay visibly apart.
+#[test]
+fn every_variant_meets_the_contrast_floors() {
+    let mut failures = Vec::new();
+    for (name, p) in variants() {
+        for (on, bg) in [("bg", p.bg), ("bar", p.bar)] {
+            check(&mut failures, &name, &format!("fg on {on}"), p.fg, bg, 7.0);
+        }
+        check(&mut failures, &name, "dim on raised", p.dim, p.raised, 4.5);
+        check(&mut failures, &name, "accent on bg", p.accent, p.bg, 4.5);
+        check(&mut failures, &name, "cursor on bg", p.cursor, p.bg, 3.0);
+        check(&mut failures, &name, "focus on bg", p.focus, p.bg, 3.0);
+        check(&mut failures, &name, "selection on bg", p.selection, p.bg, 1.25);
+        check(&mut failures, &name, "raised on bar", p.raised, p.bar, 1.15);
+        let c = if p.light { &CHROME_LIGHT } else { &CHROME_DARK };
+        check(&mut failures, &name, "brand on raised", c.brand, p.raised, 3.0);
+        // 0 is the background's own color on a dark terminal, 7 and 15 on a light one.
+        let skip: &[usize] = if p.light { &[0, 7, 15] } else { &[0] };
+        for (i, &c) in p.ansi.iter().enumerate().filter(|(i, _)| !skip.contains(i)) {
+            check(&mut failures, &name, &format!("ansi {i}"), c, p.bg, 4.5);
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
