@@ -6,6 +6,8 @@ All notable changes to Lena are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-20
+
 ### Changed
 
 - Release builds use whole-program link-time optimisation in one codegen unit and strip
