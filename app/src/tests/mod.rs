@@ -8,6 +8,7 @@ mod settings_dialog;
 mod source_lints;
 mod splits;
 mod tabs;
+mod toasts;
 mod window;
 
 use super::*;

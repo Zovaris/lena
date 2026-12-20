@@ -50,6 +50,13 @@
 //!   GitHub references such as `owner/repo#123` are links either way.
 //! - `update-check = off` stops the once-a-day check for a newer release at launch; on by
 //!   default. "Check for updates" still checks when asked.
+//! - `notifications = off | in-app | all`: where a long command that finished, an agent waiting
+//!   for you or a program's own notification shows when its pane is out of sight: nowhere, as a
+//!   toast in the window, or (default) as a toast while the window has focus and in macOS's
+//!   Notification Center while it does not.
+//! - `sounds = off` silences the short sounds that come with them; on by default.
+//! - `long-command = 10` is how many seconds a command must run for its end to be worth a
+//!   notification, from 1 to 3600 (10 by default).
 //! - `keybind = <chord> = <action>` binds a shortcut, `keybind = <chord> = none` frees one; one
 //!   line per binding, read at launch (see `docs/keybindings.md` and `keymap.rs`).
 
@@ -323,6 +330,48 @@ impl SystemLayout {
     }
 }
 
+/// Where notifications go when their pane is out of sight.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Notify {
+    Off,
+    /// A toast in the window, whether or not it has focus.
+    InApp,
+    /// A toast while the window has focus, Notification Center while it does not.
+    #[default]
+    All,
+}
+
+impl Notify {
+    pub const ALL: [Notify; 3] = [Notify::Off, Notify::InApp, Notify::All];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Notify::Off => "off",
+            Notify::InApp => "in-app",
+            Notify::All => "all",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Notify> {
+        Notify::ALL.into_iter().find(|n| n.key() == key)
+    }
+
+    /// Its name in the settings.
+    pub fn label(self) -> &'static str {
+        match self {
+            Notify::Off => crate::t!("settings.notify.off"),
+            Notify::InApp => crate::t!("settings.notify.in-app"),
+            Notify::All => crate::t!("settings.notify.all"),
+        }
+    }
+}
+
+/// Seconds a command must run for its end to notify, unless the config says otherwise.
+pub const DEFAULT_LONG_COMMAND: u16 = 10;
+
+/// The thresholds the settings page offers, in seconds.
+pub const LONG_COMMANDS: [u16; 3] = [5, 10, 30];
+
 /// The SSH tint: the theme's, none, or a color of the user's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Tint {
@@ -378,6 +427,12 @@ pub struct Settings {
     pub issue_url: Option<String>,
     /// Whether the app looks for a newer release at launch, at most once a day.
     pub update_check: bool,
+    /// Where notifications go.
+    pub notify: Notify,
+    /// Whether notifications play a sound.
+    pub sounds: bool,
+    /// Seconds a command must run for its end to notify.
+    pub long_command: u16,
     /// The `keybind` lines, in order.
     pub keybinds: Vec<Keybind>,
 }
@@ -409,6 +464,9 @@ impl Default for Settings {
             persist_sessions: false,
             issue_url: None,
             update_check: true,
+            notify: Notify::All,
+            sounds: true,
+            long_command: DEFAULT_LONG_COMMAND,
             keybinds: Vec::new(),
         }
     }
@@ -465,6 +523,15 @@ impl Settings {
                 ("persist-sessions", v) => on_off(v, &mut s.persist_sessions, &mut bad),
                 ("update-check", v) => on_off(v, &mut s.update_check, &mut bad),
                 ("blur", v) => on_off(v, &mut s.blur, &mut bad),
+                ("sounds", v) => on_off(v, &mut s.sounds, &mut bad),
+                ("notifications", v) => match Notify::from_key(v) {
+                    Some(n) => s.notify = n,
+                    None => bad("`off`, `in-app` or `all`"),
+                },
+                ("long-command", v) => match v.trim_end_matches('s').trim().parse::<u16>() {
+                    Ok(secs) if (1..=3600).contains(&secs) => s.long_command = secs,
+                    _ => bad("a number of seconds from 1 to 3600"),
+                },
                 ("issue-url", "") => s.issue_url = None,
                 ("issue-url", v) => {
                     if v.contains(crate::links::ID) && (v.starts_with("https://") || v.starts_with("http://")) {
@@ -543,6 +610,11 @@ impl Settings {
         }
     }
 
+    /// How long a command must run for its end to notify.
+    pub fn long_command(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(u64::from(self.long_command))
+    }
+
     /// The background while the active tab is on SSH, if any.
     pub fn ssh_tint(&self) -> Option<Rgb> {
         match self.ssh_tint {
@@ -575,6 +647,9 @@ impl Settings {
             "update-check" => on(self.update_check),
             "opacity" => plain_number(self.opacity),
             "blur" => on(self.blur),
+            "sounds" => on(self.sounds),
+            "notifications" => self.notify.key().into(),
+            "long-command" => self.long_command.to_string(),
             "system-layout" => self.system_layout.key().into(),
             key => on(self.status_items.shows(Item::ALL.into_iter().find(|i| i.key() == key)?)),
         })

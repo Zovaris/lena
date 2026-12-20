@@ -9,7 +9,7 @@ use crate::chrome::settings_view::Section;
 use crate::groups::GroupId;
 use crate::panes::PaneId;
 use crate::picker::{Picker, Response};
-use crate::settings::{Item, Layout};
+use crate::settings::{Item, Layout, Notify};
 use crate::theme::{Appearance, Font, Theme};
 
 /// A setting the settings page turns on or off.
@@ -22,6 +22,8 @@ pub enum Switch {
     Blur,
     /// The once-a-day check for a newer release.
     UpdateCheck,
+    /// The sounds that come with notifications.
+    Sounds,
     HideWindowButtons,
     Ligatures,
     SshTint,
@@ -66,6 +68,10 @@ pub enum Intent {
     /// The chrome's language.
     SetLanguage(crate::i18n::Language),
     SetFont(Font),
+    /// Where notifications go.
+    SetNotify(Notify),
+    /// How many seconds a command must run for its end to notify.
+    SetLongCommand(u16),
     /// Changes the font size by this many points.
     StepFontSize(i8),
     /// Sets the window's opacity, in percent from 50 to 100.

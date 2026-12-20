@@ -32,6 +32,23 @@ pub(crate) fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if s.modal {
         return false;
     }
+    // Toasts take Return and Escape only while the pointer holds them, so the terminal keeps
+    // its keys.
+    if s.toasts.held() && !ev.mods.cmd && !ev.mods.ctrl && !ev.mods.alt {
+        match ev.key {
+            Key::Escape => {
+                s.toasts.dismiss_newest();
+                return true;
+            }
+            Key::Enter => {
+                if let Some(toast) = s.toasts.dismiss_newest() {
+                    chrome::toast::go(s, &toast);
+                }
+                return true;
+            }
+            _ => {}
+        }
+    }
     if s.help.is_some() {
         if actions::of(ev) == Some(Action::Help) {
             return perform(s, Action::Help, tx);

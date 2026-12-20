@@ -27,7 +27,8 @@ pub const AGENTS: &[&str] = &[
     "qwen",
 ];
 
-/// A command must run at least this long for its end to be worth a notification.
+/// A command must run at least this long for its end to be worth a notification, unless the
+/// `long-command` setting says otherwise.
 pub const LONG_COMMAND: Duration = Duration::from_secs(10);
 
 /// What a tab is doing.
@@ -102,6 +103,8 @@ pub enum Reason {
     Finished(Option<i32>),
     /// The program asked for one.
     Requested,
+    /// An agent that ran a long while left the foreground.
+    AgentDone,
 }
 
 /// A notification a tab asks for; whether it shows depends on focus (see `notify`).
@@ -114,6 +117,8 @@ pub struct Notice {
     pub body: Option<String>,
     /// The name of the tab's folder.
     pub folder: Option<String>,
+    /// How long the command or the agent ran, for [`Reason::Finished`] and [`Reason::AgentDone`].
+    pub took: Option<Duration>,
 }
 
 /// A tab's [`Activity`] and what it takes to keep it current.
@@ -132,6 +137,10 @@ pub struct Tracker {
     command: Option<String>,
     /// Whether the shell emits OSC 133 marks, so the probe no longer decides `running`.
     marks: bool,
+    /// When the agent in the foreground started.
+    agent_since: Option<Instant>,
+    /// How long a command must run for its end to notify; [`LONG_COMMAND`] unless set.
+    long: Option<Duration>,
 }
 
 impl Tracker {
@@ -143,6 +152,15 @@ impl Tracker {
     #[cfg(any(test, feature = "tooling"))]
     pub fn set_activity(&mut self, activity: Activity) {
         self.activity = activity;
+    }
+
+    /// Sets how long a command must run for its end to notify.
+    pub fn set_long(&mut self, long: Duration) {
+        self.long = Some(long);
+    }
+
+    fn long(&self) -> Duration {
+        self.long.unwrap_or(LONG_COMMAND)
     }
 
     /// Keeps signals from the terminal thread until [`Self::update`].
@@ -182,6 +200,7 @@ impl Tracker {
         self.place = place.clone();
         self.activity.ssh_host = place.ssh.clone();
         let agent = place.command.as_deref().and_then(agent_of);
+        let mut done = None;
         match (&mut self.activity.agent, agent) {
             (Some(a), Some(name)) if a.name == name => {}
             (slot, Some(name)) => {
@@ -190,13 +209,23 @@ impl Tracker {
                     name: name.to_string(),
                     title,
                 });
+                self.agent_since = Some(now);
             }
             (slot, None) => {
-                if slot.take().is_some() {
+                if let Some(gone) = slot.take() {
                     self.activity.waiting = false;
                     self.activity.reason = None;
+                    let took = self.agent_since.take().map(|at| now.duration_since(at));
+                    if took.is_some_and(|t| t >= self.long()) {
+                        let mut notice = self.notice(Reason::AgentDone, gone.name, None);
+                        notice.took = took;
+                        done = Some(notice);
+                    }
                 }
             }
+        }
+        if done.is_some() {
+            return done;
         }
         // A program other than an agent or ssh counts as a running command.
         let program = place
@@ -287,16 +316,19 @@ impl Tracker {
         }
         let started = self.started.take()?;
         let command = self.command.take();
+        let took = now.duration_since(started);
         if let Some(code) = exit.filter(|c| *c != 0) {
             self.activity.failed = Some(Failed {
                 command: command.clone(),
                 exit: code,
-                took: now.duration_since(started),
+                took,
             });
         }
-        (now.duration_since(started) >= LONG_COMMAND).then(|| {
+        (took >= self.long()).then(|| {
             let title = command.unwrap_or_else(|| crate::t!("notify.title.command").into());
-            self.notice(Reason::Finished(exit), title, None)
+            let mut notice = self.notice(Reason::Finished(exit), title, None);
+            notice.took = Some(took);
+            notice
         })
     }
 
@@ -306,6 +338,7 @@ impl Tracker {
             title,
             body,
             folder: self.place.cwd.as_deref().and_then(folder),
+            took: None,
         }
     }
 }

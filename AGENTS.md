@@ -27,11 +27,11 @@
 - `tab.rs` and `panes/`: a tab's split-pane tree, its layout and the panes.
 - `groups/`: the tab-group model.
 - `picker/`: the fuzzy pickers (projects, palette, hosts, passwords, sessions, groups).
-- `chrome/`: the window chrome: `shell/` (caption, sidebar, tab bar, status bar, context menu), `overlay/` (help, settings and its appearance page, hosts, passwords) and `kit/` (shared text styles, icons, controls, form pieces).
+- `chrome/`: the window chrome: `shell/` (caption, sidebar, tab bar, status bar, context menu, toasts), `overlay/` (help, settings and its appearance page, hosts, passwords) and `kit/` (shared text styles, icons, controls, form pieces).
 - `gitview/`, `docker/`, `sysmon/`: the native panels.
 - `hosts/`, `passwords/`: SSH hosts and Keychain-backed passwords.
 - `mux/`: the session server that keeps shells alive between windows.
-- `services/`: background services (activity, bundle, notify, pr, probe, shell, update).
+- `services/`: background services (activity, bundle, notify, pr, probe, shell, sound, update).
 - `paths.rs`: home folder and `~` helpers.
 - `bench.rs`: the headless frame-time benchmark.
 - `scenes/` and `tests/`: snapshot scenes (tooling only) and window-level tests.

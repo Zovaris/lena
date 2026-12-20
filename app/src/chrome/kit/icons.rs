@@ -228,6 +228,11 @@ pub static TRASH: Icon = lucide!(
     r#"<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/>"#
 );
 
+pub static BELL: Icon = lucide!(
+    "bell",
+    r#"<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>"#
+);
+
 /// The icon for where a host comes from: saved in the settings, `~/.ssh/config`, the tailnet,
 /// or a recent connection.
 pub fn host(kind: crate::hosts::Kind) -> &'static Icon {

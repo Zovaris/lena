@@ -77,6 +77,8 @@ pub struct State {
     /// took over a default shortcut.
     /// The notice at the foot of the window and when it goes.
     pub(crate) notice: Option<(String, std::time::Instant)>,
+    /// The toasts at the bottom right: notices from panes out of sight.
+    pub(crate) toasts: chrome::toast::Toasts,
 }
 
 impl State {
@@ -402,6 +404,7 @@ pub(crate) fn init() -> State {
         ending: false,
         groups: groups::Groups::default(),
         notice: None,
+        toasts: Default::default(),
     };
     s.groups.sync(&mut s.tabs);
     s

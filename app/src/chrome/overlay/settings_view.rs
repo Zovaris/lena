@@ -292,7 +292,7 @@ pub(super) fn stepper(key: &'static str, value: String, down: Intent, up: Intent
         ))
 }
 
-/// The General page: the language, then the update check.
+/// The General page: the language, notifications, then the update check.
 fn general(s: &State) -> El {
     use crate::chrome::form::{SECTION_GAP, inset, section, setting, switch_setting};
     let languages = crate::chrome::controls::choice(
@@ -326,6 +326,7 @@ fn general(s: &State) -> El {
                 )],
             ),
         ))
+        .child(notifications(s))
         .child(section(
             "updates",
             crate::t!("settings.group.updates"),
@@ -340,6 +341,74 @@ fn general(s: &State) -> El {
                 )],
             ),
         ))
+}
+
+/// Where notifications go, whether they make a sound, and how long a command must run for its
+/// end to notify.
+fn notifications(s: &State) -> El {
+    use crate::chrome::form::{inset, section, setting, switch_setting};
+    use crate::settings::{LONG_COMMANDS, Notify};
+    let notify = crate::chrome::controls::choice(
+        "notify",
+        Notify::ALL
+            .into_iter()
+            .map(|n| {
+                (
+                    format!("notify-{}", n.key()),
+                    n.label(),
+                    s.settings.notify == n,
+                    Intent::SetNotify(n),
+                )
+            })
+            .collect(),
+    );
+    let long = crate::chrome::controls::choice(
+        "long-command",
+        LONG_COMMANDS
+            .into_iter()
+            .map(|secs| {
+                let label = match secs {
+                    5 => crate::t!("settings.long-command.5"),
+                    10 => crate::t!("settings.long-command.10"),
+                    _ => crate::t!("settings.long-command.30"),
+                };
+                (
+                    format!("long-command-{secs}"),
+                    label,
+                    s.settings.long_command == secs,
+                    Intent::SetLongCommand(secs),
+                )
+            })
+            .collect(),
+    );
+    section(
+        "notifications",
+        crate::t!("settings.group.notifications"),
+        inset(
+            "notifications-group",
+            [
+                setting(
+                    "notify-row",
+                    crate::t!("settings.notify"),
+                    Some(crate::t!("settings.notify.about")),
+                    notify,
+                ),
+                switch_setting(
+                    "sounds",
+                    crate::t!("settings.sounds"),
+                    Some(crate::t!("settings.sounds.about")),
+                    s.settings.sounds,
+                    Intent::Flip(Switch::Sounds),
+                ),
+                setting(
+                    "long-command-row",
+                    crate::t!("settings.long-command"),
+                    Some(crate::t!("settings.long-command.about")),
+                    long,
+                ),
+            ],
+        ),
+    )
 }
 
 fn layout(s: &State) -> El {

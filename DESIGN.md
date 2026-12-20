@@ -101,6 +101,18 @@ optional context panel, all in greys from the D2 tokens below.
   the status bar's, and the tailnet's peers online). A section with nothing to say is not drawn.
   It shows only what the probe already sampled; when the window is too short, it scrolls.
 
+- **Notifications**: what a pane out of sight asks for (a command that ran longer than the
+  Long command setting, finished or failed; an agent waiting for you or done; a program's OSC
+  9/777/99 request) shows once, in one place. While the window has focus, a toast: a 320 × 52
+  card at the bottom right, 12 points over the status bar, in `raised` with a `line2` border,
+  its icon in the accent (done, requested), red (failed) or amber (waiting), the command in
+  bold cut at 44 characters, the tab's name in mono, and what happened under it. At most three
+  stack, newest at the bottom; each leaves after 5 s, the pointer over them holds them, and
+  only then do Return (go to the newest one's tab) and Escape (dismiss it) reach them, so the
+  terminal keeps its keys. A press goes to the tab. Without focus, Notification Center instead,
+  unless the Notify setting is In app. In-app toasts come with a short system sound (Glass,
+  Basso, Ping, Purr); Notification Center plays its own, which Focus silences.
+
 ## Visual language
 
 - Chrome icons are flat Lucide SVGs, never ASCII or emoji. The Nerd Font is only for what runs
