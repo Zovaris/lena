@@ -676,3 +676,89 @@ fn output_above_the_first_prompt_stays() {
     screen.write(b"motd\r\n\x1b]133;A\x07\r\n$ \x1b]133;B\x07", &mut osc, &mut signals);
     assert_eq!(screen.term.cursor_y().unwrap(), 2);
 }
+
+#[test]
+fn a_window_drag_signals_the_shell_once_with_the_size_it_ends_at() {
+    if !std::path::Path::new("/bin/zsh").exists() {
+        return;
+    }
+    let argv = ["/bin/zsh", "-f", "-i"].map(String::from);
+    let term = spawn(&argv, None, 60, 10, 100, Arc::new(|| {})).unwrap();
+    let mut rows = Vec::new();
+    term.text("winches=0; TRAPWINCH() { (( winches++ )) }; PROMPT='%% '; clear; print ready\r".to_string());
+    assert!(wait_for(&term, &mut rows, "ready").contains("ready"));
+    // A drag: one new width after another, narrower and wider, faster than the shell can
+    // draw its prompt again.
+    for i in 0..40u16 {
+        term.resize(40 + (i * 7) % 30, 10, DEFAULT_SCALE);
+    }
+    term.resize(50, 9, DEFAULT_SCALE);
+    std::thread::sleep(Duration::from_millis(300));
+    term.text("clear; print winches $winches size $(stty size)\r".to_string());
+    let text = wait_for(&term, &mut rows, "size 9 50");
+    assert!(text.contains("winches 1 size 9 50"), "{text}");
+    // Back to the same size: nothing to tell the shell.
+    term.resize(40, 9, DEFAULT_SCALE);
+    term.resize(50, 9, DEFAULT_SCALE);
+    std::thread::sleep(Duration::from_millis(300));
+    term.text("clear; print again$((0)) $winches\r".to_string());
+    let text = wait_for(&term, &mut rows, "again0 ");
+    assert!(text.contains("again0 1"), "{text}");
+}
+
+/// Writes what zsh sends as `chunks`, through the OSC 133 scanner as the thread does.
+fn shell(screen: &mut Screen, chunks: &[&str]) {
+    let (mut osc, mut signals) = (OscScanner::default(), Vec::new());
+    for chunk in chunks {
+        screen.write(chunk.as_bytes(), &mut osc, &mut signals);
+    }
+}
+
+/// The screen's rows, trimmed, and the cursor.
+fn rows_and_cursor(screen: &mut Screen) -> (Vec<String>, Option<(u16, u16)>) {
+    screen.full = true;
+    let batch = screen.changed().unwrap();
+    (
+        batch.changed.iter().map(|r| r.text.trim_end().to_string()).collect(),
+        batch.cursor,
+    )
+}
+
+/// A two-line prompt with a right prompt, as zsh draws it at `cols` columns, in the two
+/// writes zsh makes.
+fn prompt(cols: u16) -> [String; 2] {
+    let (a, b) = ("\x1b]133;A;redraw=1\x07", "\x1b]133;B\x07");
+    [
+        format!("\r\r\x1b[A\x1b[A\x1b[0m\x1b[J\r\n{a}~/dir\r\n% {b}"),
+        format!("\x1b[K\x1b[{}C[r]\x1b[{}D", cols - 6, cols - 3),
+    ]
+}
+
+#[test]
+fn zsh_redraws_a_two_line_prompt_in_place_after_a_resize() {
+    let mut screen = Screen::new(60, 8, 100).unwrap();
+    let [p, r] = prompt(60);
+    shell(&mut screen, &["one\r\ntwo\r\n\r\n\r\n", &p, &r]);
+    screen.term.resize(50, 8, 8, 16).unwrap();
+    let [p, r] = prompt(50);
+    shell(&mut screen, &[&p, &r]);
+    let (rows, cursor) = rows_and_cursor(&mut screen);
+    assert_eq!(&rows[..4], ["one", "two", "", "~/dir"]);
+    assert!(rows[4].starts_with("% ") && rows[4].ends_with("[r]"), "{rows:?}");
+    assert_eq!(cursor, Some((2, 4)), "the cursor stays on the prompt");
+}
+
+#[test]
+fn a_resize_between_two_writes_of_a_prompt_moves_the_cursor_off_it() {
+    // Why the thread holds resizes back until a drag settles: zsh writes its right prompt
+    // with moves worked out for the old width. A resize that lands in between wraps it, and
+    // the cursor ends a row below where zsh thinks it is, so the next redraw leaves a stale
+    // line behind. One resize, after the shell has gone quiet, never splits a redraw.
+    let mut screen = Screen::new(60, 8, 100).unwrap();
+    let [p, r] = prompt(60);
+    shell(&mut screen, &["one\r\n\r\n\r\n", &p]);
+    screen.term.resize(50, 8, 8, 16).unwrap();
+    shell(&mut screen, &[&r]);
+    let (_, cursor) = rows_and_cursor(&mut screen);
+    assert_ne!(cursor, Some((2, 3)), "the cursor left the prompt row");
+}

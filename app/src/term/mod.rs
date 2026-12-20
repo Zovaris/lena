@@ -10,6 +10,7 @@ mod encode;
 mod handle;
 mod marks;
 mod pty;
+mod resize;
 mod screen;
 mod scroll;
 mod search;

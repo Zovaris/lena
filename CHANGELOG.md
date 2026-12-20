@@ -26,6 +26,8 @@ All notable changes to Lena are listed here. The format follows
 
 ### Fixed
 
+- Resizing the window no longer moves the cursor off the prompt or leaves stray prompt lines:
+  the shell is told the new size once, when the drag settles, instead of on every frame.
 - Tailscale is found when Lena is opened from the Finder or the Dock and Tailscale comes from its
   Mac app (standalone or App Store, in `/Applications` or `~/Applications`) or Homebrew: the
   app's bundled CLI is told to act as the CLI, so the status bar address, the hosts page and the
