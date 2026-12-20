@@ -49,11 +49,8 @@ pub(crate) fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
             _ => {}
         }
     }
-    if s.help().is_some() {
-        if actions::of(ev) == Some(Action::Help) {
-            return perform(s, Action::Help, tx);
-        }
-        return chrome::help::on_key(s, ev, tx);
+    if s.hub().is_some() {
+        return chrome::hub::on_key(s, ev, tx);
     }
     if s.picker().is_some() {
         return on_picker_key(s, ev, tx);
@@ -152,6 +149,12 @@ fn on_picker_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 
 /// Dead keys and other compositions: the preedit is drawn at the cursor, the commit is typed.
 pub(crate) fn on_ime(s: &mut State, ev: &Ime, _: &mut Tx) -> bool {
+    if let Ime::Commit(text) = ev
+        && s.hub().is_some()
+    {
+        chrome::hub::type_text(s, text);
+        return true;
+    }
     let tab = s.tabs[s.active].focused_mut();
     match ev {
         Ime::Preedit(text, ..) => tab.preedit.clone_from(text),

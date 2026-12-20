@@ -64,6 +64,8 @@ pub enum Action {
     /// Shows the listening ports in the system monitor.
     Ports,
     Projects,
+    /// The hub's Projects page: recent folders to open in a new tab or a split.
+    RecentProjects,
     Palette,
     /// Lists the hosts to open an `ssh` tab (or split) to.
     Connect,
@@ -115,12 +117,13 @@ const fn entry(action: Action, id: &'static str, title: &'static str, chord: Cho
 }
 
 impl Entry {
-    /// What the palette and the help overlay call it, in the user's language ([`Self::title`]
+    /// What the palette and the hub call it, in the user's language ([`Self::title`]
     /// is the English one).
     pub fn name(&self) -> &'static str {
         match self.id {
             "command_palette" => crate::t!("action.command_palette"),
             "open_project" => crate::t!("action.open_project"),
+            "recent_projects" => crate::t!("action.recent_projects"),
             "new_tab" => crate::t!("action.new_tab"),
             "new_tab_in_new_group" => crate::t!("action.new_tab_in_new_group"),
             "move_tab_to_group" => crate::t!("action.move_tab_to_group"),
@@ -228,6 +231,12 @@ pub const ACTIONS: &[Entry] = &[
         Chord::primary(Char('p')).shift(),
     ),
     entry(A::Projects, "open_project", "Open project", Chord::primary(Char('p'))),
+    entry(
+        A::RecentProjects,
+        "recent_projects",
+        "Recent projects",
+        Chord::primary(Char('o')),
+    ),
     entry(A::NewTab, "new_tab", "New tab", Chord::primary(Char('t'))),
     entry(
         A::NewGroup,

@@ -18,6 +18,12 @@ const NOTES_H: f32 = 200.0;
 
 /// The Updates section of the General page.
 pub fn section_view(s: &State) -> El {
+    section("updates", crate::t!("settings.group.updates"), body(s))
+}
+
+/// The version row, the daily-check switch, a newer release's notes and the fix for a failed
+/// install; the hub's Updates page shows it too.
+pub fn body(s: &State) -> El {
     let u = &s.updater;
     let mut rows = vec![
         version_row(s),
@@ -36,7 +42,7 @@ pub fn section_view(s: &State) -> El {
     if let Some(cmd) = error_command(&u.status) {
         body = body.child(command("update-fix", cmd));
     }
-    section("updates", crate::t!("settings.group.updates"), body)
+    body
 }
 
 /// The version, the status or the time of the last check under it, and the button.

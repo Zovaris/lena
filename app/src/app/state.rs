@@ -51,7 +51,7 @@ pub struct State {
     /// The top tab whose close button the pointer is on; an inactive tab's button only shows
     /// then, so only then does it close the tab.
     pub(crate) over_close: Option<usize>,
-    /// The settings modal, a picker or the help overlay, whichever is open.
+    /// The settings modal, a picker or the hub, whichever is open.
     pub(crate) overlay: Overlay,
     /// The section the settings modal shows.
     pub(crate) section: chrome::settings_view::Section,
@@ -65,6 +65,8 @@ pub struct State {
     pub(crate) updater: update::Updater,
     /// The hosts to connect to, and the Tailscale status.
     pub(crate) hosts: hosts::Hosts,
+    /// The recent project folders, and zoxide's.
+    pub(crate) projects: crate::projects::Projects,
     /// The saved passwords' labels; their secrets stay in the Keychain.
     pub(crate) vault: passwords::Vault,
     /// The tab groups.
@@ -282,7 +284,7 @@ impl State {
         true
     }
 
-    /// Opens the settings, closing the help overlay or a picker first: one modal at a time.
+    /// Opens the settings, closing the hub or a picker first: one modal at a time.
     pub(crate) fn open_settings(&mut self) {
         self.open(Overlay::Settings);
     }
@@ -391,6 +393,7 @@ pub(crate) fn init() -> State {
         docker: docker::Docker::default(),
         updater: update::Updater::default(),
         hosts: hosts::Hosts::default(),
+        projects: crate::projects::Projects::default(),
         vault: passwords::Vault::default(),
         ending: false,
         groups: groups::Groups::default(),

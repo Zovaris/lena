@@ -10,7 +10,7 @@ mod overlay;
 mod shell;
 
 pub use kit::{controls, form, icons, layer};
-pub use overlay::{help, hosts_view, passwords_view, settings_view, updates_view};
+pub use overlay::{hosts_view, hub, passwords_view, settings_view, updates_view};
 pub use shell::{agents, caption, context, place, sidebar, statusbar, tabbar, toast};
 
 pub(crate) use kit::text::{mono, ui};

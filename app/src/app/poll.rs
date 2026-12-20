@@ -56,6 +56,7 @@ pub(crate) fn setup(s: &mut State, wake: Waker) {
         }
         notify::listen(wake.clone());
         s.hosts = hosts::Hosts::load(wake.clone());
+        s.projects = crate::projects::Projects::load(wake.clone());
         s.vault = passwords::Vault::load();
         s.channels.push(Box::new(notify::System));
         s.updater = update::Updater::load();
@@ -150,6 +151,10 @@ pub(crate) fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
                     s.hosts.remember(host);
                 }
                 if pane.place != *place {
+                    if let Some(cwd) = place.cwd.as_deref().filter(|_| place.cwd != pane.place.cwd) {
+                        let root = crate::projects::root_of(cwd, place.git.as_ref());
+                        s.projects.remember(&root, hosts::now());
+                    }
                     pane.place = place.clone();
                     changed = true;
                 }
@@ -189,6 +194,7 @@ pub(crate) fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
         || s.picker().is_some_and(|p| p.kind == crate::picker::Kind::Hosts);
     s.hosts.show(showing);
     changed |= s.hosts.poll();
+    changed |= s.projects.poll();
     // The system materials behind the translucent chrome take the window's appearance, so a
     // dark palette under a light system would show a light material: the window follows the
     // palette's appearance instead.

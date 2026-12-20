@@ -21,6 +21,7 @@ mod panes;
 mod passwords;
 mod paths;
 mod picker;
+mod projects;
 #[cfg(any(test, feature = "tooling"))]
 mod scenes;
 mod services;

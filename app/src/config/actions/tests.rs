@@ -63,7 +63,7 @@ fn tab_and_window_shortcuts() {
     assert_eq!(press(Key::PageUp, false, true, false, true), Some(A::MoveTab(-1)));
     assert_eq!(press(Key::PageDown, false, true, false, true), Some(A::MoveTab(1)));
     assert_eq!(cmd(Key::Command('T')), Some(A::NewGroup));
-    assert_eq!(cmd(Key::Command('o')), None, "⌘O stays free");
+    assert_eq!(cmd(Key::Command('o')), Some(A::RecentProjects));
     assert_eq!(cmd(Key::Command('3')), Some(A::GoToTab(2)));
     assert_eq!(cmd(Key::Command('9')), Some(A::LastTab));
     assert_eq!(cmd(Key::Command('.')), Some(A::FocusMode));
