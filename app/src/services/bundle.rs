@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use super::startup;
+use super::{frames, startup};
 
 /// Set on the relaunched process once the login environment is in place.
 const LOADED: &str = "LENA_LOGIN_ENV";
@@ -59,6 +59,9 @@ pub fn adopt_login_env() {
     if let Some(log) = std::env::var_os(startup::VAR).filter(|_| startup::enabled()) {
         let ms = asked.elapsed().as_millis().to_string();
         relaunch.env(startup::VAR, log).env(startup::LOGIN_VAR, ms);
+    }
+    if let Some(log) = std::env::var_os(frames::VAR) {
+        relaunch.env(frames::VAR, log);
     }
     let err = relaunch.exec();
     eprintln!("lena: cannot relaunch with the login environment: {err}");

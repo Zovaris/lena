@@ -34,7 +34,7 @@ use std::time::Duration;
 use rune::{App, AppSpec, MenuItem, Tx};
 
 // The background services under their old crate-root paths.
-use services::{activity, bundle, notify, pr, probe, shell, sound, startup, update};
+use services::{activity, bundle, frames, notify, pr, probe, shell, sound, startup, update};
 // Configuration, input features and the block gutter under their old crate-root paths.
 use blocks::gutter;
 use config::{actions, keymap, settings, theme};
@@ -93,7 +93,7 @@ fn main() {
         on_key: Some(on_key),
         ..AppSpec::new(APP_NAME, SIZE, init, view)
     };
-    App::new(spec)
+    let mut app = App::new(spec)
         // Lena ▸ Check for Updates…, under About. The title is in the language the system
         // prefers: the menu is built before the settings are read.
         .menu_item(
@@ -115,8 +115,11 @@ fn main() {
                 .panes
                 .iter()
                 .all(|p| p.term.as_ref().is_none_or(|t| t.is_quiet(QUIET)))
-        })
-        .run();
+        });
+    if let Some(mut log) = frames::Log::open() {
+        app = app.on_frame_encoded(move |f| log.record(f));
+    }
+    app.run();
 }
 
 #[cfg(test)]
