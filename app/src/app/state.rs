@@ -65,6 +65,8 @@ pub struct State {
     pub(crate) updater: update::Updater,
     /// The hosts to connect to, and the Tailscale status.
     pub(crate) hosts: hosts::Hosts,
+    /// The recent project folders, and zoxide's.
+    pub(crate) projects: crate::projects::Projects,
     /// The saved passwords' labels; their secrets stay in the Keychain.
     pub(crate) vault: passwords::Vault,
     /// The tab groups.
@@ -391,6 +393,7 @@ pub(crate) fn init() -> State {
         docker: docker::Docker::default(),
         updater: update::Updater::default(),
         hosts: hosts::Hosts::default(),
+        projects: crate::projects::Projects::default(),
         vault: passwords::Vault::default(),
         ending: false,
         groups: groups::Groups::default(),
