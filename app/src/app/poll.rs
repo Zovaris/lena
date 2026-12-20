@@ -258,8 +258,14 @@ pub(crate) fn track(s: &mut State) -> bool {
                 }
             }
             changed |= *pane.activity() != before;
+            // An agent's time on screen ticks over by the minute.
+            if let (Some(run), Some(then)) = (&pane.activity().run, s.tracked) {
+                use crate::activity::short;
+                changed |= short(run.elapsed(now)) != short(run.elapsed(then));
+            }
         }
     }
+    s.tracked = Some(now);
     changed |= !toasts.is_empty();
     for draft in toasts {
         s.toasts.push(draft, now);

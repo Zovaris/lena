@@ -55,6 +55,83 @@ pub struct Activity {
     pub waiting_since: Option<Instant>,
     /// The last command, when it failed: until another one starts.
     pub failed: Option<Failed>,
+    /// The agent's run, from the moment it starts until its end is seen.
+    pub run: Option<Run>,
+}
+
+/// Where an agent's run stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AgentState {
+    /// It produces output.
+    Working,
+    /// It rang the bell or asked for a notification: it waits for you.
+    Waiting,
+    /// It went quiet after working, or left the foreground with status 0.
+    Finished,
+    /// It left the foreground with this non-zero status.
+    Failed(i32),
+}
+
+/// An agent's run in a pane, for the sidebar's rows and the context panel's Agents section.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Run {
+    /// The agent's name, one of [`AGENTS`].
+    pub name: String,
+    /// The task it set as the terminal title, when it set one.
+    pub task: Option<String>,
+    pub state: AgentState,
+    /// When the agent started.
+    pub started: Instant,
+    /// When the state last changed.
+    pub since: Instant,
+    /// The agent left the foreground; the run stays until it is seen.
+    pub ended: bool,
+    /// It finished or failed out of sight and has not been seen since.
+    pub unseen: bool,
+}
+
+impl Run {
+    /// A run that started at `at`, working.
+    pub fn new(name: &str, task: Option<String>, at: Instant) -> Self {
+        Run {
+            name: name.to_string(),
+            task,
+            state: AgentState::Working,
+            started: at,
+            since: at,
+            ended: false,
+            unseen: false,
+        }
+    }
+
+    /// How long ago its state changed, for a finished or failed run; how long it has run
+    /// otherwise.
+    pub fn elapsed(&self, now: Instant) -> Duration {
+        match self.state {
+            AgentState::Finished | AgentState::Failed(_) => now.saturating_duration_since(self.since),
+            _ => now.saturating_duration_since(self.started),
+        }
+    }
+}
+
+/// An agent quiet this long after working has finished.
+pub const QUIET: Duration = Duration::from_secs(15);
+/// Output this soon after the agent starts is its own start-up, not work.
+const START_UP: Duration = Duration::from_secs(5);
+/// Output this soon after the agent started waiting is its prompt still drawing.
+const SETTLE: Duration = Duration::from_secs(2);
+/// A failure this soon after a run ended is that run's exit status, come after the probe saw
+/// it leave.
+const LATE_EXIT: Duration = Duration::from_secs(5);
+
+/// A duration as the agent rows write it: `45s`, `12m`, `1h 05m`.
+pub fn short(d: Duration) -> String {
+    let s = d.as_secs();
+    match s {
+        0..60 => format!("{s}s"),
+        60..3600 => format!("{}m", s / 60),
+        _ => format!("{}h {:02}m", s / 3600, s / 60 % 60),
+    }
 }
 
 /// A command that ended with a non-zero status.
@@ -137,10 +214,12 @@ pub struct Tracker {
     command: Option<String>,
     /// Whether the shell emits OSC 133 marks, so the probe no longer decides `running`.
     marks: bool,
-    /// When the agent in the foreground started.
-    agent_since: Option<Instant>,
     /// How long a command must run for its end to notify; [`LONG_COMMAND`] unless set.
     long: Option<Duration>,
+    /// When the pane last produced output (or took a key), as the terminal reports it.
+    output: Option<Instant>,
+    /// The run's end has notified already.
+    told: bool,
 }
 
 impl Tracker {
@@ -163,6 +242,11 @@ impl Tracker {
         self.long.unwrap_or(LONG_COMMAND)
     }
 
+    /// Records when the pane last produced output, read from the terminal at each update.
+    pub fn output(&mut self, at: Option<Instant>) {
+        self.output = at.max(self.output);
+    }
+
     /// Keeps signals from the terminal thread until [`Self::update`].
     pub fn queue(&mut self, signals: Vec<Signal>) {
         self.queued.extend(signals);
@@ -178,10 +262,17 @@ impl Tracker {
         for signal in std::mem::take(&mut self.queued) {
             out.extend(self.signal(signal, active, now));
         }
+        out.extend(self.pace(active, now));
         if active {
             self.activity.waiting = false;
             self.activity.reason = None;
             self.activity.unseen_output = false;
+            if let Some(run) = &mut self.activity.run {
+                run.unseen = false;
+            }
+            if self.activity.run.as_ref().is_some_and(|r| r.ended) {
+                self.activity.run = None;
+            }
         }
         if !self.activity.running {
             self.activity.since = None;
@@ -207,20 +298,16 @@ impl Tracker {
                 let title = self.title.as_deref().and_then(|t| task_title(t, name));
                 *slot = Some(Agent {
                     name: name.to_string(),
-                    title,
+                    title: title.clone(),
                 });
-                self.agent_since = Some(now);
+                self.activity.run = Some(Run::new(name, title, now));
+                self.told = false;
             }
             (slot, None) => {
-                if let Some(gone) = slot.take() {
+                if slot.take().is_some() {
                     self.activity.waiting = false;
                     self.activity.reason = None;
-                    let took = self.agent_since.take().map(|at| now.duration_since(at));
-                    if took.is_some_and(|t| t >= self.long()) {
-                        let mut notice = self.notice(Reason::AgentDone, gone.name, None);
-                        notice.took = took;
-                        done = Some(notice);
-                    }
+                    done = self.end_run(None, active, now);
                 }
             }
         }
@@ -260,12 +347,16 @@ impl Tracker {
             Signal::Bell => {
                 let first = !self.activity.waiting;
                 self.activity.waiting |= !active;
+                self.wait(now);
                 let agent = self.activity.agent.as_ref()?;
                 first.then(|| self.notice(Reason::Waiting, agent.name.clone(), None))
             }
             Signal::Title(title) => {
                 if let Some(agent) = &mut self.activity.agent {
                     agent.title = task_title(&title, &agent.name);
+                    if let Some(run) = self.activity.run.as_mut().filter(|r| !r.ended) {
+                        run.task = agent.title.clone();
+                    }
                 }
                 self.title = Some(title);
                 None
@@ -278,16 +369,24 @@ impl Tracker {
                 self.command = None;
                 None
             }
+            // The agent's own command ending ends its run, which notifies in the command's
+            // place.
             Signal::CommandEnd(exit) => {
                 self.marks = true;
                 self.activity.last_exit = exit;
-                self.finish(exit, active, now)
+                let live = self.activity.run.as_ref().is_some_and(|r| !r.ended);
+                let run = self.end_run(exit, active, now);
+                let command = self.finish(exit, active, now);
+                if live || run.is_some() { run } else { command }
             }
             Signal::Prompt => {
                 self.marks = true;
                 self.finish(None, active, now)
             }
             Signal::Notify { title, body } => {
+                if self.activity.agent.is_some() {
+                    self.wait(now);
+                }
                 if self.activity.agent.is_some() && !active {
                     let said = if body.is_empty() { &title } else { &body };
                     self.activity.reason = (!said.is_empty()).then(|| said.clone());
@@ -303,6 +402,91 @@ impl Tracker {
                 Some(self.notice(Reason::Requested, title, Some(body)))
             }
         }
+    }
+
+    /// Marks the live run waiting for you.
+    fn wait(&mut self, now: Instant) {
+        if let Some(run) = self
+            .activity
+            .run
+            .as_mut()
+            .filter(|r| !r.ended && r.state != AgentState::Waiting)
+        {
+            run.state = AgentState::Waiting;
+            run.since = now;
+        }
+    }
+
+    /// Moves the live run along by its output: quiet for [`QUIET`] after working, it has
+    /// finished; output again, it works. Returns the notice a finish asks for.
+    fn pace(&mut self, active: bool, now: Instant) -> Option<Notice> {
+        let output = self.output;
+        let long = self.long();
+        let run = self.activity.run.as_mut().filter(|r| !r.ended)?;
+        let at = output.filter(|at| *at > run.started + START_UP)?;
+        match run.state {
+            AgentState::Working if now.saturating_duration_since(at) >= QUIET => {
+                run.state = AgentState::Finished;
+                run.since = now;
+                run.unseen = !active;
+                let took = now.saturating_duration_since(run.started);
+                let name = run.name.clone();
+                if self.told || took < long {
+                    return None;
+                }
+                self.told = true;
+                let mut notice = self.notice(Reason::AgentDone, name, None);
+                notice.took = Some(took);
+                Some(notice)
+            }
+            AgentState::Finished if at > run.since => {
+                (run.state, run.since, run.unseen) = (AgentState::Working, now, false);
+                self.told = false;
+                None
+            }
+            AgentState::Waiting if at > run.since + SETTLE => {
+                (run.state, run.since) = (AgentState::Working, now);
+                self.told = false;
+                None
+            }
+            _ => None,
+        }
+    }
+
+    /// Ends the agent's run as it leaves the foreground, failed with a non-zero `exit`; returns
+    /// the notice its end asks for, at most one per run but for a failure. A failure that
+    /// comes just after the probe saw the agent leave makes the ended run a failed one.
+    fn end_run(&mut self, exit: Option<i32>, active: bool, now: Instant) -> Option<Notice> {
+        let long = self.long();
+        let failed = exit.filter(|c| *c != 0);
+        let run = self.activity.run.as_mut()?;
+        if run.ended {
+            let late = run.state == AgentState::Finished && now.saturating_duration_since(run.since) < LATE_EXIT;
+            let code = failed.filter(|_| late)?;
+            run.state = AgentState::Failed(code);
+            let (name, took) = (run.name.clone(), run.since.saturating_duration_since(run.started));
+            let mut notice = self.notice(Reason::Finished(Some(code)), name, None);
+            notice.took = Some(took);
+            return Some(notice);
+        }
+        let quiet = run.state == AgentState::Finished;
+        run.state = failed.map_or(AgentState::Finished, AgentState::Failed);
+        run.ended = true;
+        if !(quiet && failed.is_none()) {
+            run.since = now;
+            run.unseen = !active;
+        }
+        let took = run.since.saturating_duration_since(run.started);
+        let name = run.name.clone();
+        let reason = match failed {
+            Some(code) => Reason::Finished(Some(code)),
+            None if self.told || took < long => return None,
+            None => Reason::AgentDone,
+        };
+        self.told = true;
+        let mut notice = self.notice(reason, name, None);
+        notice.took = Some(took);
+        Some(notice)
     }
 
     /// Ends the running command, if one runs.

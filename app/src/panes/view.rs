@@ -158,6 +158,7 @@ impl Pane {
     /// `long` is how long a command must run for its end to notify.
     pub fn track(&mut self, active: bool, long: std::time::Duration, now: std::time::Instant) -> Vec<Notice> {
         self.tracker.set_long(long);
+        self.tracker.output(self.term.as_ref().and_then(|t| t.last_output()));
         self.tracker.update(&self.place, active, now)
     }
 

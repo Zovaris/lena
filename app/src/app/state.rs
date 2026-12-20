@@ -31,6 +31,8 @@ pub struct State {
     /// while either is false.
     pub(crate) shown: bool,
     pub(crate) window_focused: bool,
+    /// When the activity was last tracked, so the agents' times redraw as they tick over.
+    pub(crate) tracked: Option<std::time::Instant>,
     /// The window title last set.
     pub(crate) title: String,
     /// The appearance last given to the window's native views (the materials behind the
@@ -381,6 +383,7 @@ pub(crate) fn init() -> State {
         wake: None,
         shown: true,
         window_focused: true,
+        tracked: None,
         title: String::new(),
         scheme: None,
         channels: Vec::new(),

@@ -225,17 +225,43 @@ fn top_tab(s: &State, i: usize, width: Option<f32>) -> El {
                 .max_lines(1)
                 .shrink(),
         )
-        .children(activity_mark(tab))
+        .children(agent_note(tab, i))
+        .children(match crate::chrome::agents::run_of(tab) {
+            Some(run) => crate::chrome::agents::mark(run, format!("agent-mark-{i}")),
+            None => activity_mark(tab),
+        })
         .child(close);
+    let waiting = crate::chrome::agents::run_of(tab).is_some_and(|r| r.state == crate::activity::AgentState::Waiting);
     if let Some(w) = width {
         tab_el = tab_el.w(w);
     }
     // Crowded tabs cut their titles short; the preview card carries the full one, so the
     // tab adds no tooltip that would repeat it.
     tab_el = hover_preview(tab_el, i);
-    if active {
+    if waiting {
+        tab_el.fill(color(p().attn_bg))
+    } else if active {
         tab_el.fill(color(p().raised))
     } else {
         tab_el.hover(color(p().hover))
     }
+}
+
+/// An agent tab's time after its title, in mono: how long it has worked or waited (amber, on
+/// the amber tab), the exit status of a failure; a finished run says it with its dot alone.
+fn agent_note(tab: &crate::tab::Tab, i: usize) -> Option<El> {
+    use crate::activity::AgentState;
+    use crate::chrome::agents;
+    let run = agents::run_of(tab)?;
+    let note = match run.state {
+        AgentState::Failed(code) => crate::t!("agents.exit", code = code),
+        _ => agents::time_text(run, std::time::Instant::now())?,
+    };
+    Some(
+        text(note)
+            .key(format!("agent-note-{i}"))
+            .font(mono(11.5, 400.0))
+            .color(color(agents::ink(run)))
+            .max_lines(1),
+    )
 }

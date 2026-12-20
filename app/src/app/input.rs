@@ -271,6 +271,7 @@ fn respond(s: &mut State, response: Response, tx: &mut Tx) {
                 picker::Pick::Password(label) => passwords::paste(s, &label),
                 picker::Pick::Group(Some(id)) => s.move_tab(s.active, id, None),
                 picker::Pick::Group(None) => s.move_to_new_group(),
+                picker::Pick::SendTo { tab, pane, text } => crate::blocks::send::deliver(s, tab, pane, text),
             }
         }
     }

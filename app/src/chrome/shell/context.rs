@@ -1,6 +1,7 @@
 //! The context panel on the right of the Full layout: what the focused tab is about, calmly. On
 //! top, while an agent waits, a "needs you" block with its question and buttons that answer it.
-//! Then one section per subject, each with one header and at most three rows, separated by space
+//! Under it, while any agent has run, the Agents section lists every one of them (see
+//! `agents`). Then one section per subject, each with one header and at most three rows, separated by space
 //! alone: Git (branch, changes, pull request, commits ahead of and behind the upstream) or the
 //! SSH host, Docker (running containers and the ports they publish),
 //! System (CPU, memory and battery with meters) and Network (the Tailscale and local addresses,
@@ -300,6 +301,7 @@ pub fn view(s: &State) -> El {
                         .py(16.0)
                         .gap(28.0)
                         .children(needs_you(tab.activity()))
+                        .children(crate::chrome::agents::section(s))
                         .children(sections.into_iter().map(section)),
                 ),
         )

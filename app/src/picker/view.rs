@@ -31,6 +31,7 @@ pub fn view<S: Intents>(picker: &Picker, size: (f32, f32), left: f32) -> [El; 2]
         Kind::Hosts => (crate::t!("picker.hosts"), &icons::SERVER),
         Kind::Passwords => (crate::t!("picker.passwords"), &icons::KEY_ROUND),
         Kind::Groups => (crate::t!("picker.groups"), &icons::FOLDER),
+        Kind::Agents => (crate::t!("picker.agents"), &icons::SPARKLES),
         Kind::Sessions => (crate::t!("picker.sessions"), &icons::SQUARE_TERMINAL),
     };
     let query = if picker.query.is_empty() {
@@ -71,7 +72,7 @@ pub fn view<S: Intents>(picker: &Picker, size: (f32, f32), left: f32) -> [El; 2]
                     Kind::Hosts => crate::t!("picker.no-hosts").into(),
                     Kind::Passwords => crate::t!("picker.no-passwords").into(),
                     Kind::Sessions => crate::t!("picker.no-sessions").into(),
-                    Kind::Groups => crate::t!("picker.no-matches").into(),
+                    Kind::Groups | Kind::Agents => crate::t!("picker.no-matches").into(),
                     Kind::Palette => crate::t!("picker.no-matches").into(),
                 })
                 .font(ui(13.0, 400.0))
@@ -103,6 +104,7 @@ fn footer(kind: Kind) -> Option<El> {
     let hint = match kind {
         Kind::Hosts => crate::t!("picker.hosts-footer"),
         Kind::Passwords => crate::t!("picker.passwords-footer"),
+        Kind::Agents => crate::t!("picker.agents-footer"),
         Kind::Projects | Kind::Palette | Kind::Sessions | Kind::Groups => return None,
     };
     Some(
@@ -134,11 +136,13 @@ fn line<S: Intents>(i: usize, item: &Item, selected: bool, kind: Kind, glyph: &'
         }
     });
     let detail = match kind {
-        Kind::Projects | Kind::Hosts | Kind::Passwords | Kind::Sessions | Kind::Groups => text(item.detail.as_str())
-            .font(ui(12.0, 400.0))
-            .color(color(p().faint))
-            .truncate_head()
-            .shrink(),
+        Kind::Projects | Kind::Hosts | Kind::Passwords | Kind::Sessions | Kind::Groups | Kind::Agents => {
+            text(item.detail.as_str())
+                .font(ui(12.0, 400.0))
+                .color(color(p().faint))
+                .truncate_head()
+                .shrink()
+        }
         Kind::Palette => text(item.detail.as_str()).font(ui(12.0, 400.0)).color(color(p().faint)),
     };
     let mut line = row()

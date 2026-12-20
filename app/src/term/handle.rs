@@ -168,6 +168,11 @@ impl Handle {
         self.scrollable.load(Ordering::Acquire)
     }
 
+    /// When the PTY last produced output, counting a key as output.
+    pub fn last_output(&self) -> Option<Instant> {
+        *self.last_output.lock().unwrap()
+    }
+
     /// Whether the PTY has produced output and then been quiet for `quiet`, counting a key as
     /// output since its echo is on the way.
     pub fn is_quiet(&self, quiet: Duration) -> bool {
