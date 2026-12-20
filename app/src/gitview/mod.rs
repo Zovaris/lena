@@ -19,7 +19,7 @@ mod prs;
 mod rows;
 #[cfg(any(test, feature = "tooling"))]
 mod samples;
-mod states;
+pub(crate) mod states;
 mod stream;
 mod view;
 

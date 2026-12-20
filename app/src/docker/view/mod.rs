@@ -57,12 +57,13 @@ const LOG_H: f32 = 19.0;
 /// has focus. A press focuses it.
 pub fn view(d: &Docker, id: PaneId, rect: Rect, dim: Option<Rgb>) -> El {
     let focus = move |s: &mut State| s.tabs[s.active].layout.focus = id;
+    let size = (rect[2], (rect[3] - FOOTER_H).max(0.0));
     let body = match &d.engine {
-        Some(Engine::Ready { .. }) if d.containers.is_empty() => empty(),
+        Some(Engine::Ready { .. }) if d.containers.is_empty() => empty(size),
         Some(Engine::Ready { .. }) => ready(d, id, rect[2]),
-        Some(Engine::Missing) => missing(),
-        Some(Engine::Stopped { runtime, host }) => stopped(*runtime, host),
-        None => checking(),
+        Some(Engine::Missing) => missing(size),
+        Some(Engine::Stopped { runtime, host }) => stopped(*runtime, host, size),
+        None => checking(size),
     };
     let panel = rune::col()
         .w_full()
@@ -151,7 +152,7 @@ fn confirm(d: &Docker) -> Option<El> {
 }
 
 fn footer(d: &Docker) -> El {
-    let again = crate::t!("docker.hint.check-again");
+    // Without containers the state's own buttons carry its keys; the row does not repeat them.
     let hints: Vec<(&str, &str)> = match &d.engine {
         Some(Engine::Ready { .. }) if !d.containers.is_empty() => vec![
             ("j k", crate::t!("docker.hint.move")),
@@ -163,10 +164,7 @@ fn footer(d: &Docker) -> El {
             ("D", crate::t!("docker.hint.compose-down")),
             ("x", crate::t!("docker.hint.remove")),
         ],
-        Some(Engine::Stopped { runtime: Some(_), .. }) => {
-            vec![("⏎", crate::t!("docker.hint.start-engine")), ("r", again)]
-        }
-        _ => vec![("r", again)],
+        _ => Vec::new(),
     };
     let mut keys = row().gap(12.0).center_y().shrink().clip_rounded(0.0);
     for (k, what) in &hints {

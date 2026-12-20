@@ -140,3 +140,36 @@ fn a_press_on_the_git_view_header_focuses_it() {
     rt.frame(0.1);
     assert_eq!(rt.state.tabs[0].layout.focus, id);
 }
+
+#[test]
+fn empty_and_error_states_share_one_centred_template_and_keys_are_not_repeated() {
+    use crate::chrome::empty::MAX_W;
+    for (name, head) in [
+        ("docker-empty", "docker-notice"),
+        ("docker-missing", "docker-notice"),
+        ("docker-stopped", "docker-notice"),
+        ("git-nogit", "git-missing-head"),
+        ("git-norepo", "git-missing-head"),
+        ("git-nogh", "git-missing-head"),
+    ] {
+        let (_, scene) = crate::scenes::SCENES.iter().find(|(n, _)| *n == name).unwrap();
+        let mut s = init();
+        scene(&mut s);
+        let id = s.tabs[s.active].layout.focus;
+        let rt = frame_with(s);
+        // The column the state is centred in: the whole panel, or the git view's body.
+        let body = format!("git-state-{id}");
+        let pane = match rt.presented(&body) {
+            Some(_) => rect(&rt, &body),
+            None => rect(&rt, &format!("pane-{id}")),
+        };
+        let [x, _, w, _] = rect(&rt, head);
+        assert!(w <= MAX_W + 0.5, "{name}: {w} wide");
+        let (left, right) = (x - pane[0], pane[0] + pane[2] - (x + w));
+        assert!((left - right).abs() < 2.0, "{name}: centred, {left} vs {right}");
+        if let Some(git) = rt.state.tabs[rt.state.active].focused().git.as_ref() {
+            let keys = crate::gitview::states::keys(git);
+            assert!(!keys.iter().any(|(k, _)| *k == "r"), "{name}: check again only once");
+        }
+    }
+}
