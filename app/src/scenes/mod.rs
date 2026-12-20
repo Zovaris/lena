@@ -73,6 +73,13 @@ pub const SCENES: &[Scene] = &[
     ("status-default", default_scene),
     ("status-minimal", minimal_scene),
     ("status-all", all_scene),
+    ("status-empty", |s| {
+        // Every part off: the bar gives its height to the terminal.
+        chrome_scene(s);
+        for item in crate::settings::Item::ALL {
+            s.settings.status_items.set(item, false);
+        }
+    }),
     ("hover", hover_scene),
     ("settings", |s| {
         chrome_scene(s);

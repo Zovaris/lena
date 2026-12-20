@@ -73,6 +73,10 @@ pub(crate) const SCENES: &[Scene] = &[
         at: 2.5,
     },
     Scene {
+        name: "status-empty",
+        at: 2.5,
+    },
+    Scene {
         name: "settings",
         at: 2.5,
     },
