@@ -458,6 +458,8 @@
   "hosts.kind.tailscale": "tailscale",
   "hosts.name": "Name",
   "hosts.no-devices": "No device on the tailnet answers SSH.",
+  "hosts.no-tailscale": "Tailscale is not installed on this Mac.",
+  "hosts.tailscale-failed": "Tailscale is installed, but Lena could not read its status. Is Tailscale running?",
   "hosts.no-tailnet": "Tailscale is not connected on this Mac.",
   "hosts.port": "Port",
   "hosts.reach.checking": "checking…",

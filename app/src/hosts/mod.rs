@@ -215,6 +215,8 @@ pub struct Hosts {
     /// Hosts reached over `ssh` in this terminal, most recent first.
     pub recent: Vec<String>,
     pub tailnet: Option<Tailnet>,
+    /// Why there is no tailnet, once Tailscale has been looked for.
+    pub absence: Option<tailscale::Absence>,
     pub draft: Draft,
     /// Whether port 22 answered on each Tailscale peer asked, by peer name.
     pub ports: HashMap<String, bool>,
@@ -260,8 +262,11 @@ impl Hosts {
                 self.probe = None;
             }
         }
-        if let Some(tailnet) = self.watcher.as_ref().and_then(Watcher::latest) {
-            self.tailnet = tailnet;
+        if let Some(lookup) = self.watcher.as_ref().and_then(Watcher::latest) {
+            (self.tailnet, self.absence) = match lookup {
+                Ok(t) => (Some(t), None),
+                Err(why) => (None, Some(why)),
+            };
             if self.showing {
                 self.check(false);
             }
