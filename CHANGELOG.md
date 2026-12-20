@@ -19,6 +19,9 @@ All notable changes to Lena are listed here. The format follows
   an install says why it failed: an untrusted Homebrew tap (with the `brew trust sthbryan/tap`
   command to copy), a folder Lena cannot write to (with the installer line), a checksum mismatch
   or a release without the expected assets.
+- `LENA_FRAME_LOG=<file>` logs each frame's start, the gap since the last one, its CPU time and
+  the display's refresh rate, and `scripts/bench/frames.sh` reads it to report the frame rate,
+  frame-time percentiles and dropped frames while a shell streams output.
 
 ### Fixed
 
