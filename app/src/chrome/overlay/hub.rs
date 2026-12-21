@@ -260,7 +260,7 @@ pub fn view(s: &State) -> Option<El> {
             .center()
             .pt(crate::chrome::TOP + 6.0)
             .pb(24.0)
-            .px(24.0)
+            .px(crate::chrome::settings_view::MARGIN)
             .child(crate::chrome::layer::panel(panel)),
     )
 }

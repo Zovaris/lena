@@ -22,11 +22,13 @@ fn brand() -> crate::theme::Rgb {
 
 pub const W: f32 = 920.0;
 pub const H: f32 = 680.0;
+/// The least room left beside the modal.
+pub const MARGIN: f32 = 24.0;
 const NAV_W: f32 = 216.0;
-
-/// A page of the settings.
 /// How far a scrolled page fades out at its top and bottom edges.
 const EDGE_FADE: f32 = 20.0;
+
+/// A page of the settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Section {
     #[default]
@@ -97,6 +99,12 @@ pub fn close(s: &mut State, tx: &mut rune::Tx) {
     tx.instant();
     s.close_settings();
     tx.blur();
+}
+
+/// Whether the settings or the hub, which are the same size, are open in a window `w` wide that
+/// leaves them over part of the sidebar.
+pub fn covers_sidebar(s: &State, w: f32) -> bool {
+    (s.settings_open() || s.hub().is_some()) && ((w - W) / 2.0).max(MARGIN) < crate::chrome::SIDEBAR_W
 }
 
 /// The modal over a dimmed window, while it is open.
@@ -213,6 +221,9 @@ pub fn view(s: &State) -> Option<El> {
                 .grow(1.0)
                 .min_h(0.0)
                 .scroll(scroll_spec())
+                // A page scrolled under its title fades there instead of being sliced.
+                .scroll_edge_fade(EDGE_FADE)
+                .scroll_margin(EDGE_FADE)
                 .child(body.key(format!("section-{}", s.section.key()))),
         ));
     let panel = row()
@@ -221,9 +232,6 @@ pub fn view(s: &State) -> Option<El> {
         .h(H)
         .max_w_frac(1.0)
         .max_h_frac(1.0)
-                // A page scrolled under its title fades there instead of being sliced.
-                .scroll_edge_fade(EDGE_FADE)
-                .scroll_margin(EDGE_FADE)
         .radius(radius::LG)
         .clip_rounded(12.0)
         .fill(color(p().bg))
@@ -238,7 +246,7 @@ pub fn view(s: &State) -> Option<El> {
             // Clear of the window buttons' strip in a small window.
             .pt(crate::chrome::TOP + 6.0)
             .pb(24.0)
-            .px(24.0)
+            .px(MARGIN)
             .child(crate::chrome::layer::panel(panel)),
     )
 }
