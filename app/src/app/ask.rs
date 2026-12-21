@@ -56,6 +56,12 @@ pub(crate) fn ask(s: &mut State, intent: Intent, tx: &mut Tx) {
             s.settings.font_family = family;
             s.changed(&[Key::FontFamily]);
         }
+        Intent::PickFoundFont => {
+            if let Some(family) = s.fonts.found(&s.settings.font_family) {
+                s.settings.font_family = family;
+                s.changed(&[Key::FontFamily]);
+            }
+        }
         Intent::SetNotify(notify) => {
             s.settings.notify = notify;
             s.changed(&[Key::Notifications]);
