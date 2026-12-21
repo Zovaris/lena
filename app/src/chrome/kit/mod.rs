@@ -5,4 +5,5 @@ pub mod empty;
 pub mod form;
 pub mod icons;
 pub mod layer;
+pub mod panel;
 pub mod text;

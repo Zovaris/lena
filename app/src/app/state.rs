@@ -178,7 +178,8 @@ impl State {
 
     /// Whether each pane shows its caption: on in the settings, not in Terminal only, and only
     /// where it adds something: with the tab row over the panes, a lone pane's caption would
-    /// repeat its tab, so it shows only once the tab is split. The git view always has one.
+    /// repeat its tab, so it shows only once the tab is split. The native panels (git, Docker,
+    /// system) always have one: it is their header.
     pub(crate) fn captions_shown(&self) -> bool {
         let tab = &self.tabs[self.active];
         let layout = &tab.layout;
@@ -187,10 +188,9 @@ impl State {
             .into_iter()
             .filter(|&id| layout.hidden != Some(id))
             .collect();
-        // The git view keeps its header (branch, pull request, layout) in its caption.
         let git = shown.iter().any(|&id| {
             tab.pane(id)
-                .is_some_and(|p| p.kind == panes::PaneKind::Tool(Tool::GitView))
+                .is_some_and(|p| matches!(p.kind, panes::PaneKind::Tool(t) if t.native()))
         });
         (self.settings.pane_captions || git) && !self.focus && (self.sidebar || shown.len() > 1 || git)
     }

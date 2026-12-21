@@ -31,8 +31,6 @@ const BAR_GAP: f32 = 1.0;
 /// A row of facts under a chart, and a row of the table.
 const FACT_H: f32 = 22.0;
 const ROW_H: f32 = 26.0;
-/// The key row at the foot.
-const KEYS_H: f32 = 28.0;
 const RAIL_W: f32 = 304.0;
 /// Narrower than this, the strip keeps three rows a column and the table drops its User and
 /// CPU time columns.
@@ -313,13 +311,7 @@ fn foot(m: &Monitor) -> El {
                 }
             }));
     }
-    let hint = |keys: &'static str, label: &'static str| {
-        row()
-            .gap(6.0)
-            .center_y()
-            .child(controls::keycap(keys))
-            .child(text(label).font(ui(12.0, 400.0)).color(color(p().dim)).max_lines(1))
-    };
+    let hint = controls::hint;
     let (hints, note) = match m.page {
         Page::Processes => (
             vec![
@@ -346,11 +338,7 @@ fn foot(m: &Monitor) -> El {
             crate::t!("sysmon.note.ports"),
         ),
     };
-    bar.h(KEYS_H)
-        .clip_rounded(0.0)
-        .children(hints)
-        .child(el().grow(1.0))
-        .child(text(note).font(ui(12.0, 400.0)).color(color(p().faint)).max_lines(1))
+    crate::chrome::panel::footer("system-keys", hints, Some(crate::chrome::panel::status(note)))
 }
 
 // ---- Units ----

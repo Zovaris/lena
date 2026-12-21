@@ -72,7 +72,11 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
         let Some(pane) = tab.pane(id) else { continue };
         let inner = if captions {
             let at = shown.iter().position(|&p| p == id).map_or(1, |i| i + 1);
-            body = body.child(chrome::caption::view(pane, rect, at, shown.len(), id == focus));
+            let extra = match pane.kind {
+                panes::PaneKind::Tool(Tool::Docker) => docker::view::caption(&s.docker),
+                _ => pane.git.as_deref().and_then(|g| gitview::caption(g, id, id == focus)),
+            };
+            body = body.child(chrome::caption::view(pane, rect, at, shown.len(), id == focus, extra));
             let h = theme::CAPTION_H;
             [rect[0], rect[1] + h, rect[2], (rect[3] - h).max(0.0)]
         } else {

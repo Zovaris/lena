@@ -15,10 +15,14 @@ use crate::panes::{Pane, PaneKind, Rect};
 use crate::tab::tilde;
 use crate::theme::{CAPTION_H, Rgb, color, p};
 
+/// What a native panel puts in its caption: the parts after the program, in place of the folder,
+/// and the parts before the position.
+pub type Extra = (Vec<El>, Vec<El>);
+
 /// The caption of `pane`, the `at`th of `of` panes in its tab, at `rect` (the pane's whole
-/// rectangle) in the body.
-pub fn view(pane: &Pane, rect: Rect, at: usize, of: usize, focused: bool) -> El {
-    let caption = row_view(pane, rect, at, of, focused);
+/// rectangle) in the body, with what a native panel adds (`extra`, see [`Extra`]).
+pub fn view(pane: &Pane, rect: Rect, at: usize, of: usize, focused: bool, extra: Option<Extra>) -> El {
+    let caption = row_view(pane, rect, at, of, focused, extra);
     if rect[1] <= 0.0 {
         return caption.window_drag();
     }
@@ -28,7 +32,7 @@ pub fn view(pane: &Pane, rect: Rect, at: usize, of: usize, focused: bool) -> El 
         .on_double_press(crate::chrome::ask(Intent::ZoomPane(id)))
 }
 
-fn row_view(pane: &Pane, rect: Rect, at: usize, of: usize, focused: bool) -> El {
+fn row_view(pane: &Pane, rect: Rect, at: usize, of: usize, focused: bool, extra: Option<Extra>) -> El {
     let pal = p();
     let (strong, soft) = if focused {
         (pal.fg, pal.dim)
@@ -69,16 +73,9 @@ fn row_view(pane: &Pane, rect: Rect, at: usize, of: usize, focused: bool) -> El 
         None
     };
     let id = pane.id;
-    // The git view puts its header here: the branch and upstream in place of the folder, and
-    // the pull request and layout button before the position.
-    let (context, extra) = match pane
-        .git
-        .as_deref()
-        .and_then(|g| crate::gitview::caption(g, id, focused))
-    {
-        Some((left, right)) => (None, Some((left, right))),
-        None => (context, None),
-    };
+    // A native panel puts its header here: the git view its branch, upstream and pull request,
+    // Docker its context and how many containers run.
+    let context = if extra.is_some() { None } else { context };
     let (git_left, git_right) = extra.unwrap_or_default();
     row()
         .key(format!("caption-{id}"))
