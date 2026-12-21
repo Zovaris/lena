@@ -9,8 +9,9 @@ use ghostty_vt::{key, mouse};
 
 use crate::activity::Signal;
 use crate::blocks::Shown;
+use crate::process::Process;
 use crate::term::{
-    Batch, BlockText, Find, Found, KeyInput, Mark, MouseInput, PlainRow, Scroll, TextSpan, Viewport, WheelInput,
+    Batch, BlockText, Find, Found, KeyInput, Mark, MouseInput, PlainRow, Scroll, Sent, TextSpan, Viewport, WheelInput,
 };
 
 /// The protocol version. It is part of the socket's name, so an app speaking another version
@@ -72,6 +73,17 @@ pub enum ClientMsg {
         size: Size,
         style: Style,
     },
+    /// Paste `text` into a session's agent, or nowhere (see [`crate::term::Delivery`]). Added
+    /// after the first servers of this protocol: it goes on a connection of its own, which they
+    /// close without reading on, so nothing is pasted and no session is touched.
+    Deliver {
+        id: u64,
+        text: String,
+        agent: String,
+        leader: Process,
+        /// Milliseconds since 1970.
+        until: u64,
+    },
     // On a stream, what `vt::Handle` asks of its terminal.
     Resize(Size),
     Key(KeyInput),
@@ -122,6 +134,8 @@ pub enum ServerMsg {
         text: Option<String>,
     },
     Pong(u64),
+    /// What became of a [`ClientMsg::Deliver`].
+    Delivered(Sent),
     /// The shell ended; the session is gone.
     Exited,
 }

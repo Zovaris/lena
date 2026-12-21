@@ -57,6 +57,7 @@ The first frame on every connection is `Hello { protocol, build }`; the server a
 | `Kill(id)`                           | `Done`                                       |
 | `Spawn { argv, cwd, size, style }`   | `Attached { id, pid }`, then the stream      |
 | `Attach { id, size, style }`         | `Attached { id, pid }` or `Error`, then the stream |
+| `Deliver { id, text, agent, leader, until }` | `Delivered(outcome)`            |
 
 On a stream, the client sends what `vt::Handle` sends to its terminal thread (`Key`, `Text`,
 `Paste`, `Mouse`, `Wheel`, `Resize`, `Scroll`, `Find`, `Repaint`, `Clear`, `Read`, `Rerun`),
@@ -64,6 +65,13 @@ plus `Style` (theme and font size, which the server's rows are colored and sized
 `Ping` and `Kill`. The server sends `Batch` (the changed rows, cursor, viewport, search marks,
 command blocks, activity signals, and whether the app asked for mouse reports), `ReadReply`,
 `Pong`, and `Exited` when the shell ends.
+
+`Deliver` is Send to agent: the server pastes the text while the process that `leader` and `agent`
+name holds the session's terminal, and answers what became of it (see `app/src/term/deliver.rs`).
+It was added within protocol 1. A server from before it does not know the request and closes the
+connection, which is why it goes on one of its own: the session and its attachment are not
+touched, nothing is pasted, and the app says that the server is too old. It never falls back to
+`Paste`. That server leaves once its last shell ends, and the next one can deliver.
 
 Attaching to a session that another window holds takes it over: the old stream is closed.
 Attaching asks for a full repaint, so the new client gets every row at once and the history

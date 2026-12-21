@@ -72,6 +72,12 @@ All notable changes to Lena are listed here. The format follows
   Desktop. Pick an engine first, with ↑↓ or a click; Return then installs that one. Without
   Homebrew, it opens the engine's website instead of running a `brew` command that cannot work.
 - The Docker panel's command for Kiri names its Homebrew tap, without which it found nothing.
+- Send to agent writes only while that agent holds the pane's terminal, checked by whoever owns
+  the terminal as it writes. Before, an agent that had just exited left the text to its shell,
+  which could run its lines. If the agent ends or stops reading midway, the unread rest is
+  discarded, and no line's end is written before the agent has read the line. When Lena cannot
+  confirm the agent (it runs over SSH or in tmux, it does not take pasted text, or the shells
+  are held by a session server from an earlier Lena) it sends nothing and says so.
 
 ### Changed
 

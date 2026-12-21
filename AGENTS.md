@@ -31,7 +31,7 @@
 - `gitview/`, `docker/`, `sysmon/`: the native panels.
 - `hosts/`, `passwords/`: SSH hosts and Keychain-backed passwords.
 - `mux/`: the session server that keeps shells alive between windows.
-- `services/`: background services (activity, bundle, notify, pr, probe, shell, sound, update).
+- `services/`: background services (activity, bundle, notify, pr, probe, process, shell, sound, update).
 - `paths.rs`: home folder and `~` helpers.
 - `bench.rs`: the headless frame-time benchmark.
 - `scenes/` and `tests/`: snapshot scenes (tooling only) and window-level tests.

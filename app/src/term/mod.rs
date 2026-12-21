@@ -6,6 +6,7 @@
 //! public surface under its old paths.
 
 mod cell;
+mod deliver;
 mod encode;
 mod handle;
 mod marks;
@@ -18,6 +19,9 @@ mod thread;
 mod types;
 
 pub use cell::{Cell, plain_row};
+#[cfg(all(test, target_os = "macos"))]
+pub(crate) use deliver::tests as deliver_tests;
+pub use deliver::{Delivery, LONGEST, START, Sent};
 pub use handle::Handle;
 pub(crate) use handle::Parts;
 pub use pty::{DEFAULT_SCALE, spawn, start_dir};

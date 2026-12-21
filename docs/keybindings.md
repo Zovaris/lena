@@ -75,7 +75,7 @@ share. Shortcuts for this app's own features go on ⇧⌘ letters none of them u
 | ⇧⌘U | Copy the last command's output |
 | ⇧⌘Y | Copy the last command |
 | ⇧⌘R | Re-run the last command |
-| ⌥⌘↩ | Send the picked block (or the last command) with its output to an agent, without Return |
+| ⌥⌘↩ | Send the picked block (or the last command) with its output to an agent, without Return; not to one over SSH or in tmux |
 | ⌘K | Clear screen and scrollback |
 
 ## Line editing

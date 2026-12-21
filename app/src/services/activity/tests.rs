@@ -22,6 +22,43 @@ fn agents_are_found_by_name_path_or_wrapper_args() {
 }
 
 #[test]
+fn an_agent_itself_is_not_a_program_that_names_one() {
+    let itself = |command: &str| agent_itself(&command.split_whitespace().collect::<Vec<_>>());
+    for (command, agent) in [
+        ("claude --resume", "claude"),
+        ("/Users/me/.local/share/claude/versions/2.1.326", "claude"),
+        (
+            "node /opt/homebrew/lib/node_modules/@openai/codex/bin/codex.js",
+            "codex",
+        ),
+        ("node --no-warnings /opt/homebrew/bin/gemini", "gemini"),
+        ("/opt/homebrew/bin/python3.13 -m aider", "aider"),
+        (
+            "/opt/Python.app/Contents/MacOS/Python /Users/me/.local/bin/aider",
+            "aider",
+        ),
+        ("/bin/bash /usr/local/bin/claude", "claude"),
+    ] {
+        assert_eq!(itself(command), Some(agent), "{command}");
+    }
+    for command in [
+        "ssh pi",
+        "ssh box claude",
+        "tmux attach -t claude",
+        "vim claude",
+        "less /Users/me/.claude/settings.json",
+        "caffeinate claude",
+        "-zsh",
+        "bash",
+        "bash --rcfile /Users/pi/rc",
+        "zsh /Users/pi/build.sh",
+    ] {
+        assert_eq!(itself(command), None, "{command}");
+    }
+    assert_eq!(agent_itself(&[""; 0]), None);
+}
+
+#[test]
 fn the_same_agent_started_again_is_another_run() {
     let at = |pid| Place {
         process: Some(Process { pid, started: 7 }),

@@ -77,6 +77,8 @@ pub struct State {
     pub(crate) notice: Option<(String, std::time::Instant)>,
     /// The toasts at the bottom right: notices from panes out of sight.
     pub(crate) toasts: chrome::toast::Toasts,
+    /// Text on its way to agents, until it is known whether it got there.
+    pub(crate) sending: Vec<crate::blocks::send::Sending>,
     /// The installed monospaced fonts, listed when the font picker first shows.
     pub(crate) fonts: crate::fonts::Fonts,
 }
@@ -425,6 +427,7 @@ pub(crate) fn init() -> State {
         notice: None,
         toasts: Default::default(),
         // Scenes and tests offer the same fonts on every Mac.
+        sending: Vec::new(),
         fonts: crate::fonts::Fonts::fixed(&[theme::FAMILY, "Menlo", "SF Mono"]),
     };
     s.groups.sync(&mut s.tabs);

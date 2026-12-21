@@ -30,6 +30,20 @@ impl ClientMsg {
                 .style(style)
                 .bool(*integrate),
             ClientMsg::Attach { id, size, style } => e.u8(4).u64(*id).size(*size).style(style),
+            ClientMsg::Deliver {
+                id,
+                text,
+                agent,
+                leader,
+                until,
+            } => e
+                .u8(5)
+                .u64(*id)
+                .str(text)
+                .str(agent)
+                .u32(leader.pid)
+                .u64(leader.started)
+                .u64(*until),
             ClientMsg::Resize(size) => e.u8(10).size(*size),
             ClientMsg::Key(k) => e
                 .u8(11)
@@ -103,6 +117,16 @@ impl ClientMsg {
                 id: d.u64()?,
                 size: d.size()?,
                 style: d.style()?,
+            },
+            5 => ClientMsg::Deliver {
+                id: d.u64()?,
+                text: d.str()?,
+                agent: d.str()?,
+                leader: Process {
+                    pid: d.u32()?,
+                    started: d.u64()?,
+                },
+                until: d.u64()?,
             },
             10 => ClientMsg::Resize(d.size()?),
             11 => ClientMsg::Key(KeyInput {
@@ -218,6 +242,16 @@ impl ServerMsg {
             ServerMsg::Exited => {
                 e.u8(8);
             }
+            ServerMsg::Delivered(sent) => {
+                e.u8(9).u8(match sent {
+                    Sent::Done => 0,
+                    Sent::Partly => 1,
+                    Sent::Gone => 2,
+                    Sent::Unconfirmed => 3,
+                    Sent::NoPaste => 4,
+                    Sent::OldServer => 5,
+                });
+            }
         }
         e.0
     }
@@ -260,6 +294,15 @@ impl ServerMsg {
             },
             7 => ServerMsg::Pong(d.u64()?),
             8 => ServerMsg::Exited,
+            9 => ServerMsg::Delivered(match d.u8()? {
+                0 => Sent::Done,
+                1 => Sent::Partly,
+                2 => Sent::Gone,
+                3 => Sent::Unconfirmed,
+                4 => Sent::NoPaste,
+                5 => Sent::OldServer,
+                _ => return Err(bad("unknown delivery")),
+            }),
             _ => return Err(bad("unknown reply")),
         };
         d.end()?;
