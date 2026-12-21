@@ -233,6 +233,8 @@ fn parts(s: &State, items: Items, panel: bool, now: Instant) -> Vec<Part> {
     }
 
     if on(Item::Agent)
+        && !s.sidebar
+        && !panel
         && let Some(part) = agent(s, now)
     {
         out.push(part);
@@ -627,7 +629,12 @@ mod tests {
 
     #[test]
     fn a_wide_bar_shows_every_part_with_something_to_say() {
-        let rt = render(all_scene, 2000.0);
+        // Without the sidebar, which would already say the waiting agent.
+        let bare = |s: &mut State| {
+            all_scene(s);
+            s.sidebar = false;
+        };
+        let rt = render(bare, 2000.0);
         for key in [
             "cwd",
             "git",

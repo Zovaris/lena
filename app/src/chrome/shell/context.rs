@@ -1,12 +1,14 @@
 //! The context panel on the right of the Full layout: what the focused tab is about, calmly. On
 //! top, while an agent waits, a "needs you" block with its question and buttons that answer it.
-//! Under it, while any agent has run, the Agents section lists every one of them (see
-//! `agents`). Then one section per subject, each with one header and at most three rows, separated by space
-//! alone: Git (branch, changes, pull request, commits ahead of and behind the upstream) or the
-//! SSH host, Docker (running containers and the ports they publish),
+//! Under it, while any agent has run and the sidebar (which already shows every agent) is hidden,
+//! the Agents section lists every one of them (see `agents`). Then one section per subject, each
+//! with one header, separated by space alone: Git (branch, changes, pull request, commits ahead of
+//! and behind the upstream) or the SSH host, Docker (every running container and the ports it
+//! publishes),
 //! System (CPU, memory and battery with meters) and Network (the Tailscale and local addresses,
 //! masked when the settings hide them). A section with nothing to say is not drawn. It reads only
-//! what the probe and the activity tracker already sampled, so drawing it runs no command.
+//! what the probe and the activity tracker already sampled, so drawing it runs no command. When
+//! the sections are taller than the window, the body scrolls and its cut edge fades out.
 
 use crate::chrome::Surface;
 use rune::{El, Icon, el, icon, row, text};
@@ -305,7 +307,7 @@ pub fn view(s: &State) -> El {
                         .py(16.0)
                         .gap(28.0)
                         .children(needs_you(tab.activity()))
-                        .children(crate::chrome::agents::section(s))
+                        .children((!s.sidebar).then(|| crate::chrome::agents::section(s)).flatten())
                         .children(sections.into_iter().map(section)),
                 ),
         )
