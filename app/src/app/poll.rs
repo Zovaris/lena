@@ -170,15 +170,28 @@ pub(crate) fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
         }
     }
     changed |= track(s);
-    if let Some(due) = s.toasts.next_due(std::time::Instant::now()) {
-        tx.wake_after(due + Duration::from_millis(10));
-    }
-    if s.notice
-        .as_ref()
-        .is_some_and(|(_, until)| std::time::Instant::now() >= *until)
-    {
+    let now = std::time::Instant::now();
+    if s.notice.as_ref().is_some_and(|(_, until)| now >= *until) {
         s.notice = None;
         changed = true;
+    }
+    // Wake when the next toast, notice or git view toast is due to go: nothing else may wake
+    // an idle window, and they would stay on screen until something did.
+    let due = [
+        s.toasts.next_due(now),
+        s.notice.as_ref().map(|(_, until)| until.saturating_duration_since(now)),
+    ]
+    .into_iter()
+    .chain(
+        s.tabs
+            .iter()
+            .flat_map(|t| &t.panes)
+            .map(|p| p.git.as_ref().and_then(|g| g.toast_due())),
+    )
+    .flatten()
+    .min();
+    if let Some(due) = due {
+        tx.wake_after(due + Duration::from_millis(10));
     }
     changed |= super::groups::end_rename(s) | s.groups.sync(&mut s.tabs);
     match s.updater.poll() {
