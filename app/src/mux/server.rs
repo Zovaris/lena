@@ -8,7 +8,7 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, sync_channel};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use super::proto::{self, ClientMsg, Info, ServerMsg, Size, Style};
@@ -52,6 +52,21 @@ pub(super) struct Shared {
     clients: AtomicUsize,
     /// Held while a session starts: the theme and shell-integration switches are process-wide.
     spawning: Mutex<()>,
+    /// Counts the sessions that ended and the connections that closed, so the idle watch sleeps
+    /// until the server may have emptied instead of looking every so often.
+    left: (Mutex<u64>, Condvar),
+}
+
+impl Shared {
+    fn empty(&self) -> bool {
+        self.sessions.lock_or_recover().is_empty() && self.clients.load(Ordering::Acquire) == 0
+    }
+
+    /// Tells the idle watch that a session ended or a connection closed.
+    fn left(&self) {
+        *self.left.0.lock_or_recover() += 1;
+        self.left.1.notify_all();
+    }
 }
 
 /// Binds the socket at `path` for this user only. Fails with `AddrInUse` when a server already
@@ -94,13 +109,25 @@ fn serve_with(listener: UnixListener, idle: Option<(Duration, PathBuf)>, shared:
     if let Some((idle, path)) = idle {
         let shared = shared.clone();
         std::thread::spawn(move || {
-            let mut quiet = Duration::ZERO;
-            let tick = Duration::from_millis(500);
+            let mut left = shared.left.0.lock_or_recover();
             loop {
-                std::thread::sleep(tick);
-                let empty = shared.sessions.lock_or_recover().is_empty() && shared.clients.load(Ordering::Acquire) == 0;
-                quiet = if empty { quiet + tick } else { Duration::ZERO };
-                if quiet >= idle {
+                let seen = *left;
+                if !shared.empty() {
+                    left = shared
+                        .left
+                        .1
+                        .wait_while(left, |n| *n == seen)
+                        .unwrap_or_else(|e| e.into_inner());
+                    continue;
+                }
+                // Empty: wait out `idle`, starting over whenever something leaves meanwhile.
+                let (guard, wait) = shared
+                    .left
+                    .1
+                    .wait_timeout_while(left, idle, |n| *n == seen)
+                    .unwrap_or_else(|e| e.into_inner());
+                left = guard;
+                if wait.timed_out() && shared.empty() {
                     let _ = std::fs::remove_file(&path);
                     std::process::exit(0);
                 }
@@ -121,6 +148,7 @@ fn serve_with(listener: UnixListener, idle: Option<(Duration, PathBuf)>, shared:
                 eprintln!("lena mux-server: {e}");
             }
             shared.clients.fetch_sub(1, Ordering::AcqRel);
+            shared.left();
         });
     }
 }
@@ -286,6 +314,7 @@ fn forward(shared: &Shared, s: &Session, wake: &std::sync::mpsc::Receiver<()>) {
         }
     }
     shared.sessions.lock_or_recover().remove(&s.id);
+    shared.left();
     let mut client = s.client.lock_or_recover();
     if let Some((_, stream)) = client.as_mut() {
         let _ = proto::send_server(stream, &ServerMsg::Exited);
