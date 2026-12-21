@@ -34,7 +34,7 @@ pub fn page(v: &View, id: PaneId, w: f32, h: f32) -> Option<El> {
         .unwrap_or_else(|| crate::t!("git.state.this-folder").into());
     let body = match v.health {
         Health::Ready => return None,
-        Health::Loading => rune::col().child(label(crate::t!("git.state.reading"), 12.0, p().faint)),
+        Health::Loading => crate::chrome::empty::loading("git-loading", crate::t!("git.state.reading")),
         Health::NoGit => missing(
             id,
             &glyphs::TRIANGLE_ALERT,

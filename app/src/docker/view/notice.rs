@@ -134,7 +134,7 @@ pub(super) fn empty(size: (f32, f32)) -> El {
 
 pub(super) fn checking(size: (f32, f32)) -> El {
     centered(
-        rune::col().child(label(crate::t!("docker.checking"), 12.0, p().faint)),
+        crate::chrome::empty::loading("docker-checking", crate::t!("docker.checking")),
         size,
     )
 }
