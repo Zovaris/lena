@@ -1,12 +1,14 @@
 //! The context panel on the right of the Full layout: what the focused tab is about, calmly. On
 //! top, while an agent waits, a "needs you" block with its question and buttons that answer it.
-//! Under it, while any agent has run, the Agents section lists every one of them (see
-//! `agents`). Then one section per subject, each with one header and at most three rows, separated by space
-//! alone: Git (branch, changes, pull request, commits ahead of and behind the upstream) or the
-//! SSH host, Docker (running containers and the ports they publish),
+//! Under it, while any agent has run and the sidebar (which already shows every agent) is hidden,
+//! the Agents section lists every one of them (see `agents`). Then one section per subject, each
+//! with one header, separated by space alone: Git (branch, changes, pull request, commits ahead of
+//! and behind the upstream) or the SSH host, Docker (every running container and the ports it
+//! publishes),
 //! System (CPU, memory and battery with meters) and Network (the Tailscale and local addresses,
 //! masked when the settings hide them). A section with nothing to say is not drawn. It reads only
-//! what the probe and the activity tracker already sampled, so drawing it runs no command.
+//! what the probe and the activity tracker already sampled, so drawing it runs no command. When
+//! the sections are taller than the window, the body scrolls and its cut edge fades out.
 
 use crate::chrome::Surface;
 use rune::{El, Icon, el, icon, row, text};
@@ -38,12 +40,13 @@ pub fn toggle(s: &mut State) {
     s.changed(&[Key::ContextPanel]);
 }
 
-/// How a value is colored: greys, but for what needs you and for a remote host.
+/// How a value is colored: greys, but for what needs you, what failed and a remote host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ink {
     Fg,
     Dim,
     Warn,
+    Error,
     Ssh,
 }
 
@@ -54,6 +57,7 @@ impl Ink {
             Ink::Fg => pal.fg,
             Ink::Dim => pal.dim,
             Ink::Warn => pal.warn,
+            Ink::Error => pal.ansi[1],
             Ink::Ssh => pal.ssh,
         }
     }
@@ -122,7 +126,7 @@ pub fn sections(place: &Place, system: &System, show_ip: bool, tailnet: Option<&
                 Some(pr.status().into()),
             );
             if failing {
-                f.ink = Ink::Warn;
+                f.ink = Ink::Error;
             }
             facts.push(f);
         }
@@ -143,9 +147,9 @@ pub fn sections(place: &Place, system: &System, show_ip: bool, tailnet: Option<&
             facts: system
                 .ports
                 .iter()
-                .take(3)
                 .map(|(name, ports)| {
-                    let mut f = label("context-container", name.clone(), Some(ports.clone()));
+                    let ports = (!ports.is_empty()).then(|| ports.clone());
+                    let mut f = label("context-container", name.clone(), ports);
                     (f.mono, f.ink) = (true, Ink::Fg);
                     f
                 })
@@ -294,7 +298,8 @@ pub fn view(s: &State) -> El {
                 .grow(1.0)
                 .min_h(0.0)
                 .scroll(rune::ScrollSpec::default())
-                .scroll_edge_fade(12.0)
+                // Wide enough that a section cut at the bottom edge reads as "more below".
+                .scroll_edge_fade(40.0)
                 .child(
                     rune::col()
                         .w_full()
@@ -302,7 +307,7 @@ pub fn view(s: &State) -> El {
                         .py(16.0)
                         .gap(28.0)
                         .children(needs_you(tab.activity()))
-                        .children(crate::chrome::agents::section(s))
+                        .children((!s.sidebar).then(|| crate::chrome::agents::section(s)).flatten())
                         .children(sections.into_iter().map(section)),
                 ),
         )
@@ -420,7 +425,11 @@ fn line(f: Fact) -> El {
                 // Addresses and numbers in mono; notes ("2 modified, 1 new") in the UI font.
                 let numeric = v.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | '•' | ':'));
                 let font = if numeric { mono(12.5, 400.0) } else { ui(12.0, 400.0) };
-                let ink = if numeric { p().dim } else { p().faint };
+                let ink = match f.ink {
+                    Ink::Error => p().ansi[1],
+                    _ if numeric => p().dim,
+                    _ => p().faint,
+                };
                 text(v).font(font).color(color(ink)).max_lines(1).truncate_head()
             }));
         }
@@ -456,7 +465,11 @@ mod tests {
                 charging: false,
             }),
             containers: Some(3),
-            ports: vec![("db".into(), "5432".into())],
+            ports: vec![
+                ("db".into(), "5432".into()),
+                ("worker".into(), String::new()),
+                ("cache".into(), "6379".into()),
+            ],
             network: Network {
                 local: Some("192.168.1.23".into()),
                 tailscale: Some("100.101.7.42".into()),
@@ -512,14 +525,27 @@ mod tests {
         let secs = sections(&Place::default(), &system(), false, None);
         let docker = secs.iter().find(|s| s.title == "Docker").unwrap();
         assert_eq!(docker.note.as_deref(), Some("3 running"));
-        assert_eq!(lefts(&secs, "Docker"), ["db"]);
-        assert_eq!(rights(&secs, "Docker"), ["5432"]);
+        assert_eq!(lefts(&secs, "Docker"), ["db", "worker", "cache"]);
+        assert_eq!(rights(&secs, "Docker"), ["5432", "6379"]);
         assert_eq!(lefts(&secs, "System"), ["CPU", "Battery"]);
         let battery = &secs.iter().find(|s| s.title == "System").unwrap().facts[1];
         assert_eq!((battery.ink, battery.meter), (Ink::Warn, Some(0.15)));
         assert_eq!(rights(&secs, "Network"), [statusbar::MASK, statusbar::MASK]);
         let shown = sections(&Place::default(), &system(), true, None);
         assert_eq!(rights(&shown, "Network"), ["100.101.7.42", "192.168.1.23"]);
+    }
+
+    #[test]
+    fn failing_checks_read_in_the_error_color() {
+        let mut place = repo();
+        place.git.as_mut().unwrap().pr = Some(crate::pr::Pr {
+            number: 128,
+            state: crate::pr::State::Open,
+            checks: crate::pr::Checks::Failing,
+        });
+        let secs = sections(&place, &System::default(), true, None);
+        let pr = secs[0].facts.iter().find(|f| f.key == "context-pr").unwrap();
+        assert_eq!(pr.ink, Ink::Error);
     }
 
     #[test]

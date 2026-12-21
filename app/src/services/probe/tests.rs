@@ -117,13 +117,15 @@ fn git_reads_the_branch_and_changes() {
 }
 
 #[test]
-fn docker_ports_keep_published_host_ports() {
+fn docker_ports_list_every_container_with_its_host_ports() {
     let ps = "db\t0.0.0.0:5432->5432/tcp, :::5432->5432/tcp\nworker\t\nweb\t0.0.0.0:3000->80/tcp, 0.0.0.0:3001->443/tcp\ncache\t6379/tcp\n";
     assert_eq!(
         docker_ports(ps),
         [
             ("db".to_string(), "5432".to_string()),
-            ("web".into(), "3000, 3001".into())
+            ("worker".into(), String::new()),
+            ("web".into(), "3000, 3001".into()),
+            ("cache".into(), String::new())
         ]
     );
 }
