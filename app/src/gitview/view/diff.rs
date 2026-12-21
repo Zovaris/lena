@@ -1,5 +1,7 @@
 //! The selected file's diff in the list layout: its header, then unified or side-by-side rows.
 
+use std::ops::Range;
+
 use crate::chrome::tokens::font;
 use rune::{El, Tx, WheelEvent, el, row, text};
 
@@ -7,8 +9,11 @@ use crate::State;
 use crate::chrome::controls::{Segment, segmented};
 use crate::chrome::{icons, mono};
 use crate::gitview::git::{File, Section};
-use crate::gitview::look::{LINE, Offer, counts, diff_line, glyph, gutter, hunk_header, keep_in_sight, label};
-use crate::gitview::{Focus, Pair, Row, View};
+use crate::gitview::look::{
+    LINE, Offer, counts, diff_line, glyph, gutter, hunk_header, label, side_line, side_text_w, text_w,
+};
+use crate::gitview::wrap::in_sight;
+use crate::gitview::{Focus, Pair, Row, Sight, View};
 use crate::panes::PaneId;
 use crate::theme::{color, p};
 
@@ -67,8 +72,8 @@ pub(super) fn diff(v: &View, id: PaneId, w: f32, h: f32) -> El {
         );
     }
     let lines_h = h - DIFF_HEAD;
-    let fit = (lines_h / LINE).floor().max(1.0) as usize;
-    v.diff_fit.set(fit);
+    // Whole lines only.
+    let fit = (lines_h / LINE).floor().max(1.0);
     let max_no = d
         .hunks
         .iter()
@@ -79,17 +84,22 @@ pub(super) fn diff(v: &View, id: PaneId, w: f32, h: f32) -> El {
     let focused = v.focus == Focus::Diff;
     let range = v.anchor.map(|a| (a.min(v.cursor), a.max(v.cursor)));
     let lit = |i: usize| i == v.cursor || range.is_some_and(|(a, b)| (a..=b).contains(&i));
-    let len = if split { v.pairs.len() } else { v.rows.len() };
-    let cursor_at = if split { cursor_pair(v).unwrap_or(0) } else { v.cursor };
+    let half = ((w - 1.0) / 2.0).floor();
+    v.sight.set(Sight {
+        text_w: if split { side_text_w(half, gw) } else { text_w(w, gw) },
+        h: fit * LINE,
+        split,
+    });
+    let tall = v.diff_rows();
     let top = if v.follow.get() {
         // A little room below the cursor, as an editor keeps.
-        let margin = 3.min(fit / 4);
-        let want = keep_in_sight(v.diff_top.get(), cursor_at, fit.saturating_sub(margin).max(1));
-        want.min(len.saturating_sub(fit))
+        let margin = (fit / 4.0).floor().min(3.0) * LINE;
+        tall.follow(v.diff_top.get(), v.cursor_row(), fit * LINE, margin)
     } else {
-        v.diff_top.get().min(len.saturating_sub(1))
+        tall.clamp(v.diff_top.get()).min(tall.last_top(fit * LINE))
     };
     v.diff_top.set(top);
+    let drawn = in_sight(&tall, top, fit * LINE);
     let staged = file.section == Section::Staged;
     let cursor_hunk = v.rows.get(v.cursor).map(|r| r.hunk);
     let offer = |hunk: usize| match v.picked_lines() {
@@ -102,8 +112,8 @@ pub(super) fn diff(v: &View, id: PaneId, w: f32, h: f32) -> El {
     };
     let mut lines = rune::col().key("git-lines").w(w).h(lines_h).clip_rounded(0.0);
     if split {
-        let half = ((w - 1.0) / 2.0).floor();
-        for (k, pair) in v.pairs.iter().enumerate().skip(top).take(fit) {
+        for (k, sub) in drawn {
+            let pair = &v.pairs[k];
             let row_of = |line: Option<usize>| line.and_then(|l| v.row_of(pair.hunk, Some(l)));
             let on = !pair.header && [pair.left, pair.right].into_iter().any(|l| row_of(l).is_some_and(lit));
             let target = row_of(pair.right.or(pair.left));
@@ -114,14 +124,16 @@ pub(super) fn diff(v: &View, id: PaneId, w: f32, h: f32) -> El {
                 pair,
                 half,
                 gw,
+                sub,
                 on && focused,
                 target,
                 offer(pair.hunk),
             ));
         }
     } else {
-        for (i, r) in v.rows.iter().enumerate().skip(top).take(fit) {
-            lines = lines.child(unified_row(v, id, i, *r, w, gw, lit(i), focused, offer(r.hunk)));
+        for (i, sub) in drawn {
+            let r = v.rows[i];
+            lines = lines.child(unified_row(v, id, i, r, w, gw, sub, lit(i), focused, offer(r.hunk)));
         }
     }
     if d.truncated {
@@ -132,15 +144,6 @@ pub(super) fn diff(v: &View, id: PaneId, w: f32, h: f32) -> El {
         );
     }
     col.child(lines)
-}
-
-/// The side-by-side row holding the cursor.
-pub(super) fn cursor_pair(v: &View) -> Option<usize> {
-    let r = v.rows.get(v.cursor)?;
-    v.pairs.iter().position(|p| {
-        p.hunk == r.hunk
-            && (r.line.is_none() && p.header || r.line.is_some() && (p.left == r.line || p.right == r.line))
-    })
 }
 
 /// Where a file stands, as the diff's header says it.
@@ -235,6 +238,7 @@ pub(super) fn unified_row(
     r: Row,
     w: f32,
     gw: f32,
+    sub: Range<usize>,
     lit: bool,
     focused: bool,
     offer: Offer,
@@ -242,16 +246,11 @@ pub(super) fn unified_row(
     let Some((_, d)) = &v.diff else { return el() };
     let hunk = &d.hunks[r.hunk];
     let press = move |s: &mut State| with(s, id, |v| v.click_row(i));
-    let base = row()
-        .key(format!("git-row-{i}"))
-        .w(w)
-        .h(LINE)
-        .center_y()
-        .on_press(press);
+    let base = row().key(format!("git-row-{i}")).on_press(press);
     let Some(l) = r.line else {
-        return hunk_header(base, &hunk.header, lit && focused, offer, w);
+        return hunk_header(base.w(w).h(LINE), &hunk.header, lit && focused, offer, w);
     };
-    diff_line(base, &hunk.lines[l], gw, lit, focused)
+    diff_line(base, &hunk.lines[l], gw, w, sub, lit, focused)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -262,13 +261,15 @@ pub(super) fn pair_row(
     pair: &Pair,
     half: f32,
     gw: f32,
+    sub: Range<usize>,
     lit: bool,
     target: Option<usize>,
     offer: Offer,
 ) -> El {
     let Some((_, d)) = &v.diff else { return el() };
     let hunk = &d.hunks[pair.hunk];
-    let mut base = row().key(format!("git-pair-{k}")).h(LINE).center_y();
+    let h = LINE * sub.len() as f32;
+    let mut base = row().key(format!("git-pair-{k}")).h(h);
     if let Some(i) = target {
         base = base.on_press(move |s: &mut State| with(s, id, |v| v.click_row(i)));
     }
@@ -280,23 +281,11 @@ pub(super) fn pair_row(
         }
         return hunk_header(base.w(half * 2.0 + 1.0), &hunk.header, on, offer, half * 2.0 + 1.0);
     }
-    let side = |line: Option<usize>, old: bool| {
-        let mut cell = row().w(half).h(LINE).center_y().clip_rounded(0.0);
-        if let Some(l) = line {
-            let line = &hunk.lines[l];
-            let (tint, _, ink) = crate::gitview::look::look(line.kind);
-            cell = cell
-                .child(crate::gitview::look::number(if old { line.old } else { line.new }, gw))
-                .child(crate::gitview::look::content(line, ink, tint));
-            if let Some(t) = tint {
-                cell = cell.fill(color(t).alpha(if lit { 0.22 } else { 0.12 }));
-            }
-        } else {
-            cell = cell.fill(color(p().bar));
-        }
-        cell
+    let side = |line: Option<usize>, old: bool| match line {
+        Some(l) => side_line(&hunk.lines[l], old, gw, half, sub.clone(), lit),
+        None => el().w(half).h(h).fill(color(p().bar)),
     };
     base.child(side(pair.left, true))
-        .child(el().w(1.0).h(LINE).fill(color(p().line)))
+        .child(el().w(1.0).h(h).fill(color(p().line)))
         .child(side(pair.right, false))
 }

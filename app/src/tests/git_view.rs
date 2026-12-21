@@ -271,3 +271,70 @@ fn a_narrow_git_pane_shows_the_list_or_what_it_opens() {
     click(&mut rt, &back);
     assert!(rt.presented("git-pr-open").is_none());
 }
+
+#[test]
+fn a_wrapped_line_is_one_row_and_side_by_side_rows_stay_level() {
+    let height = |rt: &Runtime<State>, key: &str| rect(rt, key)[3];
+    let line = gitview::look::LINE;
+    let mut rt = git_pane("git-long", 300.0, 600.0);
+    click(&mut rt, "git-file-3");
+    assert!(
+        height(&rt, "git-row-2") >= line * 4.0,
+        "the long line takes several rows"
+    );
+    let mut bottom = rect(&rt, "git-row-0")[1];
+    for i in 0..5 {
+        let [_, y, _, h] = rect(&rt, &format!("git-row-{i}"));
+        assert!((y - bottom).abs() < 0.5, "row {i} starts where the last one ends");
+        bottom = y + h;
+    }
+    // A press on a wrapped part picks the whole line.
+    let [x, y, _, h] = rect(&rt, "git-row-3");
+    rt.pointer_down(x + 100.0, y + h - 4.0);
+    rt.pointer_up(x + 100.0, y + h - 4.0);
+    rt.frame(0.2);
+    assert_eq!(git(&rt).cursor, 3);
+
+    let rt = git_frame("git-long-split");
+    assert!(git(&rt).sight.get().split);
+    let mut bottom = rect(&rt, "git-pair-0")[1];
+    for k in 0..git(&rt).pairs.len() {
+        let [_, y, _, h] = rect(&rt, &format!("git-pair-{k}"));
+        assert!((y - bottom).abs() < 0.5, "pair {k} starts where the last one ends");
+        assert!(h >= line - 0.5);
+        bottom = y + h;
+    }
+}
+
+#[test]
+fn the_keys_reach_the_end_of_a_line_taller_than_the_pane() {
+    let mut rt = git_pane("git-long", 300.0, 260.0);
+    click(&mut rt, "git-file-3");
+    let (first, last) = (git(&rt).cursor, git(&rt).rows.len() - 1);
+    let mut seen = std::collections::HashSet::new();
+    for step in 0..200 {
+        let v = git(&rt);
+        for (row, lines) in gitview::wrap::in_sight(&v.diff_rows(), v.diff_top.get(), v.sight.get().h) {
+            seen.extend(lines.map(|l| (row, l)));
+        }
+        if v.cursor == last {
+            break;
+        }
+        rt.update(|s, _| {
+            let git = s.tabs[s.active].focused_mut().git.as_mut().unwrap();
+            git.on_key(&rune::KeyEvent {
+                key: rune::Key::Down,
+                mods: Default::default(),
+            });
+        });
+        rt.frame(0.1 * f64::from(step + 2));
+    }
+    let v = git(&rt);
+    assert_eq!(v.cursor, last);
+    let rows = v.diff_rows();
+    for row in first..rows.len {
+        for l in 0..(rows.size)(row).0 {
+            assert!(seen.contains(&(row, l)), "line {l} of row {row} was in sight");
+        }
+    }
+}

@@ -6,13 +6,15 @@
 //! in History and beside a clean tree.
 
 mod draw;
+mod rows;
 
 pub use draw::{commit_files, view};
+pub use rows::{commit_row, commit_rows};
 
 use rune::{Key, KeyEvent};
 
 use super::git::{Diff, File, Kind, Section};
-use super::look::LINE;
+use super::wrap::Top;
 use super::{FileKey, Focus, View, key_of};
 
 /// A file header's height.
@@ -33,13 +35,6 @@ impl SRow {
     pub fn file(self) -> usize {
         match self {
             SRow::File(i) | SRow::Hunk(i, _) | SRow::Line(i, ..) | SRow::Note(i) => i,
-        }
-    }
-
-    fn height(self) -> f32 {
-        match self {
-            SRow::File(_) => HEAD,
-            _ => LINE,
         }
     }
 }
@@ -189,11 +184,33 @@ impl View {
         self.ask_discard(&file, Some(&diff), lines);
     }
 
+    /// Moves the stream's cursor by `by` rows; in a line taller than the view, first scrolls
+    /// through the rest of it.
     fn move_stream(&mut self, by: isize) {
         let n = self.stream.len();
-        if n > 0 {
+        if n > 0 && !self.scroll_through_stream(by) {
             self.s_cursor = (self.s_cursor as isize + by).clamp(0, n as isize - 1) as usize;
         }
+    }
+
+    /// Moves the stream's cursor by about `lines` lines as drawn.
+    fn page_stream(&mut self, lines: isize) {
+        if self.scroll_through_stream(lines) {
+            return;
+        }
+        let to = self.stream_rows().step(Top::row(self.s_cursor), lines).row;
+        if to == self.s_cursor {
+            self.move_stream(lines.signum());
+        } else {
+            self.s_cursor = to;
+        }
+    }
+
+    fn scroll_through_stream(&self, by: isize) -> bool {
+        let to = self
+            .stream_rows()
+            .through(self.s_top.get(), self.s_cursor, self.sight.get().h, by);
+        to.map(|to| self.s_top.set(to)).is_some()
     }
 
     /// Moves to the next or previous file or hunk header.
@@ -211,16 +228,16 @@ impl View {
     }
 
     pub(super) fn stream_key(&mut self, ev: &KeyEvent, ch: &str) -> bool {
-        let page = (self.s_fit.get() / 2).max(1) as isize;
+        let page = self.sight.get().half_page();
         self.focus = Focus::Diff;
         match (&ev.key, ch) {
             (Key::Escape, _) if self.s_anchor.is_some() => self.s_anchor = None,
             (Key::Down, _) | (_, "j") => self.move_stream(1),
             (Key::Up, _) | (_, "k") => self.move_stream(-1),
-            (_, "d" | "\u{4}") if ev.mods.ctrl => self.move_stream(page),
-            (_, "u" | "\u{15}") if ev.mods.ctrl => self.move_stream(-page),
-            (Key::PageDown, _) => self.move_stream(page * 2),
-            (Key::PageUp, _) => self.move_stream(-page * 2),
+            (_, "d" | "\u{4}") if ev.mods.ctrl => self.page_stream(page),
+            (_, "u" | "\u{15}") if ev.mods.ctrl => self.page_stream(-page),
+            (Key::PageDown, _) => self.page_stream(page * 2),
+            (Key::PageUp, _) => self.page_stream(-page * 2),
             (_, "g") => self.s_cursor = 0,
             (_, "G") => self.s_cursor = self.stream.len().saturating_sub(1),
             (_, "]" | "n") | (Key::Tab, _) => self.jump_stream(true),
@@ -246,6 +263,7 @@ impl View {
     pub fn click_stream(&mut self, k: usize) {
         self.s_cursor = k.min(self.stream.len().saturating_sub(1));
         self.s_anchor = None;
+        self.follow.set(false);
     }
 }
 

@@ -14,7 +14,7 @@ mod actions;
 pub use actions::serve;
 mod glyphs;
 mod keys;
-mod look;
+pub mod look;
 pub mod ops;
 mod prs;
 mod rows;
@@ -23,6 +23,7 @@ mod samples;
 pub(crate) mod states;
 mod stream;
 mod view;
+pub mod wrap;
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -46,6 +47,7 @@ use gh::{Act, Detail, Gh, Lists};
 use git::{Changed, Diff, File, Kind, Op, Section, Status, Way};
 use stream::SRow;
 use worker::{Ask, Link, News};
+use wrap::{Rows, Top};
 
 use crate::pr::Pr;
 
@@ -131,6 +133,24 @@ pub struct Pair {
     pub left: Option<usize>,
     pub right: Option<usize>,
     pub header: bool,
+}
+
+/// The room the diff in sight was last drawn in, which is what its rows wrap to.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Sight {
+    /// Points a line's text gets, on each side when `split`.
+    pub text_w: f32,
+    /// The height the rows scroll in.
+    pub h: f32,
+    /// Whether the diff is drawn side by side.
+    pub split: bool,
+}
+
+impl Sight {
+    /// Half the lines that fit, for the keys that move by half a page.
+    fn half_page(self) -> isize {
+        ((self.h / look::LINE / 2.0) as isize).max(1)
+    }
 }
 
 /// The commit message being written: Rune's text model, so the caret, selection, word moves
@@ -235,13 +255,12 @@ pub struct View {
     pub s_cursor: usize,
     pub s_anchor: Option<usize>,
     pub toggled: HashSet<FileKey>,
-    pub s_top: Cell<usize>,
-    pub s_fit: Cell<usize>,
+    pub s_top: Cell<Top>,
     /// The recent commits, the one selected in History, and the files of the one shown.
     pub log: Vec<git::Commit>,
     pub log_sel: usize,
     pub shown: Option<(String, Vec<Changed>)>,
-    pub shown_top: Cell<usize>,
+    pub shown_top: Cell<Top>,
     /// The pull requests, the one selected and its detail.
     pub prs: Option<Lists>,
     pub pr_sel: usize,
@@ -259,12 +278,12 @@ pub struct View {
     /// A command to run in a new pane, and text to copy, for the app to take.
     pub run: Option<String>,
     pub copy: Option<String>,
-    /// The first file row and diff row drawn, and how many fit; the view keeps them so the
-    /// cursor stays in sight, and the keys page by them.
+    /// The first file row and the first place in the diff drawn, how many files fit and the room
+    /// the diff has; the view keeps them so the cursor stays in sight, and the keys page by them.
     pub files_top: Cell<usize>,
-    pub diff_top: Cell<usize>,
+    pub diff_top: Cell<Top>,
     pub files_fit: Cell<usize>,
-    pub diff_fit: Cell<usize>,
+    pub sight: Cell<Sight>,
     /// Whether the diff follows the cursor; the wheel scrolls it freely until the next key.
     pub follow: Cell<bool>,
     /// Whether the file list keeps the selected file in sight; the wheel scrolls it freely
@@ -308,12 +327,11 @@ impl View {
             s_cursor: 0,
             s_anchor: None,
             toggled: HashSet::new(),
-            s_top: Cell::new(0),
-            s_fit: Cell::new(30),
+            s_top: Cell::default(),
             log: Vec::new(),
             log_sel: 0,
             shown: None,
-            shown_top: Cell::new(0),
+            shown_top: Cell::default(),
             prs: None,
             pr_sel: 0,
             detail: None,
@@ -327,9 +345,13 @@ impl View {
             run: None,
             copy: None,
             files_top: Cell::new(0),
-            diff_top: Cell::new(0),
+            diff_top: Cell::default(),
             files_fit: Cell::new(20),
-            diff_fit: Cell::new(30),
+            sight: Cell::new(Sight {
+                text_w: f32::INFINITY,
+                h: 30.0 * look::LINE,
+                split: false,
+            }),
             follow: Cell::new(true),
             files_follow: Cell::new(true),
             wheel: 0.0,
@@ -489,7 +511,7 @@ impl View {
             return;
         };
         if self.shown.as_ref().is_none_or(|(h, _)| *h != hash) {
-            self.shown_top.set(0);
+            self.shown_top.set(Top::default());
             self.ask(Ask::Show(hash));
         }
     }
@@ -532,7 +554,7 @@ impl View {
         self.diff = Some((file, diff));
         if !same {
             self.cursor = self.first_change();
-            self.diff_top.set(0);
+            self.diff_top.set(Top::default());
             self.anchor = None;
         }
         self.cursor = self.cursor.min(self.rows.len().saturating_sub(1));

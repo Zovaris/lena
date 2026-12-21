@@ -211,6 +211,27 @@ pub const SCENES: &[Scene] = &[
         spanish(s);
         split_git_scene(s, "git-a", true);
     }),
+    // Lines longer than the diff is wide: wrapped, unified, side by side and in the stream.
+    ("git-long", |s| git_scene(s, "git-long")),
+    ("git-long-light", |s| {
+        git_scene(s, "git-long");
+        s.settings.appearance = theme::Appearance::Light;
+    }),
+    ("git-long-split", |s| git_scene(s, "git-long-split")),
+    ("git-long-split-light", |s| {
+        git_scene(s, "git-long-split");
+        s.settings.appearance = theme::Appearance::Light;
+    }),
+    ("split-git-long", |s| split_git_scene(s, "git-long", true)),
+    ("split-git-long-light", |s| {
+        split_git_scene(s, "git-long", true);
+        s.settings.appearance = theme::Appearance::Light;
+    }),
+    ("split-git-long-stream", |s| split_git_scene(s, "git-long-stream", true)),
+    ("es-split-git-long", |s| {
+        spanish(s);
+        split_git_scene(s, "git-long", true);
+    }),
     ("git-keys", |s| {
         // The keys card over the view, the view dimmed behind it.
         git_scene(s, "git-a");

@@ -1437,6 +1437,7 @@ dependencies = [
  "security-framework",
  "serde_json",
  "sysinfo",
+ "unicode-width",
 ]
 
 [[package]]

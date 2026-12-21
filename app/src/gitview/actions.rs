@@ -43,15 +43,71 @@ impl View {
         self.focus = Focus::Diff;
         self.cursor = i.min(self.rows.len().saturating_sub(1));
         self.anchor = None;
+        // What was pressed is in sight; a tall line must not jump back to its start.
+        self.follow.set(false);
     }
 
-    /// Scrolls the diff by `rows` from the wheel, leaving the cursor where it is.
-    pub fn scroll(&mut self, rows: isize) {
-        let len = if self.split { self.pairs.len() } else { self.rows.len() };
-        let max = len.saturating_sub(self.diff_fit.get().max(1));
-        let top = (self.diff_top.get() as isize + rows).clamp(0, max as isize);
-        self.diff_top.set(top as usize);
+    /// Scrolls the diff by `lines` from the wheel, leaving the cursor where it is.
+    pub fn scroll(&mut self, lines: isize) {
+        Self::scroll_in(&self.diff_rows(), &self.diff_top, self.sight.get().h, lines);
         self.follow.set(false);
+    }
+
+    /// Scrolls `rows` drawn from `top` in `h` points by `lines`, their end stopping at the bottom.
+    fn scroll_in(rows: &Rows, top: &Cell<Top>, h: f32, lines: isize) {
+        top.set(rows.step(top.get(), lines).min(rows.last_top(h)));
+    }
+
+    /// The diff's rows as last drawn, unified or side by side.
+    pub fn diff_rows(&self) -> Rows<'_> {
+        if !self.sight.get().split {
+            return self.unified_rows();
+        }
+        let w = self.sight.get().text_w;
+        Rows {
+            len: self.pairs.len(),
+            size: Box::new(move |i| {
+                let pair = self.pairs[i];
+                let lines = [pair.left, pair.right]
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|l| self.diff_line(pair.hunk, l))
+                    .map(|l| l.height_in(w));
+                (lines.max().unwrap_or(1), look::LINE)
+            }),
+        }
+    }
+
+    /// The diff's unified rows, whichever way it is drawn: the cursor moves by them.
+    fn unified_rows(&self) -> Rows<'_> {
+        let w = self.sight.get().text_w;
+        Rows {
+            len: self.rows.len(),
+            size: Box::new(move |i| {
+                let r = self.rows[i];
+                let line = r.line.and_then(|l| self.diff_line(r.hunk, l));
+                (line.map_or(1, |l| l.height_in(w)), look::LINE)
+            }),
+        }
+    }
+
+    fn diff_line(&self, hunk: usize, line: usize) -> Option<&git::Line> {
+        self.diff.as_ref()?.1.hunks.get(hunk)?.lines.get(line)
+    }
+
+    /// The diff's row under the cursor, as it is drawn: the side-by-side one when `split`.
+    pub fn cursor_row(&self) -> usize {
+        if !self.sight.get().split {
+            return self.cursor;
+        }
+        let Some(r) = self.rows.get(self.cursor) else { return 0 };
+        self.pairs
+            .iter()
+            .position(|p| {
+                p.hunk == r.hunk
+                    && (r.line.is_none() && p.header || r.line.is_some() && (p.left == r.line || p.right == r.line))
+            })
+            .unwrap_or(0)
     }
 
     /// Scrolls the file list by `rows` (`lines` long, as drawn) from the wheel, leaving the
@@ -63,12 +119,19 @@ impl View {
         self.files_follow.set(false);
     }
 
-    /// Scrolls the stream by `rows` from the wheel.
-    pub fn scroll_stream(&mut self, rows: isize) {
-        let max = self.stream.len().saturating_sub(self.s_fit.get().max(1));
-        let top = (self.s_top.get() as isize + rows).clamp(0, max as isize);
-        self.s_top.set(top as usize);
+    /// Scrolls the stream by `lines` from the wheel.
+    pub fn scroll_stream(&mut self, lines: isize) {
+        Self::scroll_in(&self.stream_rows(), &self.s_top, self.sight.get().h, lines);
         self.follow.set(false);
+    }
+
+    /// Scrolls the files of the commit shown by `lines` from the wheel.
+    pub fn scroll_shown(&mut self, lines: isize) {
+        if let Some((_, files)) = &self.shown {
+            let sight = self.sight.get();
+            let rows = stream::commit_rows(files, sight.text_w);
+            Self::scroll_in(&rows, &self.shown_top, sight.h, lines);
+        }
     }
 
     pub(super) fn first_change(&self) -> usize {
@@ -383,11 +446,34 @@ impl View {
         }
     }
 
+    /// Moves the diff's cursor by `by` rows; in a line taller than the view, first scrolls
+    /// through the rest of it.
     pub(super) fn move_cursor(&mut self, by: isize) {
         let n = self.rows.len();
-        if n > 0 {
+        if n > 0 && !self.scroll_through(by) {
             self.cursor = (self.cursor as isize + by).clamp(0, n as isize - 1) as usize;
         }
+    }
+
+    /// Moves the diff's cursor by about `lines` lines as drawn, so a page never skips over
+    /// wrapped ones.
+    pub(super) fn page_cursor(&mut self, lines: isize) {
+        if self.scroll_through(lines) {
+            return;
+        }
+        let to = self.unified_rows().step(Top::row(self.cursor), lines).row;
+        if to == self.cursor {
+            self.move_cursor(lines.signum());
+        } else {
+            self.cursor = to;
+        }
+    }
+
+    fn scroll_through(&self, by: isize) -> bool {
+        let to = self
+            .diff_rows()
+            .through(self.diff_top.get(), self.cursor_row(), self.sight.get().h, by);
+        to.map(|to| self.diff_top.set(to)).is_some()
     }
 
     /// Moves to the next (or previous) hunk's header.
