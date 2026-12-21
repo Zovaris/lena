@@ -131,9 +131,8 @@ impl Keymap {
     /// The defaults with `binds` applied in order, and the default chords the user took over
     /// for another action. A `none` line for a default chord is not a conflict: it says so.
     pub fn new(binds: &[Keybind]) -> (Self, Vec<Conflict>) {
-        let mut bindings: Vec<(Chord, Action)> =
-            ACTIONS.iter().filter_map(|e| e.chord.map(|c| (c, e.action))).collect();
-        let default_of = |c: Chord| ACTIONS.iter().find(|e| e.chord == Some(c)).map(|e| e.action);
+        let mut bindings: Vec<(Chord, Action)> = crate::actions::default_chords().collect();
+        let default_of = crate::actions::default_action;
         let mut rebound: Vec<Action> = Vec::new();
         let mut conflicts = Vec::new();
         for b in binds {
@@ -187,7 +186,7 @@ pub fn install(binds: &[Keybind]) -> Vec<Conflict> {
 pub fn action(chord: Chord) -> Option<Action> {
     match CURRENT.read().ok().as_deref() {
         Some(Some(map)) => map.action(chord),
-        _ => ACTIONS.iter().find(|e| e.chord == Some(chord)).map(|e| e.action),
+        _ => crate::actions::default_action(chord),
     }
 }
 

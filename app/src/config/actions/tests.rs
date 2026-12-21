@@ -69,6 +69,11 @@ fn tab_and_window_shortcuts() {
     assert_eq!(cmd(Key::Command('.')), Some(A::FocusMode));
     assert_eq!(cmd(Key::Command('B')), Some(A::ContextPanel));
     assert_eq!(cmd(Key::Command('J')), Some(A::StatusBar));
+    assert_eq!(
+        cmd(Key::Command('p')),
+        Some(A::RecentProjects),
+        "⌘P opens the projects too"
+    );
     assert_eq!(cmd(Key::Command('P')), Some(A::Palette));
     assert_eq!(cmd(Key::Command('j')), Some(A::Drawer));
     assert_eq!(cmd(Key::Command('k')), Some(A::Clear));
@@ -170,6 +175,7 @@ fn common_terminal_conventions_hold() {
         (Key::Command('c'), false, false, false, A::Copy),
         (Key::Command('v'), false, false, false, A::Paste),
         (Key::Command('k'), false, false, false, A::Clear),
+        (Key::Command('p'), true, false, false, A::Palette),
         (Key::Up, false, false, false, A::PrevPrompt),
         (Key::Down, false, false, false, A::NextPrompt),
         (Key::Home, false, false, false, A::ScrollToEdge(false)),

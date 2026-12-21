@@ -95,7 +95,7 @@ folder, and adds a little zsh integration for prompt marks and command blocks
 | --- | --- |
 | ⌘T / ⌘W | New tab / close the pane |
 | ⌘D / ⌘⇧D | Split right / split down |
-| ⌘P | Open a project |
+| ⌘O or ⌘P | Recent projects |
 | ⌘⇧P | Every action, searchable |
 | ⌘, | Settings |
 | ⌘/ | Shortcuts and help |

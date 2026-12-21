@@ -14,8 +14,7 @@ share. Shortcuts for this app's own features go on ⇧⌘ letters none of them u
 | Keys | Action |
 |---|---|
 | ⇧⌘P | Command palette |
-| ⌘P | Open project |
-| ⌘O | Recent projects (↩ new tab, ⌘↩ split) |
+| ⌘O or ⌘P | Recent projects (↩ new tab, ⌘↩ split) |
 | ⌘, | Settings |
 | ⌘/ | Keyboard shortcuts and help |
 | ⌘+ ⌘− ⌘0 | Font size bigger, smaller, default |
@@ -145,7 +144,6 @@ The ids are stable: a title may change, the id does not.
 | Id | Action |
 |---|---|
 | `command_palette` | Command palette |
-| `open_project` | Open project |
 | `recent_projects` | Recent projects |
 | `new_tab` | New tab |
 | `new_tab_in_new_group` | New tab in new group |

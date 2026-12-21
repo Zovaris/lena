@@ -537,6 +537,23 @@ pub const ACTIONS: &[Entry] = &[
 ];
 
 /// The action a key press is the shortcut for, if any, with the config's bindings in effect.
+/// Default chords beyond each action's own in [`ACTIONS`]: they run the action, while the palette
+/// and the shortcut lists show its own chord. ⌘P opens the hub's Projects page, as ⌘O does.
+pub const MORE_CHORDS: &[(Chord, Action)] = &[(Chord::primary(Char('p')), A::RecentProjects)];
+
+/// Every default chord with its action: each action's own, then [`MORE_CHORDS`].
+pub fn default_chords() -> impl Iterator<Item = (Chord, Action)> {
+    ACTIONS
+        .iter()
+        .filter_map(|e| e.chord.map(|c| (c, e.action)))
+        .chain(MORE_CHORDS.iter().copied())
+}
+
+/// The action `chord` runs by default.
+pub fn default_action(chord: Chord) -> Option<Action> {
+    default_chords().find(|(c, _)| *c == chord).map(|(_, a)| a)
+}
+
 pub fn of(ev: &KeyEvent) -> Option<Action> {
     crate::keymap::action(Chord::of(ev)?)
 }
