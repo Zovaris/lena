@@ -41,39 +41,51 @@ fn names(dir: &Path) -> Vec<String> {
     names
 }
 
+/// A fake Homebrew in `dir` whose cask, at `version`, put `app` where it is. `brew` runs `script`.
+fn homebrew(dir: &Path, version: &str, app: &Path, script: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let prefix = dir.join("homebrew");
+    let room = prefix.join("Caskroom/lena").join(version);
+    fs::create_dir_all(&room).unwrap();
+    fs::create_dir_all(prefix.join("Caskroom/lena/.metadata")).unwrap();
+    std::os::unix::fs::symlink(app, room.join("Lena.app")).unwrap();
+    fs::create_dir_all(prefix.join("bin")).unwrap();
+    let brew = prefix.join("bin/brew");
+    fs::write(&brew, format!("#!/bin/sh\n{script}\n")).unwrap();
+    fs::set_permissions(&brew, fs::Permissions::from_mode(0o755)).unwrap();
+    prefix
+}
+
 #[test]
-fn homebrew_copies_go_through_brew_and_others_replace_their_bundle() {
-    let brew = Path::new("/opt/homebrew/bin/brew");
-    let caskroom = Path::new("/opt/homebrew/Caskroom/lena/0.2.0/Lena.app/Contents/MacOS/lena");
-    let apps = Path::new("/Applications/Lena.app/Contents/MacOS/lena");
-    assert_eq!(method_for(caskroom, false, Some(brew)), Ok(Method::Brew(brew.into())));
+fn only_the_copy_the_cask_installed_goes_through_brew() {
+    let dir = Dir::new("method");
+    let casks = dir.0.join("Applications/Lena.app");
+    let other = dir.0.join("home/Applications/Lena.app");
+    bundle(&casks, "0.2.0");
+    bundle(&other, "0.2.0");
+    let prefix = homebrew(&dir.0, "0.2.0", &casks, "exit 0");
+    let exe = |app: &Path| app.join("Contents/MacOS/lena");
+    let prefixes = [Path::new("/nowhere"), prefix.as_path()];
+    let brew = Ok(Method::Brew {
+        prefix: prefix.clone(),
+        bundle: casks.clone(),
+    });
+    assert_eq!(method_for(&exe(&casks), &prefixes), brew);
     assert_eq!(
-        method_for(apps, true, Some(brew)),
-        Ok(Method::Brew(brew.into())),
-        "brew moved the cask's app to /Applications"
+        method_for(&exe(&other), &prefixes),
+        Ok(Method::Bundle(other.clone())),
+        "another copy beside the cask's"
     );
     assert_eq!(
-        method_for(apps, false, Some(brew)),
-        Ok(Method::Bundle("/Applications/Lena.app".into())),
-        "installed by install.sh"
-    );
-    assert_eq!(
-        method_for(apps, true, None),
-        Ok(Method::Bundle("/Applications/Lena.app".into())),
-        "no brew to run: the bundle is replaced"
-    );
-    assert_eq!(
-        method_for(
-            Path::new("/Users/me/Applications/Lena.app/Contents/MacOS/lena"),
-            false,
-            None
-        ),
-        Ok(Method::Bundle("/Users/me/Applications/Lena.app".into()))
-    );
-    assert_eq!(
-        method_for(Path::new("/Users/me/lena/target/release/lena"), false, Some(brew)),
+        method_for(&dir.0.join("target/release/lena"), &prefixes),
         Err(Error::NotBundle),
         "cargo run"
+    );
+    fs::remove_file(prefix.join("bin/brew")).unwrap();
+    assert_eq!(
+        method_for(&exe(&casks), &prefixes),
+        Ok(Method::Bundle(casks)),
+        "no brew to run: the bundle is replaced"
     );
 }
 

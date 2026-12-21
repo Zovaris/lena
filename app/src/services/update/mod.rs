@@ -12,7 +12,7 @@
 pub mod install;
 pub mod release;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -331,13 +331,6 @@ pub fn checked_label(at: u64, now: u64) -> String {
 /// How long the automatic check waits after the last one.
 const DAILY: Duration = Duration::from_secs(24 * 60 * 60);
 
-/// Whether Homebrew's cask folder for Lena exists.
-fn cask_installed() -> bool {
-    ["/opt/homebrew/Caskroom/lena", "/usr/local/Caskroom/lena"]
-        .iter()
-        .any(|d| Path::new(d).is_dir())
-}
-
 /// The commands that upgrade a copy by hand: Homebrew's, and the installer's.
 const BREW_UPGRADE: &str = "brew upgrade --cask lena";
 const SCRIPT_UPGRADE: &str = concat!(
@@ -345,16 +338,6 @@ const SCRIPT_UPGRADE: &str = concat!(
     repo!(),
     "/main/install.sh | sh"
 );
-
-/// Whether the app at `exe` came from Homebrew: it runs from a Homebrew prefix, or the cask's
-/// folder exists (`brew install --cask` moves the app itself to `/Applications`).
-fn from_brew(exe: &Path, caskroom: bool) -> bool {
-    let exe = exe.to_string_lossy();
-    caskroom
-        || exe.contains("/Caskroom/")
-        || exe.starts_with("/opt/homebrew/")
-        || exe.starts_with("/usr/local/Homebrew/")
-}
 
 /// Where the time of the last check is kept.
 fn stamp_path() -> Option<PathBuf> {

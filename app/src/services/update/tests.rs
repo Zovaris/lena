@@ -51,16 +51,7 @@ fn the_automatic_check_runs_at_most_once_a_day() {
 }
 
 #[test]
-fn homebrew_installs_upgrade_through_brew() {
-    assert!(from_brew(
-        Path::new("/opt/homebrew/Caskroom/lena/0.1.0/Lena.app/Contents/MacOS/lena"),
-        false
-    ));
-    assert!(from_brew(Path::new("/Applications/Lena.app/Contents/MacOS/lena"), true));
-    assert!(!from_brew(
-        Path::new("/Applications/Lena.app/Contents/MacOS/lena"),
-        false
-    ));
+fn the_installer_line_names_the_repository() {
     assert!(SCRIPT_UPGRADE.contains("Zovaris/lena/main/install.sh"));
 }
 
@@ -146,7 +137,10 @@ fn an_install_goes_through_its_steps_to_a_relaunch() {
         "nothing to install"
     );
     u.status = Status::Available(r.clone());
-    let method = Method::Brew("/opt/homebrew/bin/brew".into());
+    let method = Method::Brew {
+        prefix: "/opt/homebrew".into(),
+        bundle: "/Applications/Lena.app".into(),
+    };
     assert_eq!(u.begin(Ok(method.clone())), Some((r.clone(), method)));
     assert!(u.status.busy());
     assert!(!u.event(Event::Step(Step::Brew)));

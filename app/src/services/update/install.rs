@@ -1,11 +1,11 @@
 //! "Install and Restart": puts a newer release in place of the running app, on its own thread.
 //!
-//! A copy Homebrew installed is upgraded by `brew upgrade --cask lena`, so the cask's records
-//! stay true; `brew` is looked for where Homebrew puts it, as an app opened from the Finder has
-//! neither in its `PATH`. Any other copy is replaced the way `install.sh` installs it: the zip is
-//! downloaded with `curl` into a temporary folder, checked against the release's
-//! `checksums.txt`, unpacked with `ditto`, signed ad hoc and cleared of quarantine, then swapped
-//! for the running bundle: the old one moves aside, the new one moves in, and the old one goes
+//! The copy Homebrew's cask installed is upgraded by `brew upgrade --cask lena`, so the cask's
+//! records stay true; `brew` is looked for where Homebrew puts it, as an app opened from the
+//! Finder has neither in its `PATH`. Any other copy, even beside a cask, is replaced the way
+//! `install.sh` installs it: the zip is downloaded with `curl` into a temporary folder, checked
+//! against the release's `checksums.txt`, unpacked with `ditto`, signed ad hoc and cleared of
+//! quarantine, then swapped for the running bundle: the old one moves aside, the new one moves in, and the old one goes
 //! only once the new one is there; when the new one cannot move in, the old one moves back.
 //! The window then relaunches the app, whose shells live on in the session server.
 
@@ -21,31 +21,55 @@ use super::release::{self, Release};
 /// How the running copy is updated.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Method {
-    /// `brew upgrade --cask lena`, with the `brew` at this path.
-    Brew(PathBuf),
+    /// `brew upgrade --cask lena`, with the Homebrew at `prefix`, whose cask installed `bundle`.
+    Brew { prefix: PathBuf, bundle: PathBuf },
     /// Replace the bundle at this path (`…/Lena.app`).
     Bundle(PathBuf),
 }
 
-/// Where Homebrew puts `brew` on Apple silicon and on Intel Macs.
-const BREWS: [&str; 2] = ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"];
+/// Where Homebrew lives on Apple silicon and on Intel Macs.
+const PREFIXES: [&str; 2] = ["/opt/homebrew", "/usr/local"];
 
 /// The method for the running app.
 pub fn method() -> Result<Method, Error> {
     let exe = std::env::current_exe().map_err(|_| Error::NotBundle)?;
-    let brew = BREWS.iter().map(Path::new).find(|b| b.is_file());
-    method_for(&exe, super::cask_installed(), brew)
+    method_for(&exe, &PREFIXES.map(Path::new))
 }
 
-/// The method for the app at `exe`: through `brew` when Homebrew installed it and `brew` is
-/// found, else by replacing its bundle; `Err` when it runs from no bundle (`cargo run`).
-pub fn method_for(exe: &Path, caskroom: bool, brew: Option<&Path>) -> Result<Method, Error> {
-    if super::from_brew(exe, caskroom)
-        && let Some(brew) = brew
-    {
-        return Ok(Method::Brew(brew.to_path_buf()));
-    }
-    bundle_of(exe).map(Method::Bundle).ok_or(Error::NotBundle)
+/// The method for the app at `exe`: through `brew` when the cask of a Homebrew in `prefixes`
+/// installed this very copy, else by replacing its bundle; `Err` when it runs from no bundle
+/// (`cargo run`).
+pub fn method_for(exe: &Path, prefixes: &[&Path]) -> Result<Method, Error> {
+    let bundle = bundle_of(exe).ok_or(Error::NotBundle)?;
+    let prefix = prefixes
+        .iter()
+        .find(|p| p.join("bin/brew").is_file() && cask_owns(p, &bundle));
+    Ok(match prefix {
+        Some(prefix) => Method::Brew {
+            prefix: prefix.to_path_buf(),
+            bundle,
+        },
+        None => Method::Bundle(bundle),
+    })
+}
+
+/// The versions of the Lena cask the Homebrew at `prefix` has, each a folder in its Caskroom.
+fn cask_versions(prefix: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(prefix.join("Caskroom/lena")) else {
+        return Vec::new();
+    };
+    entries.flatten().map(|e| e.path()).collect()
+}
+
+/// Whether the cask of the Homebrew at `prefix` installed `bundle`: it moves the app out (to
+/// `/Applications`, or wherever `--appdir` says) and leaves a link to it in the Caskroom.
+fn cask_owns(prefix: &Path, bundle: &Path) -> bool {
+    let Ok(bundle) = bundle.canonicalize() else {
+        return false;
+    };
+    cask_versions(prefix)
+        .iter()
+        .any(|v| v.join("Lena.app").canonicalize().is_ok_and(|app| app == bundle))
 }
 
 /// The `.app` bundle that holds `exe`.
@@ -80,7 +104,7 @@ impl Step {
     }
 }
 
-/// Why an install failed. The running app is left as it was in every case.
+/// Why an install failed. The running app keeps running in every case.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
     /// The app does not run from a bundle, so there is nothing to replace.
@@ -156,7 +180,7 @@ impl Install {
         std::thread::spawn(move || {
             let report = Reporter { tx, wake };
             let result = match method {
-                Method::Brew(brew) => brew_upgrade(&brew, &report),
+                Method::Brew { prefix, .. } => brew_upgrade(&prefix, &report),
                 Method::Bundle(bundle) => replace_from_release(&release, &bundle, &report),
             };
             report.send(Event::Done(result));
@@ -184,16 +208,16 @@ impl Reporter {
     }
 }
 
-/// Runs `brew upgrade --cask lena`, passing its output on line by line.
-fn brew_upgrade(brew: &Path, report: &Reporter) -> Result<(), Error> {
+/// Runs `brew upgrade --cask lena` of the Homebrew at `prefix`, passing its output on line by line.
+fn brew_upgrade(prefix: &Path, report: &Reporter) -> Result<(), Error> {
     report.send(Event::Step(Step::Brew));
-    let dir = brew.parent().unwrap_or(Path::new("/usr/bin"));
+    let dir = prefix.join("bin");
     let path = format!(
         "{}:/usr/bin:/bin:/usr/sbin:/sbin:{}",
         dir.display(),
         std::env::var("PATH").unwrap_or_default()
     );
-    let mut child = Command::new(brew)
+    let mut child = Command::new(dir.join("brew"))
         .args(["upgrade", "--cask", "lena"])
         .env("PATH", path)
         .env("HOMEBREW_NO_ENV_HINTS", "1")
