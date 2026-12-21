@@ -242,89 +242,90 @@ pub const SCENES: &[Scene] = &[
             p.type_text("split");
         }
     }),
-    // The same chrome in Spanish, to catch text that runs longer than the English it replaces.
+    // The same chrome in Spanish, to catch text that runs longer than the English it replaces. The
+    // language comes first, as in the app, since some text (toasts, host facts, the date) is made
+    // when its data is.
     ("es-hosts", |s| {
-        hosts_scene(s);
         spanish(s);
+        hosts_scene(s);
     }),
     ("es-hosts-settings", |s| {
-        hosts_settings(s, false);
         spanish(s);
+        hosts_settings(s, false);
     }),
     ("es-hosts-settings-light", |s| {
+        spanish(s);
         hosts_settings(s, false);
         s.settings.appearance = theme::Appearance::Light;
-        spanish(s);
     }),
     ("toasts", toasts_scene),
     ("toasts-light", |s| {
         toasts_scene(s);
         s.settings.appearance = theme::Appearance::Light;
     }),
-    // The toasts' text is made when they are pushed, so the language comes first.
     ("es-toasts", |s| {
         spanish(s);
         toasts_scene(s);
     }),
     ("es-chrome", |s| {
-        chrome_scene(s);
         spanish(s);
+        chrome_scene(s);
     }),
     ("es-full", |s| {
+        spanish(s);
         chrome_scene(s);
         s.settings.layout = settings::Layout::Full;
         s.settings.context_panel = true;
         s.settings.show_ip = false;
-        spanish(s);
     }),
     ("es-settings", |s| {
+        spanish(s);
         chrome_scene(s);
         s.overlay = crate::app::Overlay::Settings;
-        spanish(s);
     }),
     ("es-settings-appearance", |s| {
+        spanish(s);
         chrome_scene(s);
         s.overlay = crate::app::Overlay::Settings;
         s.section = crate::chrome::settings_view::Section::Appearance;
-        spanish(s);
     }),
     ("es-settings-appearance-end", |s| {
+        spanish(s);
         chrome_scene(s);
         s.overlay = crate::app::Overlay::Settings;
         s.section = crate::chrome::settings_view::Section::Appearance;
         scrolled_to_end();
-        spanish(s);
     }),
     ("es-settings-fonts", |s| {
+        spanish(s);
         fonts_scene(s);
         s.fonts.query = rune::TextEdit::new("mo");
-        spanish(s);
     }),
     ("es-settings-general", |s| {
+        spanish(s);
         chrome_scene(s);
         s.overlay = crate::app::Overlay::Settings;
         s.section = crate::chrome::settings_view::Section::General;
-        spanish(s);
     }),
     ("es-status-settings", |s| {
-        settings_scene(s);
         spanish(s);
+        settings_scene(s);
     }),
     ("es-help", |s| {
-        hub_scene(s, crate::chrome::hub::Page::Help);
         spanish(s);
+        hub_scene(s, crate::chrome::hub::Page::Help);
     }),
     ("es-hub-projects", |s| {
-        hub_scene(s, crate::chrome::hub::Page::Projects);
         spanish(s);
+        hub_scene(s, crate::chrome::hub::Page::Projects);
     }),
     ("git-es", |s| {
-        git_scene(s, "git-a");
         spanish(s);
+        git_scene(s, "git-a");
     }),
     ("es-system", |s| {
-        strip_scene(s);
         spanish(s);
+        strip_scene(s);
     }),
     ("agents", agents_scene),
     ("agents-light", |s| {
@@ -332,8 +333,8 @@ pub const SCENES: &[Scene] = &[
         s.settings.appearance = theme::Appearance::Light;
     }),
     ("es-agents", |s| {
-        agents_scene(s);
         spanish(s);
+        agents_scene(s);
     }),
     ("agents-context", agents_context_scene),
     ("agents-minimal", agents_minimal_scene),
@@ -349,8 +350,8 @@ pub const SCENES: &[Scene] = &[
         s.settings.appearance = theme::Appearance::Light;
     }),
     ("es-update-available", |s| {
-        updates_scene(s, update::Status::Available(sample_release()));
         spanish(s);
+        updates_scene(s, update::Status::Available(sample_release()));
     }),
     ("update-installing", |s| {
         updates_scene(
@@ -386,8 +387,8 @@ pub const SCENES: &[Scene] = &[
         s.settings.appearance = theme::Appearance::Light;
     }),
     ("es-update-banner", |s| {
-        banner_scene(s, update::Status::Available(sample_release()));
         spanish(s);
+        banner_scene(s, update::Status::Available(sample_release()));
     }),
     ("update-banner-failed", |s| {
         banner_scene(
@@ -399,8 +400,8 @@ pub const SCENES: &[Scene] = &[
         );
     }),
     ("es-palette", |s| {
-        scene(s, PROMPT);
         spanish(s);
+        scene(s, PROMPT);
         s.overlay = crate::app::Overlay::Picker(Picker::palette());
         if let Some(p) = s.picker_mut() {
             p.type_text("div");
