@@ -93,6 +93,7 @@ pub fn file_head(
         .child(
             row()
                 .shrink()
+                .clip_rounded(0.0)
                 .child(
                     rune::text(dir)
                         .font(mono(font::LABEL, 400.0))
@@ -109,7 +110,7 @@ pub fn file_head(
         )
         .children(lines.map(|(a, r)| counts(a, r)))
         .child(el().grow(1.0))
-        .children(note.map(|n| label(n, font::CAPTION, pal.faint)))
+        .children(note.map(|n| label(n, font::CAPTION, pal.faint).shrink_by(4.0)))
 }
 
 /// The stream of Changes in `w` × `h`.
@@ -241,6 +242,7 @@ pub fn view(v: &View, id: PaneId, w: f32, h: f32) -> El {
                     &d.hunks[hi].header,
                     lit(k),
                     offer,
+                    w,
                 )
             }
             SRow::Line(_, hi, li) => {
@@ -338,6 +340,7 @@ pub fn commit_files(v: &View, id: PaneId, files: &[Changed], w: f32, h: f32) -> 
                     &hunk.header,
                     false,
                     Offer::None,
+                    w,
                 )
             };
             if !take(&header, LINE, &mut kids) {

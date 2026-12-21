@@ -4,7 +4,7 @@
 //! this key row: the keys of what has focus on the left, then the panel's status on the right
 //! (what it is connected to, how often it refreshes, or the key to every key).
 
-use rune::{El, el, row, text};
+use rune::{AlignContent, El, el, row, text};
 
 use crate::chrome::tokens::font;
 use crate::chrome::ui;
@@ -14,7 +14,7 @@ use crate::theme::{color, p};
 pub const FOOTER_H: f32 = 28.0;
 
 /// The key row keyed `key`: `keys` (each a [`hint`](super::controls::hint)) from the left,
-/// clipped when the pane is narrow, and `status` at the right end.
+/// as many whole ones as the pane has room for, and `status` at the right end.
 pub fn footer(key: impl Into<String>, keys: impl IntoIterator<Item = El>, status: Option<El>) -> El {
     row()
         .key(key.into())
@@ -27,12 +27,15 @@ pub fn footer(key: impl Into<String>, keys: impl IntoIterator<Item = El>, status
         .fill(color(p().bar))
         .child(
             row()
+                .h_full()
                 .gap(14.0)
-                .center_y()
                 .shrink()
                 .min_w(0.0)
+                // A key that does not fit wraps to a second line, which the row clips whole.
+                .flex_wrap()
+                .align_content(AlignContent::Start)
                 .clip_rounded(0.0)
-                .children(keys),
+                .children(keys.into_iter().map(|k| row().h(FOOTER_H).center_y().child(k))),
         )
         .child(el().grow(1.0))
         .children(status)

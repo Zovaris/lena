@@ -13,10 +13,16 @@ use crate::theme::{Rgb, color, p};
 
 use super::*;
 
+/// Below this pane width the upstream leaves its room to the branch.
+const UPSTREAM_W: f32 = 600.0;
+/// Below this pane width the pull request leaves its room to the branch.
+const PR_W: f32 = 300.0;
+
 /// The parts of the caption the git view fills in: after the program, the branch, ahead and
 /// behind, and the upstream; before the position, the pull request with its checks and the
-/// layout button. `None` until there is a branch to show, so the caption keeps the folder.
-pub fn caption(v: &View, id: PaneId, focused: bool) -> Option<(Vec<El>, Vec<El>)> {
+/// layout button. A narrow pane, `w` wide, leaves out the upstream and shortens the checks.
+/// `None` until there is a branch to show, so the caption keeps the folder.
+pub fn caption(v: &View, id: PaneId, focused: bool, w: f32) -> Option<(Vec<El>, Vec<El>)> {
     if v.health != crate::gitview::Health::Ready || !v.loaded {
         return None;
     }
@@ -28,7 +34,11 @@ pub fn caption(v: &View, id: PaneId, focused: bool) -> Option<(Vec<El>, Vec<El>)
         .clone()
         .unwrap_or_else(|| crate::t!("git.caption.detached", oid = st.oid));
     let mono12 = |s: String, ink: Rgb| text(s).font(mono(font::LABEL, 400.0)).color(color(ink)).max_lines(1);
-    let mut left = vec![mono12(branch, if focused { pal.fg } else { pal.dim }).key(format!("caption-branch-{id}"))];
+    let mut left = vec![
+        mono12(branch, if focused { pal.fg } else { pal.dim })
+            .key(format!("caption-branch-{id}"))
+            .shrink(),
+    ];
     if st.ahead > 0 {
         left.push(
             row()
@@ -48,14 +58,18 @@ pub fn caption(v: &View, id: PaneId, focused: bool) -> Option<(Vec<El>, Vec<El>)
         );
     }
     match &st.upstream {
+        Some(_) if w < UPSTREAM_W => {}
         Some(up) => left.push(
             text(up.clone())
                 .font(mono(font::LABEL, 400.0))
                 .color(color(pal.faint))
                 .truncate_head()
-                .shrink(),
+                // The upstream gives way before the branch.
+                .shrink_by(1000.0),
         ),
-        None if st.branch.is_some() => left.push(mono12(crate::t!("git.caption.no-upstream").into(), pal.faint)),
+        None if st.branch.is_some() => {
+            left.push(mono12(crate::t!("git.caption.no-upstream").into(), pal.faint).shrink())
+        }
         None => {}
     }
     if let Some(wt) = &v.worktree {
@@ -64,11 +78,12 @@ pub fn caption(v: &View, id: PaneId, focused: bool) -> Option<(Vec<El>, Vec<El>)
                 .gap(4.0)
                 .center_y()
                 .child(glyph(&icons::FOLDER_GIT, 12.0, pal.faint))
-                .child(mono12(wt.clone(), pal.faint)),
+                .shrink()
+                .child(mono12(wt.clone(), pal.faint).shrink()),
         );
     }
     let mut right = Vec::new();
-    if let Some(pr) = v.pr.filter(|_| v.gh == crate::gitview::Gh::Ready) {
+    if let Some(pr) = v.pr.filter(|_| w >= PR_W && v.gh == crate::gitview::Gh::Ready) {
         let open = pr.state == PrState::Open;
         let (mark, ink) = match pr.checks {
             _ if !open => (None, pal.faint),
@@ -82,6 +97,7 @@ pub fn caption(v: &View, id: PaneId, focused: bool) -> Option<(Vec<El>, Vec<El>)
             .as_deref()
             .filter(|d| d.number == pr.number && !d.checks.is_empty())
         {
+            Some(d) if open && w < SINGLE => format!("{}/{}", d.passed(), d.checks.len()),
             Some(d) if open => crate::t!("git.caption.checks", passed = d.passed(), total = d.checks.len()),
             _ => pr.status().to_string(),
         };

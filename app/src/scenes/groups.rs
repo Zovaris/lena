@@ -20,7 +20,9 @@ pub fn groups_scene(s: &mut State) {
         };
     }
     s.open_tool(crate::panes::Tool::GitView, crate::panes::Split::Right);
-    s.tabs[0].focused_mut().git = Some(Box::new(crate::gitview::sample()));
+    let mut git = crate::gitview::sample();
+    git.focus = crate::gitview::Focus::Files;
+    s.tabs[0].focused_mut().git = Some(Box::new(git));
     let tree = s.tabs[3].group.id;
     s.groups.toggle(tree);
     let downloads = s.tabs[4].group.id;

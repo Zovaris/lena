@@ -2,7 +2,7 @@
 //! a diff line with its changed words marked, and a hunk's header with what Space does there.
 
 use crate::chrome::tokens::{font, radius};
-use rune::{El, Icon, el, icon, row, text};
+use rune::{AlignContent, El, Icon, el, icon, row, text};
 
 use super::git::{Kind, Line};
 use crate::chrome::controls::hint;
@@ -87,6 +87,9 @@ pub fn keep_in_sight(top: usize, want: usize, fit: usize) -> usize {
         top
     }
 }
+
+/// Below this width a hunk's header leaves its ranges out beside what Space does there.
+const HEADER_W: f32 = 480.0;
 
 /// Line numbers' width for numbers up to `max`.
 pub fn gutter(max: u32) -> f32 {
@@ -189,52 +192,59 @@ pub enum Offer {
     Lines { n: usize, staged: bool },
 }
 
-/// A hunk's header: the `@@` line in the diff font, and what Space does here.
-pub fn hunk_header(base: El, header: &str, lit: bool, offer: Offer) -> El {
+/// A hunk's header in a diff `w` wide: the `@@` line in the diff font, and what Space does here.
+/// With no room for both, what Space does stays.
+pub fn hunk_header(base: El, header: &str, lit: bool, offer: Offer, w: f32) -> El {
     let fill = if lit { p().raised } else { p().hover };
     let (ranges, context) = split_header(header);
+    let roomy = w >= HEADER_W;
     let mut r = base
         .fill(color(fill))
         .px(12.0)
         .gap(18.0)
         .center_y()
-        .child(code(ranges, p().faint))
-        .child(code(shown(context), p().dim).shrink())
+        .children((roomy || !matches!(offer, Offer::Lines { .. })).then(|| code(ranges, p().faint)))
+        .children((roomy || offer == Offer::None).then(|| code(shown(context), p().dim).shrink_by(1000.0)))
         .child(el().grow(1.0));
+    // As many whole keys as fit: the rest wrap to a line that is clipped.
+    let keys = |keys: Vec<El>| {
+        row()
+            .h(LINE)
+            .gap(10.0)
+            .shrink()
+            .min_w(0.0)
+            .flex_wrap()
+            .align_content(AlignContent::Start)
+            .clip_rounded(0.0)
+            .children(keys.into_iter().map(|k| row().h(LINE).center_y().child(k)))
+    };
     match offer {
         Offer::None => {}
         Offer::Hunk { staged, discard } => {
-            r = r.child(
-                row()
-                    .gap(10.0)
-                    .center_y()
-                    .child(hint(
-                        "space",
-                        if staged {
-                            crate::t!("git.hunk.unstage-hunk")
-                        } else {
-                            crate::t!("git.hunk.stage-hunk")
-                        },
-                    ))
-                    .children(discard.then(|| hint("x", crate::t!("git.hunk.discard")))),
-            );
+            let mut offers = vec![hint(
+                "space",
+                if staged {
+                    crate::t!("git.hunk.unstage-hunk")
+                } else {
+                    crate::t!("git.hunk.stage-hunk")
+                },
+            )];
+            offers.extend(discard.then(|| hint("x", crate::t!("git.hunk.discard"))));
+            r = r.child(keys(offers));
         }
         Offer::Lines { n, staged } => {
-            r = r.child(
-                row()
-                    .gap(10.0)
-                    .center_y()
-                    .child(strong(crate::tn!("git.hunk.lines-selected", n), font::CAPTION, p().fg))
-                    .child(hint(
-                        "space",
-                        if staged {
-                            crate::t!("git.hunk.unstage-lines")
-                        } else {
-                            crate::t!("git.hunk.stage-lines")
-                        },
-                    ))
-                    .child(hint("esc", crate::t!("git.hunk.clear"))),
-            );
+            r = r.child(keys(vec![
+                strong(crate::tn!("git.hunk.lines-selected", n), font::CAPTION, p().fg),
+                hint(
+                    "space",
+                    if staged {
+                        crate::t!("git.hunk.unstage-lines")
+                    } else {
+                        crate::t!("git.hunk.stage-lines")
+                    },
+                ),
+                hint("esc", crate::t!("git.hunk.clear")),
+            ]));
         }
     }
     r

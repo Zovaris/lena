@@ -413,6 +413,34 @@ pub(crate) const SCENES: &[Scene] = &[
         at: 2.5,
     },
     Scene {
+        name: "split-git",
+        at: 2.5,
+    },
+    Scene {
+        name: "split-git-light",
+        at: 2.5,
+    },
+    Scene {
+        name: "split-git-diff",
+        at: 2.5,
+    },
+    Scene {
+        name: "split-git-stream",
+        at: 2.5,
+    },
+    Scene {
+        name: "split-git-prs",
+        at: 2.5,
+    },
+    Scene {
+        name: "es-split-git",
+        at: 2.5,
+    },
+    Scene {
+        name: "es-split-git-diff",
+        at: 2.5,
+    },
+    Scene {
         name: "git-es",
         at: 2.5,
     },

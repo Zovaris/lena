@@ -4,11 +4,11 @@
 //! with the reason when it cannot run), then Checks, Reviews, Changes and Description as rows.
 
 use crate::chrome::tokens::font;
-use rune::{El, el, row, text};
+use rune::{El, ScrollSpec, el, row, text};
 
 use super::gh::{Gh, Item, Run};
 use super::look::{counts, glyph, label, small_code, strong};
-use super::view::{column_top, with, with_tx};
+use super::view::{SWITCH_ROW, back, column_top, with, with_tx};
 use super::{View, glyphs, states};
 use crate::State;
 use crate::chrome::controls::{CONTROL_H, RADIUS, button};
@@ -46,7 +46,12 @@ fn item_row(v: &View, id: PaneId, it: &Item, i: usize, w: f32) -> El {
         .gap(8.0)
         .radius(RADIUS)
         .label(format!("#{} {}", it.number, it.title))
-        .on_press(move |s: &mut State| with(s, id, |v| v.select_pr(i)))
+        .on_press(move |s: &mut State| {
+            with(s, id, |v| {
+                v.select_pr(i);
+                v.open_selected();
+            })
+        })
         .child(rune::col().pt(8.0).child(glyph(g, 13.0, ink)))
         .child(
             rune::col()
@@ -76,7 +81,7 @@ fn item_row(v: &View, id: PaneId, it: &Item, i: usize, w: f32) -> El {
 /// The list column.
 pub fn list(v: &View, id: PaneId, w: f32, h: f32) -> El {
     let pal = p();
-    let mut col = rune::col()
+    let col = rune::col()
         .key("git-prs")
         .w(w)
         .h(h)
@@ -97,7 +102,9 @@ pub fn list(v: &View, id: PaneId, w: f32, h: f32) -> El {
     }
     let all = lists.all();
     let mut shown = std::collections::HashSet::new();
-    let mut inner = rune::col().px(4.0);
+    // Each line of the list with its height, and where the selected one ends.
+    let mut lines: Vec<(El, f32)> = Vec::new();
+    let mut end = 0;
     for (title, group) in [
         (crate::t!("git.pr.group.this"), &lists.this),
         (crate::t!("git.pr.group.yours"), &lists.yours),
@@ -107,7 +114,7 @@ pub fn list(v: &View, id: PaneId, w: f32, h: f32) -> El {
         if items.is_empty() {
             continue;
         }
-        inner = inner.child(
+        lines.push((
             row()
                 .h(GROUP_H)
                 .px(6.0)
@@ -115,14 +122,36 @@ pub fn list(v: &View, id: PaneId, w: f32, h: f32) -> El {
                 .center_y()
                 .child(strong(title, font::LABEL, pal.fg))
                 .child(label(items.len().to_string(), font::CAPTION, pal.faint)),
-        );
+            GROUP_H,
+        ));
         for it in items {
             let i = all.iter().position(|a| a.number == it.number).unwrap_or(0);
-            inner = inner.child(item_row(v, id, it, i, w - 8.0));
+            lines.push((item_row(v, id, it, i, w - 8.0), ITEM_H));
+            if i == v.pr_sel {
+                end = lines.len();
+            }
         }
     }
-    col = col.child(inner);
-    col
+    // In a pane too short for all of them, the first lines give way to the selected one.
+    let mut tall: f32 = lines[..end].iter().map(|(_, h)| h).sum();
+    let mut first = 0;
+    while first + 1 < end && tall > h - SWITCH_ROW {
+        tall -= lines[first].1;
+        first += 1;
+    }
+    let mut room = h - SWITCH_ROW;
+    col.child(
+        rune::col().px(4.0).children(
+            lines
+                .into_iter()
+                .skip(first)
+                .take_while(|(_, line)| {
+                    room -= line;
+                    room >= 0.0
+                })
+                .map(|(line, _)| line),
+        ),
+    )
 }
 
 fn section(title: &str, aside: String) -> El {
@@ -138,6 +167,7 @@ fn section(title: &str, aside: String) -> El {
 /// The detail of the selected pull request.
 pub fn detail(v: &View, id: PaneId, w: f32, h: f32) -> El {
     let pal = p();
+    let single = v.single.get();
     if matches!(v.gh, Gh::Missing | Gh::SignedOut) {
         return states::no_gh(v, id, w, h);
     }
@@ -146,14 +176,25 @@ pub fn detail(v: &View, id: PaneId, w: f32, h: f32) -> El {
         .w(w)
         .h(h)
         .clip_rounded(0.0)
-        .px(24.0)
-        .pt(14.0);
+        .px(if single { 14.0 } else { 24.0 })
+        .pt(if single { 7.0 } else { 14.0 });
+    // In one column the buttons and facts wrap, and what runs past the pane scrolls.
+    let base = if single {
+        base.pb(14.0).scroll(ScrollSpec::default()).scroll_edge_fade(12.0)
+    } else {
+        base
+    };
+    let titled = |title: El| match back(v, id) {
+        Some(back) => row().w_full().gap(4.0).child(back).child(title.max_lines(3).shrink()),
+        None => title,
+    };
+    let wraps = |r: El| if single { r.flex_wrap() } else { r };
     let Some(d) = v.detail.as_deref().filter(|d| Some(d.number) == v.selected_pr()) else {
         let what = match &v.prs {
             Some(l) if l.len() == 0 => "",
             _ => crate::t!("git.loading"),
         };
-        return base.child(label(what, font::LABEL, pal.faint));
+        return base.child(titled(label(what, font::LABEL, pal.faint)));
     };
     let now = v.now();
     let state = match d.state {
@@ -228,9 +269,9 @@ pub fn detail(v: &View, id: PaneId, w: f32, h: f32) -> El {
                 .child(label(why, font::LABEL, pal.warn))
         }));
     let mut col = base
-        .child(strong(d.title.clone(), font::TITLE, pal.fg))
-        .child(meta.pt(4.0))
-        .child(actions);
+        .child(titled(strong(d.title.clone(), font::TITLE, pal.fg)))
+        .child(wraps(meta.pt(4.0)))
+        .child(wraps(actions));
     // Checks.
     let total = d.checks.len();
     col = col.child(section(

@@ -41,17 +41,18 @@ pub(super) fn entries(v: &View) -> Vec<Entry> {
 
 /// The file column: the switch, the lists, and the commit box under them.
 pub(super) fn files_column(v: &View, id: PaneId, w: f32, h: f32) -> El {
-    let top = column_top(v, id, w);
+    // In the shortest pane the switch gives its room to the files; its keys still work.
+    let top = column_top(v, id, w).filter(|_| h >= SWITCH_ROW + SHORTEST);
     let top_h = if top.is_some() { SWITCH_ROW } else { 0.0 };
-    let commit_h = commit_box_h();
-    let list_h = (h - top_h - commit_h).max(0.0);
+    let size = CommitBox::fit(v, w, h - top_h);
+    let list_h = (h - top_h - size.height()).max(0.0);
     rune::col()
         .key("git-files-column")
         .w(w)
         .h(h)
         .children(top)
         .child(files(v, id, w, list_h))
-        .child(commit_box(v, id, w))
+        .child(commit_box(v, id, w, size))
 }
 
 pub(super) fn files(v: &View, id: PaneId, w: f32, h: f32) -> El {

@@ -14,10 +14,55 @@ use crate::theme::{Rgb, color, p};
 
 use super::*;
 
-/// How tall the commit box is: its field, the commit button, Pull and Push, and padding.
-pub(super) fn commit_box_h() -> f32 {
-    8.0 + MESSAGE_H + 8.0 + CONTROL_H + 8.0 + CONTROL_H + 10.0
+/// How much of the commit box shows, so that the files above it keep a few rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum CommitBox {
+    /// The message with its description, the commit button, then Pull and Push.
+    Full,
+    /// One line of the message over one row of buttons.
+    Short,
+    /// The buttons; Commit opens the message.
+    Buttons,
 }
+
+/// The least height a commit box and a file list share: the buttons, a title and two files.
+pub(super) const SHORTEST: f32 = CommitBox::Buttons.height() + FILE_ROW * 3.0 + 4.0;
+/// Below this width the buttons drop their keycaps.
+const KEYCAPS_W: f32 = 300.0;
+
+impl CommitBox {
+    /// The largest box that leaves the list above it room in `h` points.
+    pub(super) fn fit(v: &View, w: f32, h: f32) -> CommitBox {
+        let leaves = |size: CommitBox, rows: f32| h - size.height() >= FILE_ROW * rows + 4.0;
+        if w >= COLUMN_NARROW && leaves(CommitBox::Full, 4.0) {
+            CommitBox::Full
+        } else if v.commit.is_some() || leaves(CommitBox::Short, 4.0) {
+            CommitBox::Short
+        } else {
+            CommitBox::Buttons
+        }
+    }
+
+    /// At most one line of the message, as the stream shows it.
+    pub(super) fn short(self) -> CommitBox {
+        if self == CommitBox::Full {
+            CommitBox::Short
+        } else {
+            self
+        }
+    }
+
+    pub(super) const fn height(self) -> f32 {
+        match self {
+            CommitBox::Full => 8.0 + MESSAGE_H + 8.0 + CONTROL_H + 8.0 + CONTROL_H + 10.0,
+            CommitBox::Short => 8.0 + LINE_H + 8.0 + CONTROL_H + 8.0,
+            CommitBox::Buttons => 8.0 + CONTROL_H + 8.0,
+        }
+    }
+}
+
+/// The message field while it shows one line.
+const LINE_H: f32 = CONTROL_H + 4.0;
 
 /// The count on the first line against the length it should keep to.
 pub(super) fn subject_hint(message: &str) -> (String, Rgb) {
@@ -42,8 +87,17 @@ pub(super) fn commit_label(v: &View, short: bool) -> (String, bool) {
     (text, n > 0)
 }
 
+/// The commit button's label where Pull and Push share its row.
+fn commit_short(v: &View) -> String {
+    match v.status.count(Section::Staged) {
+        _ if v.commit.as_ref().is_some_and(|c| c.amend) => crate::t!("git.commit.short-amend").into(),
+        0 => crate::t!("git.commit.short").into(),
+        n => crate::t!("git.commit.short-n", count = n),
+    }
+}
+
 /// Pull and Push, with how many commits each moves and their keys.
-pub(super) fn pull_push(v: &View, id: PaneId, compact: bool) -> (El, El) {
+pub(super) fn pull_push(v: &View, id: PaneId, compact: bool, keycaps: bool) -> (El, El) {
     let st = &v.status;
     let busy = v.busy;
     let count = |n: u32| if n > 0 { format!(" {n}") } else { String::new() };
@@ -72,7 +126,6 @@ pub(super) fn pull_push(v: &View, id: PaneId, compact: bool) -> (El, El) {
         },
     )
     .icon(&icons::ARROW_DOWN)
-    .keycap("p")
     .disabled(busy.is_some());
     let mut push = button(
         "git-push",
@@ -83,27 +136,34 @@ pub(super) fn pull_push(v: &View, id: PaneId, compact: bool) -> (El, El) {
         },
     )
     .icon(&icons::ARROW_UP)
-    .keycap("P")
     .disabled(busy.is_some());
+    if keycaps {
+        (pull, push) = (pull.keycap("p"), push.keycap("P"));
+    }
     if !compact {
         (pull, push) = (pull.grow(), push.grow());
     }
     (
-        pull.build().on_press(move |s: &mut State| with(s, id, View::pull)),
-        push.build().on_press(move |s: &mut State| with(s, id, View::push)),
+        pull.build()
+            .label(crate::t!("git.pull"))
+            .on_press(move |s: &mut State| with(s, id, View::pull)),
+        push.build()
+            .label(crate::t!("git.push"))
+            .on_press(move |s: &mut State| with(s, id, View::push)),
     )
 }
 
 /// The commit box under the file list: the message (summary with its count, then the
 /// description), the commit button, then Pull and Push.
-pub(super) fn commit_box(v: &View, id: PaneId, w: f32) -> El {
+pub(super) fn commit_box(v: &View, id: PaneId, w: f32, size: CommitBox) -> El {
+    let short = size != CommitBox::Full;
     let editing = v.commit.is_some();
     let c: &Commit = v.commit.as_ref().unwrap_or(&v.draft);
     let inner = w - 16.0;
     let message = c.message();
     let (hint_text, hint_ink) = subject_hint(message);
     let summary: El = if editing && !message.is_empty() {
-        message_lines(&c.edit, inner - 60.0, 4)
+        message_lines(&c.edit, inner - 60.0, if short { 1 } else { 4 })
     } else {
         let first = message.lines().next().unwrap_or("");
         let rest = message.split_once('\n').map_or("", |(_, r)| r.trim());
@@ -124,10 +184,10 @@ pub(super) fn commit_box(v: &View, id: PaneId, w: f32) -> El {
                     })
                     .font(ui(font::LABEL, 400.0))
                     .color(color(if first.is_empty() { p().faint } else { p().fg }))
-                    .max_lines(2),
+                    .max_lines(if short { 1 } else { 2 }),
                 ),
             )
-            .child(
+            .children((!short).then(|| {
                 text(if rest.is_empty() {
                     crate::t!("git.commit.description").to_string()
                 } else {
@@ -135,13 +195,13 @@ pub(super) fn commit_box(v: &View, id: PaneId, w: f32) -> El {
                 })
                 .font(ui(font::LABEL, 400.0))
                 .color(color(if rest.is_empty() { p().faint } else { p().dim }))
-                .max_lines(2),
-            )
+                .max_lines(2)
+            }))
     };
     let message_field = field("git-commit-field", editing)
         .w(inner)
-        .h(MESSAGE_H)
-        .py(8.0)
+        .h(if short { LINE_H } else { MESSAGE_H })
+        .py(if short { 6.0 } else { 8.0 })
         .gap(8.0)
         .label(crate::t!("git.commit.message"))
         .on_press(move |s: &mut State| with(s, id, View::open_commit))
@@ -152,23 +212,38 @@ pub(super) fn commit_box(v: &View, id: PaneId, w: f32) -> El {
                 .help(crate::t!("git.commit.length-help"))
         }));
     let (what, ok) = commit_label(v, false);
-    let commit = button("git-commit-button", what)
+    let keycaps = !short || w >= KEYCAPS_W;
+    let mut commit = button("git-commit-button", if short { commit_short(v) } else { what.clone() })
         .primary()
-        .keycap("⌘↵")
         .disabled(!ok)
-        .grow()
-        .build()
-        .on_press(move |s: &mut State| with(s, id, View::send_commit));
-    let (pull, push) = pull_push(v, id, false);
-    rune::col()
+        .grow();
+    if keycaps {
+        commit = commit.keycap("⌘↵");
+    }
+    let writes = size == CommitBox::Buttons && message.trim().is_empty();
+    let commit = commit.build().label(what).on_press(move |s: &mut State| {
+        with(s, id, |v| {
+            // With the field out of sight, the message comes first.
+            if writes && ok {
+                v.open_commit();
+            } else {
+                v.send_commit();
+            }
+        })
+    });
+    let (pull, push) = pull_push(v, id, short, keycaps);
+    let col = rune::col()
         .key("git-commit")
         .w(w)
+        .h(size.height())
         .px(8.0)
         .pt(8.0)
-        .pb(10.0)
         .gap(8.0)
-        .child(message_field)
-        .child(row().w(inner).child(commit))
+        .children((size != CommitBox::Buttons).then_some(message_field));
+    if short {
+        return col.child(row().w(inner).gap(8.0).child(commit).child(pull).child(push));
+    }
+    col.child(row().w(inner).child(commit))
         .child(row().w(inner).gap(8.0).child(pull).child(push))
 }
 

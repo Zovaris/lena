@@ -1,7 +1,7 @@
 //! What floats over the view: the toast, the confirmation card and the keys card.
 
 use crate::chrome::tokens::{font, radius};
-use rune::{El, el, row, text};
+use rune::{El, ScrollSpec, el, row, text};
 
 use crate::State;
 use crate::chrome::controls::{button, keycap};
@@ -153,6 +153,9 @@ pub fn keys_all() -> [(&'static str, &'static str); 16] {
     ]
 }
 
+/// About how tall the keys card is: its title, a row for each key and its padding.
+const HELP_H: f32 = 28.0 + 20.0 + 30.0 * 16.0;
+
 pub(super) fn help(_v: &View, id: PaneId, w: f32, h: f32) -> El {
     let mut c = card("git-help", w, h, 400.0, 400.0)
         .role("dialog")
@@ -173,6 +176,14 @@ pub(super) fn help(_v: &View, id: PaneId, w: f32, h: f32) -> El {
                 .child(row().w(80.0).child(keycap(k)))
                 .child(label(what, font::LABEL, p().dim)),
         );
+    }
+    if HELP_H > h - 16.0 {
+        // Too tall for the pane: it fills it and scrolls.
+        c = c
+            .absolute((w - 400.0_f32.min(w - 16.0)) / 2.0, 8.0)
+            .h((h - 16.0).max(0.0))
+            .scroll(ScrollSpec::default())
+            .scroll_edge_fade(12.0);
     }
     c
 }

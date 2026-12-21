@@ -34,10 +34,16 @@ pub(super) fn history_column(v: &View, id: PaneId, w: f32, h: f32) -> El {
         );
     }
     let now = v.now();
-    for (i, c) in v.log.iter().enumerate().take(((h - SWITCH_ROW) / FILE_ROW) as usize) {
+    let fit = (((h - SWITCH_ROW) / FILE_ROW) as usize).max(1);
+    let first = (v.log_sel + 1).saturating_sub(fit);
+    for (i, c) in v.log.iter().enumerate().skip(first).take(fit) {
         col = col.child(
-            commit_row(c, i, i == v.log_sel, now, w - 8.0)
-                .on_press(move |s: &mut State| with(s, id, |v| v.select_commit(i))),
+            commit_row(c, i, i == v.log_sel, now, w - 8.0).on_press(move |s: &mut State| {
+                with(s, id, |v| {
+                    v.select_commit(i);
+                    v.open_selected();
+                })
+            }),
         );
     }
     col

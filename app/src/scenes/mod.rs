@@ -194,6 +194,23 @@ pub const SCENES: &[Scene] = &[
     ("git-nogit", |s| git_scene(s, "git-nogit")),
     ("git-nogh", |s| git_scene(s, "git-nogh")),
     ("git-loading", |s| git_scene(s, "git-loading")),
+    // The git view in half a window, one column at a time.
+    ("split-git", |s| split_git_scene(s, "git-a", false)),
+    ("split-git-light", |s| {
+        split_git_scene(s, "git-a", false);
+        s.settings.appearance = theme::Appearance::Light;
+    }),
+    ("split-git-diff", |s| split_git_scene(s, "git-a", true)),
+    ("split-git-stream", |s| split_git_scene(s, "git-b", false)),
+    ("split-git-prs", |s| split_git_scene(s, "git-prs", true)),
+    ("es-split-git", |s| {
+        spanish(s);
+        split_git_scene(s, "git-a", false);
+    }),
+    ("es-split-git-diff", |s| {
+        spanish(s);
+        split_git_scene(s, "git-a", true);
+    }),
     ("git-keys", |s| {
         // The keys card over the view, the view dimmed behind it.
         git_scene(s, "git-a");
