@@ -1,5 +1,6 @@
 //! The root view: the panes in the body, the chrome around them, and the overlays on top.
 
+use crate::chrome::tokens::{font, radius};
 use rune::{
     Align, Cursor, Cx, Drag, El, ImePurpose, MaterialParams, OptionAsAlt, Phase, Side, SystemMaterial, Tx, WheelEvent,
     col, grid,
@@ -144,7 +145,7 @@ fn notice(s: &State, (w, h): (f32, f32)) -> Option<El> {
             .min_h(32.0)
             .px(12.0)
             .py(8.0)
-            .radius(8.0)
+            .radius(radius::MD)
             .center_y()
             .fill(color(p().bar))
             .border(1.0, color(p().line))
@@ -154,7 +155,7 @@ fn notice(s: &State, (w, h): (f32, f32)) -> Option<El> {
             .on_press(|s: &mut State, _: &mut Tx| s.notice = None)
             .child(
                 rune::text(message.clone())
-                    .font(chrome::ui(12.0, 400.0))
+                    .font(chrome::ui(font::LABEL, 400.0))
                     .color(color(p().fg))
                     .max_lines(2)
                     .shrink(),
@@ -300,7 +301,7 @@ fn scrollbar(pane: &Pane, origin: (f32, f32)) -> Option<El> {
             .key(format!("scrollbar-{}", pane.id))
             .anchored_rect([x, origin.1 + y, 0.0, 0.0], Side::Right, Align::Start, 0.0)
             .size(3.0, len)
-            .radius(1.5)
+            .radius(radius::pill(3.0))
             .fill(color(p().fg).alpha(0.35)),
     )
 }

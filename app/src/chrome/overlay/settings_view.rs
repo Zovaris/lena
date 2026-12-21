@@ -3,6 +3,7 @@
 //! Every change applies at once and is written to the config file. Escape, the close button or a
 //! click outside closes it, and the keyboard goes back to the terminal.
 
+use crate::chrome::tokens::{font, radius};
 use rune::{El, Icon, el, icon, row, text};
 
 use crate::State;
@@ -109,7 +110,7 @@ pub fn view(s: &State) -> Option<El> {
             .h(32.0)
             .px(10.0)
             .gap(10.0)
-            .radius(6.0)
+            .radius(radius::MD)
             .center_y()
             .label(section.label())
             .a11y_selected(on)
@@ -121,7 +122,7 @@ pub fn view(s: &State) -> Option<El> {
             )
             .child(
                 text(section.label())
-                    .font(ui(13.0, if on { 500.0 } else { 400.0 }))
+                    .font(ui(font::BODY, if on { 500.0 } else { 400.0 }))
                     .color(color(ink)),
             );
         if on {
@@ -135,12 +136,12 @@ pub fn view(s: &State) -> Option<El> {
         .gap(2.0)
         .child(
             text(crate::t!("settings.saved-to"))
-                .font(ui(12.0, 400.0))
+                .font(ui(font::LABEL, 400.0))
                 .color(color(p().faint)),
         )
         .child(
             text("~/.config/lena/config")
-                .font(mono(11.5, 400.0))
+                .font(mono(font::CAPTION, 400.0))
                 .color(color(p().dim))
                 .max_lines(1),
         );
@@ -157,7 +158,7 @@ pub fn view(s: &State) -> Option<El> {
         .child(
             el().px(10.0).pt(2.0).pb(10.0).child(
                 text(crate::t!("settings.title"))
-                    .font(ui(12.0, 600.0))
+                    .font(ui(font::LABEL, 600.0))
                     .color(color(p().dim)),
             ),
         )
@@ -168,7 +169,7 @@ pub fn view(s: &State) -> Option<El> {
         .key("settings-close")
         .w(28.0)
         .h(28.0)
-        .radius(6.0)
+        .radius(radius::MD)
         .center()
         .hover(color(p().hover))
         .label(crate::t!("settings.close"))
@@ -180,7 +181,7 @@ pub fn view(s: &State) -> Option<El> {
         .center_y()
         .child(
             text(s.section.label())
-                .font(ui(17.0, 600.0))
+                .font(ui(font::TITLE, 600.0))
                 .color(color(p().fg))
                 .grow(1.0),
         )
@@ -222,7 +223,7 @@ pub fn view(s: &State) -> Option<El> {
         .h(H)
         .max_w_frac(1.0)
         .max_h_frac(1.0)
-        .radius(12.0)
+        .radius(radius::LG)
         .clip_rounded(12.0)
         .fill(color(p().bg))
         .role("dialog")
@@ -272,7 +273,7 @@ pub(super) fn stepper(key: &'static str, value: String, down: Intent, up: Intent
         el().key(k)
             .w(28.0)
             .h(CONTROL_H - 2.0)
-            .radius(5.0)
+            .radius(radius::SM)
             .center()
             .hover(color(p().hover))
             .label(name)
@@ -283,7 +284,7 @@ pub(super) fn stepper(key: &'static str, value: String, down: Intent, up: Intent
         .key(key)
         .h(CONTROL_H)
         .gap(2.0)
-        .radius(6.0)
+        .radius(radius::MD)
         .center_y()
         .border(1.0, color(p().line2))
         .child(button(
@@ -295,7 +296,7 @@ pub(super) fn stepper(key: &'static str, value: String, down: Intent, up: Intent
         .child(
             el().w(52.0)
                 .center()
-                .child(text(value).font(mono(12.0, 400.0)).color(color(p().fg))),
+                .child(text(value).font(mono(font::LABEL, 400.0)).color(color(p().fg))),
         )
         .child(button(
             format!("{key}-up"),
@@ -437,14 +438,14 @@ fn layout(s: &State) -> El {
         } else {
             color(p().raised)
         };
-        let block = |w: f32| el().w(w).h_full().radius(3.0).fill(ink);
-        let bar = |h: f32| el().w_full().h(h).radius(3.0).fill(ink);
+        let block = |w: f32| el().w(w).h_full().radius(radius::SM).fill(ink);
+        let bar = |h: f32| el().w_full().h(h).radius(radius::SM).fill(ink);
         let mut sketch = rune::col()
             .w_full()
             .h(78.0)
             .padding(6.0)
             .gap(4.0)
-            .radius(6.0)
+            .radius(radius::MD)
             .fill(color(p().bar))
             .border(1.0, color(p().line));
         sketch = match preset {
@@ -467,7 +468,7 @@ fn layout(s: &State) -> El {
             .center_y()
             .child(
                 text(name)
-                    .font(ui(13.0, 600.0))
+                    .font(ui(font::BODY, 600.0))
                     .color(color(p().fg))
                     .max_lines(1)
                     .shrink()
@@ -480,7 +481,7 @@ fn layout(s: &State) -> El {
             .w(0.0)
             .padding(8.0)
             .gap(8.0)
-            .radius(8.0)
+            .radius(radius::MD)
             .a11y_selected(on)
             .label(name)
             .on_press(ask(Intent::SetLayout(preset)))
@@ -637,10 +638,10 @@ fn status_bar(s: &State) -> El {
                         .color(color(p().faint))
                         .icon_stroke_scale(0.875),
                 )
-                .child(text(name).font(ui(13.0, 400.0)).color(color(p().fg)).max_lines(1))
+                .child(text(name).font(ui(font::BODY, 400.0)).color(color(p().fg)).max_lines(1))
                 .child(
                     text(about)
-                        .font(ui(12.0, 400.0))
+                        .font(ui(font::LABEL, 400.0))
                         .color(color(p().faint))
                         .truncate()
                         .grow(1.0)
@@ -669,7 +670,7 @@ fn status_bar(s: &State) -> El {
         .key("status-preview")
         .w_full()
         .mt(8.0)
-        .radius(6.0)
+        .radius(radius::MD)
         .border(1.0, color(p().line2))
         .clip_rounded(6.0)
         .child(
@@ -767,8 +768,13 @@ fn switch_with(
             rune::col()
                 .grow(1.0)
                 .shrink()
-                .child(text(name).font(ui(13.0, 400.0)).color(color(p().fg)))
-                .children(about.map(|a| text(a).font(ui(12.0, 400.0)).color(color(p().faint)).max_lines(2))),
+                .child(text(name).font(ui(font::BODY, 400.0)).color(color(p().fg)))
+                .children(about.map(|a| {
+                    text(a)
+                        .font(ui(font::LABEL, 400.0))
+                        .color(color(p().faint))
+                        .max_lines(2)
+                })),
         )
         .children(cap.map(keycap))
         .child(crate::chrome::controls::switch(on))

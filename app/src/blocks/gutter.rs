@@ -3,6 +3,7 @@
 //! mark lights its block; a click picks it for the block actions. Only the blocks on screen are
 //! drawn, so the cost does not grow with the scrollback.
 
+use crate::chrome::tokens::radius;
 use rune::{Cursor, El, Family, TextStyle};
 
 use crate::actions::Action;
@@ -40,7 +41,7 @@ pub fn view(pane: &Pane) -> Vec<El> {
                     .key(format!("block-mark-{}-{}", pane.id, b.id))
                     .absolute(MARK_X, mark_y)
                     .size(2.0, mark_h)
-                    .radius(1.0)
+                    .radius(radius::pill(2.0))
                     .fill(mark_color(b, lit))
                     .inert(),
             );

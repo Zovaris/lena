@@ -1,6 +1,7 @@
 //! The pieces the settings pages are built from: titled groups, labels and hints, and bordered
 //! text fields as high as the [buttons](crate::chrome::controls::button) beside them.
 
+use crate::chrome::tokens::{font, radius};
 use rune::{El, Icon, TextEdit, el, icon, row, text, text_input};
 
 use crate::State;
@@ -19,7 +20,7 @@ pub fn field(
 ) -> El {
     boxed(
         key,
-        text_input(edit, ui(12.5, 400.0))
+        text_input(edit, ui(font::LABEL, 400.0))
             .key(format!("{key}-input"))
             .single_line()
             .grow(1.0)
@@ -50,7 +51,7 @@ pub fn row_button(key: String, name: &'static str, glyph: &'static Icon) -> El {
     el().key(key)
         .w(24.0)
         .h(24.0)
-        .radius(5.0)
+        .radius(radius::SM)
         .center()
         .hover(color(p().hover))
         .role("button")
@@ -61,12 +62,12 @@ pub fn row_button(key: String, name: &'static str, glyph: &'static Icon) -> El {
 
 /// A group's title.
 pub fn label(t: &str) -> El {
-    text(t.to_string()).font(ui(12.0, 600.0)).color(color(p().dim))
+    text(t.to_string()).font(ui(font::LABEL, 600.0)).color(color(p().dim))
 }
 
 /// A quiet line of explanation.
 pub fn hint(t: &str) -> El {
-    text(t.to_string()).font(ui(12.0, 400.0)).color(color(p().faint))
+    text(t.to_string()).font(ui(font::LABEL, 400.0)).color(color(p().faint))
 }
 
 /// A group of settings under a small heading.
@@ -85,7 +86,7 @@ pub fn section(key: &str, name: &str, body: El) -> El {
         .key(format!("section-{key}"))
         .w_full()
         .gap(10.0)
-        .child(text(name.to_string()).font(ui(13.0, 600.0)).color(color(p().fg)))
+        .child(text(name.to_string()).font(ui(font::BODY, 600.0)).color(color(p().fg)))
         .child(body)
 }
 
@@ -100,7 +101,7 @@ pub fn inset(key: &str, rows: impl IntoIterator<Item = El>) -> El {
     rune::col()
         .key(key.to_string())
         .w_full()
-        .radius(10.0)
+        .radius(radius::LG)
         .clip_rounded(10.0)
         .fill(color(fill))
         .border(1.0, color(pal.line))
@@ -129,8 +130,13 @@ pub fn setting(key: impl Into<String>, name: &'static str, about: Option<&'stati
                 .grow(1.0)
                 .shrink()
                 .gap(2.0)
-                .child(text(name).font(ui(13.0, 400.0)).color(color(p().fg)))
-                .children(about.map(|a| text(a).font(ui(11.5, 400.0)).color(color(p().faint)).max_lines(2))),
+                .child(text(name).font(ui(font::BODY, 400.0)).color(color(p().fg)))
+                .children(about.map(|a| {
+                    text(a)
+                        .font(ui(font::CAPTION, 400.0))
+                        .color(color(p().faint))
+                        .max_lines(2)
+                })),
         )
         .child(end)
 }

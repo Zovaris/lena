@@ -23,9 +23,6 @@ const W: f32 = 560.0;
 const ROW_H: f32 = 30.0;
 /// The most rows shown at once; the list scrolls to keep the selected one in view.
 const ROWS: usize = 10;
-/// The interface font, as the chrome uses it.
-const UI_FAMILY: &str = "System Font, .SF NS, Helvetica Neue";
-
 /// What a picker lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {

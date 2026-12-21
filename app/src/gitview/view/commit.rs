@@ -1,5 +1,6 @@
 //! The commit box: the message field, amend, and Pull and Push.
 
+use crate::chrome::tokens::font;
 use rune::{El, TextEdit, el, row, text};
 
 use crate::State;
@@ -121,7 +122,7 @@ pub(super) fn commit_box(v: &View, id: PaneId, w: f32) -> El {
                     } else {
                         first.to_string()
                     })
-                    .font(ui(12.5, 400.0))
+                    .font(ui(font::LABEL, 400.0))
                     .color(color(if first.is_empty() { p().faint } else { p().fg }))
                     .max_lines(2),
                 ),
@@ -132,7 +133,7 @@ pub(super) fn commit_box(v: &View, id: PaneId, w: f32) -> El {
                 } else {
                     rest.to_string()
                 })
-                .font(ui(12.0, 400.0))
+                .font(ui(font::LABEL, 400.0))
                 .color(color(if rest.is_empty() { p().faint } else { p().dim }))
                 .max_lines(2),
             )
@@ -238,7 +239,10 @@ pub(super) fn message_lines(edit: &TextEdit, w: f32, most: usize) -> El {
 }
 
 pub(super) fn text_el(s: &str, ink: Rgb) -> El {
-    text(s.to_string()).font(ui(12.5, 400.0)).color(color(ink)).max_lines(1)
+    text(s.to_string())
+        .font(ui(font::LABEL, 400.0))
+        .color(color(ink))
+        .max_lines(1)
 }
 
 /// What the view says while the worker pulls or pushes; `busy` is the worker's `Pulling` or

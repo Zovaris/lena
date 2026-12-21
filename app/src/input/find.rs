@@ -2,6 +2,7 @@
 //! Return and ⌘G go to the next older match, Shift+Return and ⌘⇧G to the next newer one, and
 //! Escape closes it. The terminal thread searches; the UI only draws what it found.
 
+use crate::chrome::tokens::radius;
 use rune::{Align, El, Key, KeyEvent, Side, row, text};
 
 use crate::chrome::controls::keycap;
@@ -116,7 +117,7 @@ pub fn view(tab: &Pane, origin: (f32, f32), width: f32) -> Option<El> {
             .px(10.0)
             .gap(8.0)
             .center_y()
-            .radius(6.0)
+            .radius(radius::MD)
             .fill(color(p().bar))
             .border(1.0, color(p().line))
             .child(

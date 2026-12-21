@@ -1,6 +1,7 @@
 //! The four readings (CPU, memory, network, power) and how they draw: as the strip of columns or the rail.
 
 use super::*;
+use crate::chrome::tokens::font;
 
 /// What one of the four readings shows, laid out in the strip or the rail.
 pub(super) struct Reading {
@@ -216,16 +217,21 @@ pub(super) fn strip(m: &Monitor, w: f32) -> El {
                 .center_y()
                 .child(
                     text(r.title)
-                        .font(ui(12.0, 600.0))
+                        .font(ui(font::LABEL, 600.0))
                         .color(color(p().fg))
                         .max_lines(1)
                         .shrink(),
                 )
-                .child(text(r.sub).font(mono(12.0, 400.0)).color(color(p().faint)).max_lines(1))
+                .child(
+                    text(r.sub)
+                        .font(mono(font::LABEL, 400.0))
+                        .color(color(p().faint))
+                        .max_lines(1),
+                )
                 .child(el().grow(1.0))
                 .child(
                     text(r.headline)
-                        .font(mono(17.0, 700.0))
+                        .font(mono(font::TITLE, 700.0))
                         .color(color(p().fg))
                         .max_lines(1),
                 );
@@ -288,10 +294,10 @@ pub(super) fn rail_view(m: &Monitor) -> El {
             .gap(8.0)
             .center_y()
             .child(icon(r.glyph, 14.0).color(color(p().faint)).icon_stroke_scale(0.875))
-            .child(text(r.title).font(ui(13.0, 600.0)).color(color(p().fg)).grow(1.0))
+            .child(text(r.title).font(ui(font::BODY, 600.0)).color(color(p().fg)).grow(1.0))
             .child(
                 text(r.headline)
-                    .font(mono(12.0, 400.0))
+                    .font(mono(font::LABEL, 400.0))
                     .color(color(p().fg))
                     .max_lines(1),
             );

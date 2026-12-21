@@ -14,6 +14,7 @@
 //! color for a host), while there is room for it.
 
 use crate::chrome::Surface;
+use crate::chrome::tokens::{font, radius};
 use rune::{Cx, El, PopupItem, PopupMenu, Tx, el, icon, row, text};
 
 use crate::State;
@@ -180,7 +181,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .w(OVERFLOW_W)
             .h(22.0)
             .mx(4.0)
-            .radius(6.0)
+            .radius(radius::MD)
             .center()
             .fill(color(p().hover))
             .border(1.0, color(p().line2))
@@ -188,7 +189,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .label(crate::tn!("tabbar.more-tabs", hidden))
             .help(crate::t!("tabbar.all-tabs"))
             .on_press(open_list)
-            .child(text(format!("+{hidden}")).font(mono(12.0, 400.0)).color(color(p().dim)))
+            .child(
+                text(format!("+{hidden}"))
+                    .font(mono(font::LABEL, 400.0))
+                    .color(color(p().dim)),
+            )
     });
     let new_tab = icon_button("new-tab", crate::t!("tabbar.new-tab"), &icons::PLUS)
         .on_press(crate::chrome::intent(crate::actions::Action::NewTab));
@@ -237,7 +242,13 @@ fn group_label(s: &State, id: crate::groups::GroupId, first: bool) -> El {
         .pr(6.0)
         .center_y()
         .label(name.clone())
-        .child(text(name).font(ui(12.0, 600.0)).color(color(ink)).max_lines(1).shrink())
+        .child(
+            text(name)
+                .font(ui(font::LABEL, 600.0))
+                .color(color(ink))
+                .max_lines(1)
+                .shrink(),
+        )
 }
 
 /// Tab `i` in the row, titled `title`, `width` wide while the tabs are crowded.
@@ -248,7 +259,7 @@ fn top_tab(s: &State, i: usize, title: String, width: Option<f32>) -> El {
         .key(format!("close-{i}"))
         .w(CLOSE)
         .h(CLOSE)
-        .radius(4.0)
+        .radius(radius::SM)
         .center()
         .hover(color(p().line2))
         .label(crate::t!("chrome.close-named", name = title))
@@ -269,7 +280,7 @@ fn top_tab(s: &State, i: usize, title: String, width: Option<f32>) -> El {
     let close = el()
         .absolute_frac(1.0, 0.0)
         .offset(-(CLOSE + 4.0), (TAB_H - CLOSE) / 2.0)
-        .radius(4.0)
+        .radius(radius::SM)
         .fill(color(under))
         .group_opacity(0.0, 1.0)
         // It takes presses once it has faded in, not on the press that reveals it.
@@ -290,7 +301,7 @@ fn top_tab(s: &State, i: usize, title: String, width: Option<f32>) -> El {
         .shrink()
         .px(10.0)
         .gap(7.0)
-        .radius(6.0)
+        .radius(radius::MD)
         .center_y()
         .hover_group()
         .no_window_drag()
@@ -299,7 +310,7 @@ fn top_tab(s: &State, i: usize, title: String, width: Option<f32>) -> El {
         .child(kind_icon(tab, active))
         .child(
             text(title.clone())
-                .font(ui(13.0, if active { 500.0 } else { 400.0 }))
+                .font(ui(font::BODY, if active { 500.0 } else { 400.0 }))
                 .color(color(if active { p().fg } else { p().dim }))
                 .max_lines(1)
                 .shrink(),
@@ -339,7 +350,7 @@ fn agent_note(tab: &crate::tab::Tab, i: usize) -> Option<El> {
     Some(
         text(note)
             .key(format!("agent-note-{i}"))
-            .font(mono(11.5, 400.0))
+            .font(mono(font::CAPTION, 400.0))
             .color(color(agents::ink(run)))
             .max_lines(1),
     )

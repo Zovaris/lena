@@ -6,6 +6,7 @@
 
 use rune::{El, el, row, text};
 
+use crate::chrome::tokens::font;
 use crate::chrome::ui;
 use crate::theme::{color, p};
 
@@ -40,7 +41,7 @@ pub fn footer(key: impl Into<String>, keys: impl IntoIterator<Item = El>, status
 /// A panel's status in the key row: a short note in the faint UI text.
 pub fn status(note: impl Into<String>) -> El {
     text(note.into())
-        .font(ui(11.5, 400.0))
+        .font(ui(font::CAPTION, 400.0))
         .color(color(p().faint))
         .max_lines(1)
 }

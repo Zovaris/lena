@@ -1,5 +1,6 @@
 //! The selected file's diff in the list layout: its header, then unified or side-by-side rows.
 
+use crate::chrome::tokens::font;
 use rune::{El, Tx, WheelEvent, el, row, text};
 
 use crate::State;
@@ -33,15 +34,17 @@ pub(super) fn diff(v: &View, id: PaneId, w: f32, h: f32) -> El {
     );
     let Some(file) = v.file() else {
         return col.child(
-            label(crate::t!("git.diff.no-changes"), 12.0, p().faint)
+            label(crate::t!("git.diff.no-changes"), font::LABEL, p().faint)
                 .px(12.0)
                 .pt(12.0),
         );
     };
     let Some((_, d)) = &v.diff else {
-        return col
-            .child(diff_head(v, id, file, None, w))
-            .child(label(crate::t!("git.loading"), 12.0, p().faint).px(12.0).pt(10.0));
+        return col.child(diff_head(v, id, file, None, w)).child(
+            label(crate::t!("git.loading"), font::LABEL, p().faint)
+                .px(12.0)
+                .pt(10.0),
+        );
     };
     let split = v.split && w >= SPLIT_MIN;
     col = col.child(diff_head(v, id, file, Some(d.hunks.len()), w));
@@ -53,11 +56,15 @@ pub(super) fn diff(v: &View, id: PaneId, w: f32, h: f32) -> El {
                 .pt(12.0)
                 .gap(6.0)
                 .child(glyph(&icons::FILE_DIFF, 13.0, p().faint))
-                .child(label(crate::t!("git.diff.binary"), 12.0, p().faint)),
+                .child(label(crate::t!("git.diff.binary"), font::LABEL, p().faint)),
         );
     }
     if d.hunks.is_empty() {
-        return col.child(label(crate::t!("git.diff.no-text"), 12.0, p().faint).px(12.0).pt(12.0));
+        return col.child(
+            label(crate::t!("git.diff.no-text"), font::LABEL, p().faint)
+                .px(12.0)
+                .pt(12.0),
+        );
     }
     let lines_h = h - DIFF_HEAD;
     let fit = (lines_h / LINE).floor().max(1.0) as usize;
@@ -118,7 +125,11 @@ pub(super) fn diff(v: &View, id: PaneId, w: f32, h: f32) -> El {
         }
     }
     if d.truncated {
-        lines = lines.child(label(crate::t!("git.diff.truncated"), 11.0, p().faint).px(12.0).pt(4.0));
+        lines = lines.child(
+            label(crate::t!("git.diff.truncated"), font::CAPTION, p().faint)
+                .px(12.0)
+                .pt(4.0),
+        );
     }
     col.child(lines)
 }
@@ -193,19 +204,24 @@ pub(super) fn diff_head(v: &View, id: PaneId, f: &File, hunks: Option<usize>, w:
                 .clip_rounded(0.0)
                 .child(
                     text(dir)
-                        .font(mono(12.5, 400.0))
+                        .font(mono(font::LABEL, 400.0))
                         .color(color(p().faint))
                         .truncate_head()
                         .shrink(),
                 )
-                .child(text(name).font(mono(12.5, 500.0)).color(color(p().fg)).max_lines(1)),
+                .child(
+                    text(name)
+                        .font(mono(font::LABEL, 500.0))
+                        .color(color(p().fg))
+                        .max_lines(1),
+                ),
         )
         .children(v.status.lines(f).map(|(a, r)| counts(a, r)))
-        .child(label(what, 11.5, p().faint).shrink())
+        .child(label(what, font::CAPTION, p().faint).shrink())
         .child(el().grow(1.0))
         .children(
             (v.split && !wide && !narrow)
-                .then(|| label(crate::t!("git.diff.split-note"), 11.5, p().faint).key("git-split-note")),
+                .then(|| label(crate::t!("git.diff.split-note"), font::CAPTION, p().faint).key("git-split-note")),
         )
         .children((!narrow).then(|| segmented("git-mode", modes)))
 }

@@ -1,12 +1,10 @@
 //! Drawing the picker: the list over the terminal, its rows and the footer.
 
-use rune::{Align, El, Family, Icon, Side, TextStyle, col, el, icon, row, text};
+use crate::chrome::tokens::{font, radius};
+use rune::{Align, El, Icon, Side, col, el, icon, row, text};
 
 use super::*;
-
-fn ui(size: f32, weight: f32) -> TextStyle {
-    TextStyle::new(size, weight).family(Family::Named(UI_FAMILY))
-}
+use crate::chrome::ui;
 
 /// The picker over a window `size` points big, centred over the terminal right of `left`, with a clear layer under the top row behind it
 /// that closes it when pressed (the window buttons stay clear).
@@ -35,9 +33,11 @@ pub fn view<S: Intents>(picker: &Picker, size: (f32, f32), left: f32) -> [El; 2]
         Kind::Sessions => (crate::t!("picker.sessions"), &icons::SQUARE_TERMINAL),
     };
     let query = if picker.query.is_empty() {
-        text(placeholder).font(ui(14.0, 400.0)).color(color(p().faint))
+        text(placeholder).font(ui(font::BODY, 400.0)).color(color(p().faint))
     } else {
-        text(picker.query.as_str()).font(ui(14.0, 400.0)).color(color(p().fg))
+        text(picker.query.as_str())
+            .font(ui(font::BODY, 400.0))
+            .color(color(p().fg))
     };
     let field = row()
         .key("picker-query")
@@ -75,7 +75,7 @@ pub fn view<S: Intents>(picker: &Picker, size: (f32, f32), left: f32) -> [El; 2]
                     Kind::Groups | Kind::Agents => crate::t!("picker.no-matches").into(),
                     Kind::Palette => crate::t!("picker.no-matches").into(),
                 })
-                .font(ui(13.0, 400.0))
+                .font(ui(font::BODY, 400.0))
                 .color(color(p().faint)),
             ),
         );
@@ -88,7 +88,7 @@ pub fn view<S: Intents>(picker: &Picker, size: (f32, f32), left: f32) -> [El; 2]
         .transition_motion(crate::chrome::layer::motion::ENTER, crate::chrome::layer::motion::EXIT)
         .anchored_rect([x, crate::chrome::TOP + 48.0, 0.0, 0.0], Side::Right, Align::Start, 0.0)
         .w(W.min(room - 16.0))
-        .radius(10.0)
+        .radius(radius::LG)
         .fill(color(p().bar))
         .border(1.0, color(p().line))
         .shadow(24.0, 64.0, color([0, 0, 0]).alpha(if p().light { 0.18 } else { 0.45 }))
@@ -114,7 +114,7 @@ fn footer(kind: Kind) -> Option<El> {
             .px(14.0)
             .center_y()
             .border_sides([1.0, 0.0, 0.0, 0.0], color(p().line))
-            .child(text(hint).font(ui(11.5, 400.0)).color(color(p().faint))),
+            .child(text(hint).font(ui(font::CAPTION, 400.0)).color(color(p().faint))),
     )
 }
 
@@ -128,7 +128,10 @@ fn line<S: Intents>(i: usize, item: &Item, selected: bool, kind: Kind, glyph: &'
             .icon_stroke_scale(0.875)
     });
     let online = item.online.map(|on| {
-        let dot = el().key(format!("picker-online-{i}")).size(6.0, 6.0).radius(3.0);
+        let dot = el()
+            .key(format!("picker-online-{i}"))
+            .size(6.0, 6.0)
+            .radius(radius::pill(6.0));
         if on {
             dot.fill(color(p().dim)).label(crate::t!("picker.online"))
         } else {
@@ -138,12 +141,14 @@ fn line<S: Intents>(i: usize, item: &Item, selected: bool, kind: Kind, glyph: &'
     let detail = match kind {
         Kind::Projects | Kind::Hosts | Kind::Passwords | Kind::Sessions | Kind::Groups | Kind::Agents => {
             text(item.detail.as_str())
-                .font(ui(12.0, 400.0))
+                .font(ui(font::LABEL, 400.0))
                 .color(color(p().faint))
                 .truncate_head()
                 .shrink()
         }
-        Kind::Palette => text(item.detail.as_str()).font(ui(12.0, 400.0)).color(color(p().faint)),
+        Kind::Palette => text(item.detail.as_str())
+            .font(ui(font::LABEL, 400.0))
+            .color(color(p().faint)),
     };
     let mut line = row()
         .key(format!("picker-item-{i}"))
@@ -151,12 +156,12 @@ fn line<S: Intents>(i: usize, item: &Item, selected: bool, kind: Kind, glyph: &'
         .px(10.0)
         .gap(10.0)
         .center_y()
-        .radius(6.0)
+        .radius(radius::MD)
         .hover(color(p().hover))
         .children(lead)
         .child(
             text(item.title.as_str())
-                .font(ui(13.0, 400.0))
+                .font(ui(font::BODY, 400.0))
                 .color(color(ink))
                 .max_lines(1),
         )

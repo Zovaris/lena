@@ -18,6 +18,7 @@
 //! readings (containers, network, addresses, CPU, memory, disk and battery), which would read as
 //! the remote machine's.
 
+use crate::chrome::tokens::{font, radius};
 use std::time::{Duration, Instant};
 
 use crate::chrome::Surface;
@@ -192,7 +193,7 @@ fn parts(s: &State, items: Items, panel: bool, now: Instant) -> Vec<Part> {
             .shrink()
             .child(
                 text(path.clone())
-                    .font(mono(12.0, 400.0))
+                    .font(mono(font::LABEL, 400.0))
                     .color(color(dim))
                     .truncate_head()
                     .shrink(),
@@ -397,7 +398,7 @@ fn agent(s: &State, now: Instant) -> Option<Part> {
         .gap(6.0)
         .label(crate::t!("statusbar.go-to-tab", what = said))
         .on_press(crate::chrome::ask(crate::intent::Intent::FocusPane(i, id)))
-        .child(el().w(7.0).h(7.0).radius(3.5).fill(color(p().warn)))
+        .child(el().w(7.0).h(7.0).radius(radius::pill(7.0)).fill(color(p().warn)))
         .child(value(&said, p().warn));
     // The dot is about as wide as a character.
     Some(Part::new(Item::Agent, el, false, &[&said, " "]))
@@ -507,7 +508,7 @@ fn plain(key: &'static str) -> El {
         .key(key)
         .h(22.0)
         .px(4.0)
-        .radius(4.0)
+        .radius(radius::SM)
         .center_y()
         .hover(color(p().hover))
 }
@@ -526,7 +527,7 @@ fn segment(key: &'static str, glyph: &'static Icon, tool: Option<Tool>, ink: Rgb
 /// Numbers, paths and branches in the bar: mono 12, so they do not jump.
 fn value(v: &str, ink: Rgb) -> El {
     text(v.to_string())
-        .font(mono(12.0, 400.0))
+        .font(mono(font::LABEL, 400.0))
         .color(color(ink))
         .max_lines(1)
 }

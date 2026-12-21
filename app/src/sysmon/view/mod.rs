@@ -5,6 +5,7 @@
 //! which turns into the question while a process waits to be ended. Charts are rows of 3-point
 //! columns on a baseline, drawn from the history; color only marks what needs a look.
 
+use crate::chrome::tokens::{font, radius};
 use std::time::Instant;
 
 use rune::{El, Icon, Shape, el, icon, row, text};
@@ -131,7 +132,7 @@ impl Fact {
         let value = match self.custom {
             Some(el) => el,
             None => text(self.value)
-                .font(mono(12.0, 400.0))
+                .font(mono(font::LABEL, 400.0))
                 .color(color(self.ink))
                 .max_lines(1),
         };
@@ -142,7 +143,7 @@ impl Fact {
             .center_y()
             .child(
                 text(self.label)
-                    .font(ui(12.0, 400.0))
+                    .font(ui(font::LABEL, 400.0))
                     .color(color(p().dim))
                     .max_lines(1)
                     .grow(1.0)
@@ -167,7 +168,7 @@ fn toolbar(s: &State, id: PaneId, rail: bool) -> El {
             .h(24.0)
             .px(9.0)
             .gap(6.0)
-            .radius(6.0)
+            .radius(radius::MD)
             .center_y()
             .role("tab")
             .a11y_selected(on)
@@ -178,10 +179,10 @@ fn toolbar(s: &State, id: PaneId, rail: bool) -> El {
             })
             .child(
                 text(label)
-                    .font(ui(12.5, if on { 500.0 } else { 400.0 }))
+                    .font(ui(font::LABEL, if on { 500.0 } else { 400.0 }))
                     .color(color(if on { p().fg } else { p().dim })),
             )
-            .children((!n.is_empty()).then(|| text(n).font(mono(12.0, 400.0)).color(color(p().faint))));
+            .children((!n.is_empty()).then(|| text(n).font(mono(font::LABEL, 400.0)).color(color(p().faint))));
         if on {
             item.fill(color(p().raised))
         } else {
@@ -192,7 +193,7 @@ fn toolbar(s: &State, id: PaneId, rail: bool) -> El {
         .key("system-pages")
         .padding(2.0)
         .gap(2.0)
-        .radius(8.0)
+        .radius(radius::MD)
         .fill(color(p().bar))
         .border(1.0, color(p().line))
         .child(tab(
@@ -216,7 +217,7 @@ fn toolbar(s: &State, id: PaneId, rail: bool) -> El {
         .key("system-layout")
         .w(26.0)
         .h(26.0)
-        .radius(6.0)
+        .radius(radius::MD)
         .center()
         .hover(color(p().hover))
         .label(name)
@@ -225,10 +226,12 @@ fn toolbar(s: &State, id: PaneId, rail: bool) -> El {
         .child(icon(glyph, 14.0).color(color(p().dim)).icon_stroke_scale(0.875));
     let filter = if m.filter.is_empty() {
         text(crate::t!("sysmon.filter"))
-            .font(ui(12.5, 400.0))
+            .font(ui(font::LABEL, 400.0))
             .color(color(p().faint))
     } else {
-        text(m.filter.clone()).font(mono(12.0, 400.0)).color(color(p().fg))
+        text(m.filter.clone())
+            .font(mono(font::LABEL, 400.0))
+            .color(color(p().fg))
     };
     row()
         .key("system-toolbar")
@@ -247,7 +250,7 @@ fn toolbar(s: &State, id: PaneId, rail: bool) -> El {
                 .h(26.0)
                 .px(8.0)
                 .gap(6.0)
-                .radius(6.0)
+                .radius(radius::MD)
                 .fill(color(p().bar))
                 .border(1.0, color(if m.filter.is_empty() { p().line2 } else { p().focus }))
                 .center_y()
@@ -295,7 +298,7 @@ fn foot(m: &Monitor) -> El {
             )
             .child(
                 text(question)
-                    .font(ui(12.5, 500.0))
+                    .font(ui(font::LABEL, 500.0))
                     .color(color(p().fg))
                     .truncate()
                     .grow(1.0)

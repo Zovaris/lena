@@ -1,6 +1,7 @@
 //! The container list on the left and the selected container's logs and details on the right.
 
 use super::*;
+use crate::chrome::tokens::{font, radius};
 
 pub(super) fn ready(d: &Docker, id: PaneId, w: f32) -> El {
     let list_w = if w >= 900.0 {
@@ -12,14 +13,14 @@ pub(super) fn ready(d: &Docker, id: PaneId, w: f32) -> El {
 }
 
 pub(super) fn list(d: &Docker, id: PaneId, w: f32) -> El {
-    let num = |s: &str, w: f32| row().w(w).justify_end().child(label(s, 11.0, p().faint));
+    let num = |s: &str, w: f32| row().w(w).justify_end().child(label(s, font::CAPTION, p().faint));
     let header = row()
         .w_full()
         .h(ROW_H)
         .px(14.0)
         .gap(6.0)
         .center_y()
-        .child(label(crate::t!("docker.list.container"), 11.0, p().faint).grow(1.0))
+        .child(label(crate::t!("docker.list.container"), font::CAPTION, p().faint).grow(1.0))
         .child(num(crate::t!("docker.list.port"), 72.0))
         .child(num("CPU", 46.0))
         .child(num(crate::t!("docker.list.mem"), 46.0));
@@ -42,7 +43,7 @@ pub(super) fn list(d: &Docker, id: PaneId, w: f32) -> El {
             .child(icon(&LAYERS, 12.0).color(color(p().faint)))
             .child(
                 text(name)
-                    .font(ui(12.0, 600.0))
+                    .font(ui(font::LABEL, 600.0))
                     .color(color(p().fg))
                     .max_lines(1)
                     .shrink(),
@@ -51,12 +52,12 @@ pub(super) fn list(d: &Docker, id: PaneId, w: f32) -> El {
                 el().h(18.0)
                     .px(6.0)
                     .center()
-                    .radius(4.0)
+                    .radius(radius::SM)
                     .border(1.0, color(p().line2))
-                    .child(label(crate::t!("docker.list.this-folder"), 10.5, p().dim))
+                    .child(label(crate::t!("docker.list.this-folder"), font::CAPTION, p().dim))
             }))
             .child(el().grow(1.0))
-            .child(code(format!("{up}/{}", g.items.len()), 10.5, p().faint));
+            .child(code(format!("{up}/{}", g.items.len()), font::CAPTION, p().faint));
         rows = rows.child(head);
         for &i in &g.items {
             rows = rows.child(item(d, &d.containers[i], id));
@@ -82,14 +83,14 @@ pub(super) fn list(d: &Docker, id: PaneId, w: f32) -> El {
 pub(super) fn item(d: &Docker, c: &Container, pane: PaneId) -> El {
     let selected = d.selected.as_deref() == Some(c.id.as_str());
     let up = c.status.up();
-    let cell = |s: String, w: f32, ink: Rgb| row().w(w).justify_end().child(code(s, 11.0, ink));
+    let cell = |s: String, w: f32, ink: Rgb| row().w(w).justify_end().child(code(s, font::CAPTION, ink));
     let mut r = row()
         .key(format!("docker-row-{}", c.short_id()))
         .w_full()
         .h(ROW_H)
         .px(8.0)
         .gap(6.0)
-        .radius(5.0)
+        .radius(radius::SM)
         .center_y()
         .fill(if selected {
             color(p().raised)
@@ -107,7 +108,7 @@ pub(super) fn item(d: &Docker, c: &Container, pane: PaneId) -> El {
         .child(dot(c.status))
         .child(
             text(c.label().to_string())
-                .font(mono(12.0, if selected { 600.0 } else { 400.0 }))
+                .font(mono(font::LABEL, if selected { 600.0 } else { 400.0 }))
                 .color(color(if up { p().fg } else { p().faint }))
                 .max_lines(1)
                 .grow(1.0)
@@ -127,7 +128,7 @@ pub(super) fn item(d: &Docker, c: &Container, pane: PaneId) -> El {
         }
         _ => {
             let (ink, _) = state_ink(c.status);
-            r = r.child(code(c.status.word(), 11.0, ink));
+            r = r.child(code(c.status.word(), font::CAPTION, ink));
         }
     }
     r
@@ -191,15 +192,20 @@ pub(super) fn detail(d: &Docker, pane: PaneId) -> El {
         .center_y()
         .child(
             text(c.label().to_string())
-                .font(mono(13.0, 700.0))
+                .font(mono(font::BODY, 700.0))
                 .color(color(p().fg))
                 .max_lines(1),
         )
         .child(dot(c.status))
-        .child(label(c.status.word(), 11.5, if up { p().dim } else { ink }).shrink())
+        .child(label(c.status.word(), font::CAPTION, if up { p().dim } else { ink }).shrink())
         .child(el().grow(1.0))
         .child(actions);
-    let sub = code(format!("{} · {} · {}", c.image, c.name, c.short_id()), 11.0, p().faint).truncate_head();
+    let sub = code(
+        format!("{} · {} · {}", c.image, c.name, c.short_id()),
+        font::CAPTION,
+        p().faint,
+    )
+    .truncate_head();
     let head = rune::col()
         .w_full()
         .px(14.0)
@@ -215,7 +221,7 @@ pub(super) fn detail(d: &Docker, pane: PaneId) -> El {
             .h(CONTROL_H - 4.0)
             .px(10.0)
             .gap(6.0)
-            .radius(5.0)
+            .radius(radius::SM)
             .center()
             .role("tab")
             .label(name)
@@ -227,7 +233,7 @@ pub(super) fn detail(d: &Docker, pane: PaneId) -> El {
             .child(icon(glyph, 12.0).color(color(if on { p().fg } else { p().faint })))
             .child(
                 text(name)
-                    .font(ui(11.5, if on { 600.0 } else { 400.0 }))
+                    .font(ui(font::CAPTION, if on { 600.0 } else { 400.0 }))
                     .color(color(if on { p().fg } else { p().faint })),
             )
     };
@@ -235,7 +241,7 @@ pub(super) fn detail(d: &Docker, pane: PaneId) -> El {
         .h(CONTROL_H)
         .padding(2.0)
         .gap(2.0)
-        .radius(7.0)
+        .radius(radius::MD)
         .center_y()
         .border(1.0, color(p().line))
         .child(tab("docker-tab-logs", crate::t!("docker.tab.logs"), Pane::Logs, &LOGS))
@@ -274,7 +280,7 @@ pub(super) fn detail(d: &Docker, pane: PaneId) -> El {
 
 pub(super) fn search(d: &Docker, pane: PaneId) -> El {
     let shown = if d.search.is_empty() && !d.searching {
-        label(crate::t!("docker.search.placeholder"), 11.5, p().faint)
+        label(crate::t!("docker.search.placeholder"), font::CAPTION, p().faint)
     } else {
         code(
             format!("{}{}", d.search, if d.searching { "▏" } else { "" }),
@@ -282,7 +288,7 @@ pub(super) fn search(d: &Docker, pane: PaneId) -> El {
             p().fg,
         )
     };
-    let count = (!d.search.is_empty()).then(|| code(format!("{}", d.shown.len()), 10.5, p().faint));
+    let count = (!d.search.is_empty()).then(|| code(format!("{}", d.shown.len()), font::CAPTION, p().faint));
     row()
         .key("docker-search")
         .grow(1.0)
@@ -291,7 +297,7 @@ pub(super) fn search(d: &Docker, pane: PaneId) -> El {
         .h(CONTROL_H)
         .px(8.0)
         .gap(6.0)
-        .radius(6.0)
+        .radius(radius::MD)
         .center_y()
         .border(1.0, color(if d.searching { p().focus } else { p().line2 }))
         .role("searchbox")
@@ -313,7 +319,7 @@ pub(super) fn following(d: &Docker) -> El {
         .child(
             el().w(6.0)
                 .h(6.0)
-                .radius(3.0)
+                .radius(radius::SM)
                 .fill(color(if d.following { p().green } else { p().faint })),
         )
         .child(label(
@@ -340,7 +346,7 @@ pub(super) fn logs(d: &Docker) -> El {
             .w_full()
             .px(14.0)
             .py(10.0)
-            .child(label(says, 12.0, p().faint));
+            .child(label(says, font::LABEL, p().faint));
     }
     let lines = rune::col()
         .key("docker-log-lines")
@@ -381,7 +387,7 @@ pub(super) fn log_line(line: &str) -> El {
     };
     row().w_full().h(LOG_H).center_y().child(
         text(line.to_string())
-            .font(mono(12.0, 400.0))
+            .font(mono(font::LABEL, 400.0))
             .color(color(ink))
             .max_lines(1),
     )
@@ -394,14 +400,14 @@ pub(super) fn details(d: &Docker, c: &Container) -> El {
             .min_h(22.0)
             .gap(12.0)
             .center_y()
-            .child(row().w(84.0).child(label(name, 11.5, p().faint)))
+            .child(row().w(84.0).child(label(name, font::CAPTION, p().faint)))
             .child(value.grow(1.0).shrink())
     };
     let detail = d.detail.as_ref().filter(|x| x.id == c.id);
     let stats = d.stats_of(c);
     let mut ports = rune::col().gap(2.0);
     if c.ports.is_empty() {
-        ports = ports.child(code(crate::t!("docker.details.none"), 12.0, p().faint));
+        ports = ports.child(code(crate::t!("docker.details.none"), font::LABEL, p().faint));
     }
     for (i, port) in c.ports.iter().enumerate() {
         let shown = match &port.host {
@@ -418,18 +424,20 @@ pub(super) fn details(d: &Docker, c: &Container) -> El {
                 .child(icon(&EXTERNAL, 11.0).color(color(p().faint)))
                 .href(format!("http://localhost:{open}"))
                 .hover(color(p().hover))
-                .radius(4.0);
+                .radius(radius::SM);
         }
         ports = ports.child(r);
     }
     let mounts = match detail {
-        Some(x) if x.mounts.is_empty() => code(crate::t!("docker.details.none"), 12.0, p().faint),
-        Some(x) => rune::col()
-            .gap(2.0)
-            .children(x.mounts.iter().map(|m| code(m.clone(), 12.0, p().dim).truncate_head())),
-        None => code("…", 12.0, p().faint),
+        Some(x) if x.mounts.is_empty() => code(crate::t!("docker.details.none"), font::LABEL, p().faint),
+        Some(x) => rune::col().gap(2.0).children(
+            x.mounts
+                .iter()
+                .map(|m| code(m.clone(), font::LABEL, p().dim).truncate_head()),
+        ),
+        None => code("…", font::LABEL, p().faint),
     };
-    let dash = || code("–", 12.0, p().faint);
+    let dash = || code("–", font::LABEL, p().faint);
     rune::col()
         .key("docker-details")
         .w_full()
@@ -439,19 +447,19 @@ pub(super) fn details(d: &Docker, c: &Container) -> El {
         .scroll(ScrollSpec::default())
         .child(fact(
             crate::t!("docker.details.image"),
-            code(c.image.clone(), 12.0, p().fg),
+            code(c.image.clone(), font::LABEL, p().fg),
         ))
         .child(fact(
             crate::t!("docker.details.container"),
-            code(format!("{} · {}", c.name, c.short_id()), 12.0, p().dim),
+            code(format!("{} · {}", c.name, c.short_id()), font::LABEL, p().dim),
         ))
         .child(fact(
             crate::t!("docker.details.state"),
-            code(c.line.clone().max_or(c.status.word()), 12.0, p().dim),
+            code(c.line.clone().max_or(c.status.word()), font::LABEL, p().dim),
         ))
         .child(fact(
             "CPU",
-            stats.map_or_else(dash, |s| code(format!("{:.1}%", s.cpu), 12.0, p().fg)),
+            stats.map_or_else(dash, |s| code(format!("{:.1}%", s.cpu), font::LABEL, p().fg)),
         ))
         .child(fact(
             crate::t!("docker.details.memory"),
@@ -461,22 +469,23 @@ pub(super) fn details(d: &Docker, c: &Container) -> El {
                 } else {
                     mem(s.mem)
                 };
-                code(shown, 12.0, p().fg)
+                code(shown, font::LABEL, p().fg)
             }),
         ))
         .child(fact(crate::t!("docker.details.ports"), ports))
         .child(fact(
             crate::t!("docker.details.environment"),
             detail.map_or_else(dash, |x| {
-                code(crate::tn!("docker.details.variables", x.env), 12.0, p().dim)
+                code(crate::tn!("docker.details.variables", x.env), font::LABEL, p().dim)
             }),
         ))
         .child(fact(crate::t!("docker.details.mounts"), mounts))
-        .children(
-            c.project
-                .as_ref()
-                .map(|p_| fact(crate::t!("docker.details.project"), code(p_.clone(), 12.0, p().dim))),
-        )
+        .children(c.project.as_ref().map(|p_| {
+            fact(
+                crate::t!("docker.details.project"),
+                code(p_.clone(), font::LABEL, p().dim),
+            )
+        }))
 }
 
 pub(super) trait OrWord {

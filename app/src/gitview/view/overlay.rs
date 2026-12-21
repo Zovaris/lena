@@ -1,5 +1,6 @@
 //! What floats over the view: the toast, the confirmation card and the keys card.
 
+use crate::chrome::tokens::{font, radius};
 use rune::{El, el, row, text};
 
 use crate::State;
@@ -27,7 +28,7 @@ pub(super) fn toast(message: &str, ok: bool, w: f32, h: f32) -> El {
         .h(32.0)
         .px(10.0)
         .gap(8.0)
-        .radius(8.0)
+        .radius(radius::MD)
         .center_y()
         .fill(color(p().bar))
         .border(1.0, color(p().line))
@@ -37,7 +38,7 @@ pub(super) fn toast(message: &str, ok: bool, w: f32, h: f32) -> El {
         .transition(rune::Transition::offset(0.0, 4.0))
         .transition_motion(motion::ENTER, motion::EXIT)
         .child(glyph(g, 14.0, ink))
-        .child(label(message.to_string(), 12.0, p().fg).shrink())
+        .child(label(message.to_string(), font::LABEL, p().fg).shrink())
 }
 
 /// The scrim under a card: the window's overlay dim over the whole pane. A press on it closes
@@ -62,7 +63,7 @@ pub(super) fn card(key: &'static str, w: f32, h: f32, card_w: f32, card_h: f32) 
         .w(card_w)
         .padding(14.0)
         .gap(10.0)
-        .radius(10.0)
+        .radius(radius::LG)
         .fill(color(p().bg))
         .border(1.0, color(p().line2))
         // Opened with a click it rises from 98% over its fading scrim, as the window's overlays
@@ -87,7 +88,11 @@ pub(super) fn confirm(question: &str, merge: bool, id: PaneId, w: f32, h: f32) -
     card("git-confirm", w, h, 360.0, 110.0)
         .role("alertdialog")
         .label(question.to_string())
-        .child(text(question.to_string()).font(ui(13.0, 500.0)).color(color(p().fg)))
+        .child(
+            text(question.to_string())
+                .font(ui(font::BODY, 500.0))
+                .color(color(p().fg)),
+        )
         .child(label(
             if merge {
                 crate::t!("git.confirm.merge-note")
@@ -155,7 +160,7 @@ pub(super) fn help(_v: &View, id: PaneId, w: f32, h: f32) -> El {
         .on_press(move |s: &mut State| with(s, id, |v| v.help = false))
         .child(
             text(crate::t!("git.help.title"))
-                .font(ui(13.0, 600.0))
+                .font(ui(font::BODY, 600.0))
                 .color(color(p().fg)),
         );
     for (k, what) in keys_all() {
@@ -166,7 +171,7 @@ pub(super) fn help(_v: &View, id: PaneId, w: f32, h: f32) -> El {
                 .gap(10.0)
                 .center_y()
                 .child(row().w(80.0).child(keycap(k)))
-                .child(label(what, 12.0, p().dim)),
+                .child(label(what, font::LABEL, p().dim)),
         );
     }
     c

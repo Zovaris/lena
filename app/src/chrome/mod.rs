@@ -9,12 +9,13 @@ mod kit;
 mod overlay;
 mod shell;
 
-pub use kit::{controls, empty, form, icons, layer, panel};
+pub use kit::{controls, empty, form, icons, layer, panel, tokens};
 pub use overlay::{hosts_view, hub, passwords_view, settings_view, updates_view};
 pub use shell::{agents, caption, context, place, sidebar, statusbar, tabbar, toast, update_banner};
 
 pub(crate) use kit::text::{mono, ui};
 
+use crate::chrome::tokens::{font, radius};
 use rune::{Cx, El, Titlebar, el, icon, text};
 
 use crate::State;
@@ -95,7 +96,7 @@ fn terminal_only_grips(s: &State) -> El {
                 .absolute(LIGHTS.0 - 8.0, LIGHTS.1 - 7.0)
                 .w(68.0)
                 .h(26.0)
-                .radius(8.0)
+                .radius(radius::MD)
                 .fill(color(p().bar))
                 .border(1.0, color(p().line2))
         }));
@@ -234,7 +235,7 @@ fn toggle_sidebar(open: bool) -> El {
         .key("toggle-sidebar")
         .w(28.0)
         .h(28.0)
-        .radius(6.0)
+        .radius(radius::MD)
         .center()
         .hover(color(p().hover))
         .no_window_drag()
@@ -258,7 +259,7 @@ pub fn toggle_context(s: &State) -> El {
         .key("context-toggle")
         .w(28.0)
         .h(28.0)
-        .radius(6.0)
+        .radius(radius::MD)
         .center()
         .hover(color(p().hover))
         .no_window_drag()
@@ -348,7 +349,7 @@ fn kind_icon(tab: &crate::panes::Pane, active: bool) -> El {
 /// The mark for what the tab is doing: an agent waiting (amber), output not yet seen (cyan), or
 /// a spinner while a command runs in a shell. Editors and agents run for long, so they spin not.
 fn activity_mark(tab: &crate::panes::Pane) -> Option<El> {
-    let dot = |c| el().w(7.0).h(7.0).radius(3.5).fill(color(c));
+    let dot = |c| el().w(7.0).h(7.0).radius(radius::pill(7.0)).fill(color(c));
     let a = tab.activity();
     if a.waiting {
         Some(dot(p().warn).key("waiting"))
@@ -418,7 +419,7 @@ pub fn hover_card(s: &State) -> Option<El> {
         // The full title, wrapped: a crowded top tab shows only its start.
         text(label(tab))
             .key("hover-card-title")
-            .font(ui(12.5, 600.0))
+            .font(ui(font::LABEL, 600.0))
             .color(color(p().fg))
             .max_lines(3)
             .shrink(),
@@ -433,7 +434,12 @@ pub fn hover_card(s: &State) -> Option<El> {
             (at, p().faint)
         }),
     };
-    let at = at.map(|(at, ink)| text(at).font(mono(11.0, 400.0)).color(color(ink)).truncate_head());
+    let at = at.map(|(at, ink)| {
+        text(at)
+            .font(mono(font::CAPTION, 400.0))
+            .color(color(ink))
+            .truncate_head()
+    });
     let waiting = (a.agent.is_some() && (a.waiting || a.reason.is_some())).then(|| {
         let reason = a
             .reason
@@ -443,10 +449,10 @@ pub fn hover_card(s: &State) -> Option<El> {
             .key("hover-card-waiting")
             .gap(6.0)
             .center_y()
-            .child(el().w(6.0).h(6.0).radius(3.0).fill(color(p().warn)))
+            .child(el().w(6.0).h(6.0).radius(radius::pill(6.0)).fill(color(p().warn)))
             .child(
                 text(reason)
-                    .font(ui(11.5, 500.0))
+                    .font(ui(font::CAPTION, 500.0))
                     .color(color(p().warn))
                     .max_lines(2)
                     .shrink(),
@@ -458,13 +464,14 @@ pub fn hover_card(s: &State) -> Option<El> {
             .key("hover-card-lines")
             .w_full()
             .padding(8.0)
-            .radius(6.0)
+            .radius(radius::MD)
             .fill(color(s.surface()))
-            .children(
-                lines
-                    .into_iter()
-                    .map(|line| text(line).font(mono(11.0, 400.0)).color(color(p().dim)).max_lines(1)),
-            )
+            .children(lines.into_iter().map(|line| {
+                text(line)
+                    .font(mono(font::CAPTION, 400.0))
+                    .color(color(p().dim))
+                    .max_lines(1)
+            }))
     });
     let side = if s.sidebar {
         rune::Side::Right
@@ -478,7 +485,7 @@ pub fn hover_card(s: &State) -> Option<El> {
             .w(CARD_W)
             .padding(10.0)
             .gap(6.0)
-            .radius(8.0)
+            .radius(radius::MD)
             .fill(color(p().bar))
             .border(1.0, color(p().line))
             .child(header)

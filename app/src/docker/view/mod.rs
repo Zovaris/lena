@@ -2,6 +2,7 @@
 //! container on the right (its actions, then its logs or details), and one key row at the
 //! bottom. Without an engine it shows what to install or start instead.
 
+use crate::chrome::tokens::{font, radius};
 use std::borrow::Cow;
 
 use rune::{Color, El, Icon, ScrollSpec, el, icon, row, text};
@@ -114,7 +115,7 @@ fn button(key: String, name: &str, k: Option<&str>, primary: bool) -> El {
 /// A dot for a state: filled in its color, hollow for a container that is not running.
 fn dot(status: Status) -> El {
     let (ink, hollow) = state_ink(status);
-    let d = el().w(7.0).h(7.0).radius(3.5);
+    let d = el().w(7.0).h(7.0).radius(radius::pill(7.0));
     if hollow {
         d.border(1.0, color(ink))
     } else {
@@ -147,7 +148,7 @@ fn confirm(d: &Docker) -> Option<El> {
             .fill(color(p().attn_bg))
             .border_sides([1.0, 0.0, 0.0, 0.0], color(p().warn))
             .child(icon(&TRIANGLE_ALERT, 13.0).color(color(p().warn)))
-            .child(label(question, 12.0, p().fg).shrink()),
+            .child(label(question, font::LABEL, p().fg).shrink()),
     )
 }
 
@@ -167,8 +168,10 @@ fn footer(d: &Docker) -> El {
         _ => Vec::new(),
     };
     let status = match (&d.note, &d.engine) {
-        (Some(note), _) => Some(code(note.clone(), 11.0, p().dim)),
-        (None, Some(Engine::Stopped { .. })) => Some(code(crate::t!("docker.footer.engine-stopped"), 11.0, p().warn)),
+        (Some(note), _) => Some(code(note.clone(), font::CAPTION, p().dim)),
+        (None, Some(Engine::Stopped { .. })) => {
+            Some(code(crate::t!("docker.footer.engine-stopped"), font::CAPTION, p().warn))
+        }
         _ => None,
     };
     crate::chrome::panel::footer(
@@ -189,20 +192,20 @@ pub fn caption(d: &Docker) -> Option<(Vec<El>, Vec<El>)> {
     let left = vec![
         text(crate::t!("docker.footer.context", context = context).to_string())
             .key("docker-context")
-            .font(mono(12.0, 400.0))
+            .font(mono(font::LABEL, 400.0))
             .color(color(p().faint))
             .truncate()
             .shrink(),
     ];
     let mut counts = row().key("docker-counts").gap(6.0).center_y().child(code(
         crate::t!("docker.footer.running", count = up),
-        12.0,
+        font::LABEL,
         if up > 0 { p().green } else { p().faint },
     ));
     if down > 0 {
         counts = counts.child(code(
             crate::t!("docker.footer.not-running", count = down),
-            12.0,
+            font::LABEL,
             p().faint,
         ));
     }

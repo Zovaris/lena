@@ -3,6 +3,7 @@
 //! primary button that runs it in a new pane, and "Check again" on `r`. Nothing here assumes
 //! a tool is installed: `git`, `gh` and Homebrew are each looked for, never taken for granted.
 
+use crate::chrome::tokens::font;
 use rune::{El, Icon, Key, el, row, text};
 
 use super::gh::Gh;
@@ -113,7 +114,7 @@ fn missing(
             .on_press(move |s: &mut State, tx: &mut rune::Tx| with_tx(s, tx, id, |v| v.copy = Some(cmd.into())));
         col = col.child(command(format!("git-command-{i}"), cmd, copy));
         if let Some(note) = note {
-            col = col.child(label(*note, 11.5, pal.faint).pl(2.0).pb(4.0));
+            col = col.child(label(*note, font::CAPTION, pal.faint).pl(2.0).pb(4.0));
         }
     }
     let (title, run) = primary;
@@ -133,7 +134,7 @@ fn missing(
     )
     .child(
         text(foot.to_string())
-            .font(ui(11.5, 400.0))
+            .font(ui(font::CAPTION, 400.0))
             .color(color(pal.faint))
             .wrap()
             .w_full()
@@ -250,14 +251,18 @@ pub fn clean(v: &View, id: PaneId, w: f32, h: f32) -> El {
                 .pt(12.0)
                 .gap(6.0)
                 .child(glyph(&icons::CIRCLE_CHECK, 18.0, pal.dim))
-                .child(strong(crate::t!("git.clean.title"), 13.0, pal.fg).pt(8.0))
+                .child(strong(crate::t!("git.clean.title"), font::BODY, pal.fg).pt(8.0))
                 .child(
                     text(crate::t!("git.clean.body", branch = branch, standing = standing))
-                        .font(ui(12.0, 400.0))
+                        .font(ui(font::LABEL, 400.0))
                         .color(color(pal.dim)),
                 )
                 .child(row().pt(8.0).gap(8.0).child(pull).child(push))
-                .child(strong(crate::t!("git.clean.recent"), 12.0, pal.fg).pt(22.0).pb(4.0)),
+                .child(
+                    strong(crate::t!("git.clean.recent"), font::LABEL, pal.fg)
+                        .pt(22.0)
+                        .pb(4.0),
+                ),
         )
         .child(list.px(4.0))
 }
@@ -268,10 +273,11 @@ pub fn last_commit(v: &View, id: PaneId, w: f32, h: f32) -> El {
     let pal = p();
     let at = if v.mode == Mode::History { v.log_sel } else { 0 };
     let Some(c) = v.log.get(at) else {
-        return rune::col()
-            .w(w)
-            .h(h)
-            .child(label(crate::t!("git.no-commits"), 12.0, pal.faint).px(12.0).pt(12.0));
+        return rune::col().w(w).h(h).child(
+            label(crate::t!("git.no-commits"), font::LABEL, pal.faint)
+                .px(12.0)
+                .pt(12.0),
+        );
     };
     let files = v
         .shown
@@ -296,13 +302,13 @@ pub fn last_commit(v: &View, id: PaneId, w: f32, h: f32) -> El {
         .child(small_code("·", pal.faint))
         .child(
             text(c.subject.clone())
-                .font(crate::chrome::mono(12.5, 500.0))
+                .font(crate::chrome::mono(font::LABEL, 500.0))
                 .color(color(pal.fg))
                 .max_lines(1)
                 .shrink(),
         )
         .child(el().grow(1.0))
-        .child(label(meta, 11.5, pal.faint));
+        .child(label(meta, font::CAPTION, pal.faint));
     let body_h = (h - 36.0).max(0.0);
     rune::col()
         .key("git-commit-panel")
@@ -311,7 +317,9 @@ pub fn last_commit(v: &View, id: PaneId, w: f32, h: f32) -> El {
         .child(head)
         .child(match files {
             Some(files) => stream::commit_files(v, id, files, w, body_h),
-            None => label(crate::t!("git.loading"), 12.0, pal.faint).px(12.0).pt(10.0),
+            None => label(crate::t!("git.loading"), font::LABEL, pal.faint)
+                .px(12.0)
+                .pt(10.0),
         })
 }
 

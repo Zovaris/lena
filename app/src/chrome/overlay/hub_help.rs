@@ -2,6 +2,7 @@
 //! on, how to change a shortcut, and links to the docs. The search keeps the topics whose
 //! title, text or shortcuts match.
 
+use crate::chrome::tokens::{font, radius};
 use rune::{El, Tx, icon, row, text};
 
 use super::{empty_line, shortcut_row};
@@ -73,7 +74,7 @@ pub fn view(s: &State, query: &str) -> El {
             .child(
                 text(state)
                     .key("hub-shell-state")
-                    .font(ui(12.0, 500.0))
+                    .font(ui(font::LABEL, 500.0))
                     .color(color(if s.settings.shell_integration {
                         p().dim
                     } else {
@@ -100,12 +101,12 @@ pub fn view(s: &State, query: &str) -> El {
             .px(12.0)
             .py(10.0)
             .gap(3.0)
-            .radius(6.0)
+            .radius(radius::MD)
             .fill(color(p().raised))
             .children(
                 ["keybind = cmd+e = split_right", "keybind = cmd+k = none"]
                     .into_iter()
-                    .map(|l| text(l).font(mono(11.5, 400.0)).color(color(p().fg))), // i18n: verbatim
+                    .map(|l| text(l).font(mono(font::CAPTION, 400.0)).color(color(p().fg))), // i18n: verbatim
             );
         topics.push(topic("keys", keys.0, keys.1, example));
     }
@@ -123,7 +124,7 @@ pub fn view(s: &State, query: &str) -> El {
                     .h(30.0)
                     .px(8.0)
                     .gap(10.0)
-                    .radius(6.0)
+                    .radius(radius::MD)
                     .center_y()
                     .role("link")
                     .label(title)
@@ -136,8 +137,8 @@ pub fn view(s: &State, query: &str) -> El {
                             .color(color(p().faint))
                             .icon_stroke_scale(0.875),
                     )
-                    .child(text(title).font(ui(12.5, 400.0)).color(color(p().fg)).grow(1.0))
-                    .child(text(file).font(mono(11.0, 400.0)).color(color(p().faint)))
+                    .child(text(title).font(ui(font::LABEL, 400.0)).color(color(p().fg)).grow(1.0))
+                    .child(text(file).font(mono(font::CAPTION, 400.0)).color(color(p().faint)))
             }));
         topics.push(topic("docs", crate::t!("hub.help.docs"), "", rows));
     }
@@ -153,13 +154,13 @@ fn topic(key: &str, title: &str, about: &str, body: El) -> El {
         .key(format!("hub-topic-{key}"))
         .w_full()
         .gap(8.0)
-        .child(text(title.to_string()).font(ui(13.0, 600.0)).color(color(p().fg)));
+        .child(text(title.to_string()).font(ui(font::BODY, 600.0)).color(color(p().fg)));
     if !about.is_empty() {
         col = col.child(
             text(about.to_string())
                 .wrap()
                 .w_full()
-                .font(ui(12.5, 400.0))
+                .font(ui(font::LABEL, 400.0))
                 .color(color(p().dim)),
         );
     }

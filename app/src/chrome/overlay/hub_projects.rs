@@ -1,6 +1,7 @@
 //! The hub's Projects page: the recent folders, then zoxide's when it is installed, each with
 //! its branch and how many tabs are in it; ↩ opens one in a new tab, ⌘↩ in a split.
 
+use crate::chrome::tokens::{font, radius};
 use std::path::PathBuf;
 
 use rune::{El, Tx, el, icon, row, text};
@@ -132,7 +133,7 @@ pub fn view(s: &State, hub: &Hub) -> El {
                 .key("hub-projects-hint")
                 .wrap()
                 .w_full()
-                .font(ui(11.5, 400.0))
+                .font(ui(font::CAPTION, 400.0))
                 .color(color(p().faint))
                 .pt(12.0)
                 .px(10.0),
@@ -163,7 +164,7 @@ fn project_row(i: usize, project: Project, on: bool, now: u64) -> El {
         .h(44.0)
         .px(10.0)
         .gap(12.0)
-        .radius(7.0)
+        .radius(radius::MD)
         .center_y()
         .role("option")
         .label(project.name.clone())
@@ -181,13 +182,13 @@ fn project_row(i: usize, project: Project, on: bool, now: u64) -> El {
                 .gap(1.0)
                 .child(
                     text(project.name)
-                        .font(ui(13.0, 500.0))
+                        .font(ui(font::BODY, 500.0))
                         .color(color(p().fg))
                         .max_lines(1),
                 )
                 .child(
                     text(project.shown)
-                        .font(mono(11.0, 400.0))
+                        .font(mono(font::CAPTION, 400.0))
                         .color(color(p().faint))
                         .max_lines(1),
                 ),
@@ -196,12 +197,17 @@ fn project_row(i: usize, project: Project, on: bool, now: u64) -> El {
             rune::col()
                 .w(META_W)
                 .gap(1.0)
-                .children(
-                    project
-                        .branch
-                        .map(|b| right(text(b).font(mono(11.0, 400.0)).color(color(p().dim)).max_lines(1))),
-                )
-                .child(right(text(meta).font(mono(11.0, 400.0)).color(color(p().faint)))),
+                .children(project.branch.map(|b| {
+                    right(
+                        text(b)
+                            .font(mono(font::CAPTION, 400.0))
+                            .color(color(p().dim))
+                            .max_lines(1),
+                    )
+                }))
+                .child(right(
+                    text(meta).font(mono(font::CAPTION, 400.0)).color(color(p().faint)),
+                )),
         );
     if on {
         // The focus ring: where ↩ goes.

@@ -11,6 +11,7 @@
 //! the sections are taller than the window, the body scrolls and its cut edge fades out.
 
 use crate::chrome::Surface;
+use crate::chrome::tokens::{font, radius};
 use rune::{El, Icon, el, icon, row, text};
 
 use crate::State;
@@ -327,13 +328,13 @@ fn needs_you(a: &Activity) -> Option<El> {
             .h(22.0)
             .px(4.0)
             .gap(6.0)
-            .radius(4.0)
+            .radius(radius::SM)
             .center_y()
             .hover(color(p().hover))
             .label(name)
             .on_press(crate::chrome::intent(crate::actions::Action::Send(bytes)))
             .child(crate::chrome::controls::keycap(cap))
-            .child(text(name).font(ui(12.0, 400.0)).color(color(p().dim)))
+            .child(text(name).font(ui(font::LABEL, 400.0)).color(color(p().dim)))
     };
     Some(
         rune::col()
@@ -349,15 +350,20 @@ fn needs_you(a: &Activity) -> Option<El> {
                 row()
                     .gap(8.0)
                     .center_y()
-                    .child(el().w(7.0).h(7.0).radius(3.5).fill(color(p().warn)))
+                    .child(el().w(7.0).h(7.0).radius(radius::pill(7.0)).fill(color(p().warn)))
                     .child(
                         text(crate::t!("context.agent-waiting", agent = agent.name))
-                            .font(ui(13.0, 600.0))
+                            .font(ui(font::BODY, 600.0))
                             .color(color(p().warn))
                             .max_lines(1),
                     ),
             )
-            .child(text(question).font(ui(13.0, 400.0)).color(color(p().fg)).max_lines(3))
+            .child(
+                text(question)
+                    .font(ui(font::BODY, 400.0))
+                    .color(color(p().fg))
+                    .max_lines(3),
+            )
             .child(
                 row()
                     .gap(6.0)
@@ -376,12 +382,19 @@ fn section(sec: Section) -> El {
         .gap(8.0)
         .center_y()
         .child(icon(sec.icon, 14.0).color(color(p().faint)).icon_stroke_scale(0.875))
-        .child(text(sec.title).font(ui(13.0, 600.0)).color(color(p().fg)).max_lines(1))
+        .child(
+            text(sec.title)
+                .font(ui(font::BODY, 600.0))
+                .color(color(p().fg))
+                .max_lines(1),
+        )
         .child(el().grow(1.0))
-        .children(
-            sec.note
-                .map(|n| text(n).font(ui(12.0, 400.0)).color(color(p().faint)).max_lines(1)),
-        );
+        .children(sec.note.map(|n| {
+            text(n)
+                .font(ui(font::LABEL, 400.0))
+                .color(color(p().faint))
+                .max_lines(1)
+        }));
     rune::col()
         .key(format!("context-section-{}", sec.id))
         .w_full()
@@ -393,10 +406,10 @@ fn section(sec: Section) -> El {
 fn line(f: Fact) -> El {
     let ink = color(f.ink.rgb());
     let left = if f.mono {
-        text(f.left).font(mono(12.5, 400.0)).color(ink)
+        text(f.left).font(mono(font::LABEL, 400.0)).color(ink)
     } else {
         let ink = if f.ink == Ink::Dim { color(p().dim) } else { ink };
-        text(f.left).font(ui(13.0, 400.0)).color(ink)
+        text(f.left).font(ui(font::BODY, 400.0)).color(ink)
     }
     .max_lines(1)
     .shrink();
@@ -409,13 +422,18 @@ fn line(f: Fact) -> El {
                 .child(
                     el().grow(1.0)
                         .h(4.0)
-                        .radius(2.0)
+                        .radius(radius::pill(4.0))
                         .fill(color(p().raised))
-                        .child(el().w_frac(share).h_full().radius(2.0).fill(color(p().accent))),
+                        .child(
+                            el().w_frac(share)
+                                .h_full()
+                                .radius(radius::pill(4.0))
+                                .fill(color(p().accent)),
+                        ),
                 )
                 .child(row().w(68.0).child(el().grow(1.0)).children(f.right.map(|v| {
                     text(v)
-                        .font(mono(12.5, 400.0))
+                        .font(mono(font::LABEL, 400.0))
                         .color(color(if numbers { p().warn } else { p().dim }))
                         .max_lines(1)
                 })));
@@ -424,7 +442,11 @@ fn line(f: Fact) -> El {
             r = r.child(left).child(el().grow(1.0)).children(f.right.map(|v| {
                 // Addresses and numbers in mono; notes ("2 modified, 1 new") in the UI font.
                 let numeric = v.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | '•' | ':'));
-                let font = if numeric { mono(12.5, 400.0) } else { ui(12.0, 400.0) };
+                let font = if numeric {
+                    mono(font::LABEL, 400.0)
+                } else {
+                    ui(font::LABEL, 400.0)
+                };
                 let ink = match f.ink {
                     Ink::Error => p().ansi[1],
                     _ if numeric => p().dim,

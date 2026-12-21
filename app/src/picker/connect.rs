@@ -3,6 +3,7 @@
 //! of the selected host. Return opens a tab, ⌘Return a split, Tab moves between the chips and
 //! Escape closes.
 
+use crate::chrome::tokens::{font, radius};
 use rune::{Align, El, Side, col, el, icon, row, text};
 
 use super::*;
@@ -26,10 +27,12 @@ fn accent() -> rune::Color {
 pub fn sheet<S: Intents>(picker: &Picker, size: (f32, f32), left: f32, scrim: El) -> [El; 2] {
     let query = if picker.query.is_empty() {
         text(crate::t!("connect.search"))
-            .font(ui(14.0, 400.0))
+            .font(ui(font::BODY, 400.0))
             .color(color(p().faint))
     } else {
-        text(picker.query.as_str()).font(ui(14.0, 400.0)).color(color(p().fg))
+        text(picker.query.as_str())
+            .font(ui(font::BODY, 400.0))
+            .color(color(p().fg))
     };
     let field = row()
         .key("picker-query")
@@ -68,7 +71,7 @@ pub fn sheet<S: Intents>(picker: &Picker, size: (f32, f32), left: f32, scrim: El
                 .h(HOST_H)
                 .px(10.0)
                 .center_y()
-                .child(text(why).font(ui(13.0, 400.0)).color(color(p().faint))),
+                .child(text(why).font(ui(font::BODY, 400.0)).color(color(p().faint))),
         );
     }
     let body = row()
@@ -85,7 +88,7 @@ pub fn sheet<S: Intents>(picker: &Picker, size: (f32, f32), left: f32, scrim: El
         .transition_motion(crate::chrome::layer::motion::ENTER, crate::chrome::layer::motion::EXIT)
         .anchored_rect([x, crate::chrome::TOP + 48.0, 0.0, 0.0], Side::Right, Align::Start, 0.0)
         .w(SHEET_W.min(room - 16.0))
-        .radius(10.0)
+        .radius(radius::LG)
         .fill(color(p().bar))
         .border(1.0, color(p().line))
         .shadow(24.0, 64.0, color([0, 0, 0]).alpha(if p().light { 0.18 } else { 0.45 }))
@@ -107,7 +110,7 @@ fn chip<S: Intents>(i: usize, c: Chip, picker: &Picker) -> El {
         .key(format!("connect-chip-{i}"))
         .h(24.0)
         .px(10.0)
-        .radius(12.0)
+        .radius(radius::LG)
         .center_y()
         .role("tab")
         .checked(on)
@@ -116,7 +119,7 @@ fn chip<S: Intents>(i: usize, c: Chip, picker: &Picker) -> El {
         .border(1.0, if on { accent() } else { color(p().line) })
         .child(
             text(label)
-                .font(ui(12.0, if on { 600.0 } else { 400.0 }))
+                .font(ui(font::LABEL, if on { 600.0 } else { 400.0 }))
                 .color(color(if on { p().fg } else { p().dim })),
         )
         .on_press(move |s: &mut S| {
@@ -134,7 +137,10 @@ fn chip<S: Intents>(i: usize, c: Chip, picker: &Picker) -> El {
 fn host_row<S: Intents>(i: usize, item: &Item, selected: bool) -> El {
     let pinned = item.card.as_ref().is_some_and(|c| c.pinned);
     let online = item.online.map(|on| {
-        let dot = el().key(format!("picker-online-{i}")).size(6.0, 6.0).radius(3.0);
+        let dot = el()
+            .key(format!("picker-online-{i}"))
+            .size(6.0, 6.0)
+            .radius(radius::pill(6.0));
         if on {
             dot.fill(color(p().dim)).label(crate::t!("picker.online"))
         } else {
@@ -147,7 +153,7 @@ fn host_row<S: Intents>(i: usize, item: &Item, selected: bool) -> El {
         .px(10.0)
         .gap(10.0)
         .center_y()
-        .radius(6.0)
+        .radius(radius::MD)
         .hover(color(p().hover))
         .role("option")
         .checked(selected)
@@ -168,7 +174,7 @@ fn host_row<S: Intents>(i: usize, item: &Item, selected: bool) -> El {
                         .center_y()
                         .child(
                             text(item.title.as_str())
-                                .font(ui(13.0, 600.0))
+                                .font(ui(font::BODY, 600.0))
                                 .color(color(if selected { p().fg } else { p().dim }))
                                 .max_lines(1),
                         )
@@ -182,7 +188,7 @@ fn host_row<S: Intents>(i: usize, item: &Item, selected: bool) -> El {
                 )
                 .child(
                     text(item.detail.as_str())
-                        .font(mono(11.5, 400.0))
+                        .font(mono(font::CAPTION, 400.0))
                         .color(color(p().faint))
                         .truncate_head()
                         .shrink(),
@@ -221,13 +227,13 @@ fn preview(item: Option<&Item>) -> El {
             .gap(3.0)
             .child(
                 text(item.title.as_str())
-                    .font(ui(14.0, 600.0))
+                    .font(ui(font::BODY, 600.0))
                     .color(color(p().fg))
                     .max_lines(1),
             )
             .child(
                 text(item.detail.as_str())
-                    .font(mono(11.5, 400.0))
+                    .font(mono(font::CAPTION, 400.0))
                     .color(color(p().dim))
                     .truncate_head(),
             ),
@@ -237,10 +243,15 @@ fn preview(item: Option<&Item>) -> El {
             .key(format!("connect-fact-{i}"))
             .w_full()
             .gap(8.0)
-            .child(text(label).font(ui(11.5, 400.0)).color(color(p().faint)).w(92.0))
+            .child(
+                text(label)
+                    .font(ui(font::CAPTION, 400.0))
+                    .color(color(p().faint))
+                    .w(92.0),
+            )
             .child(
                 text(value)
-                    .font(ui(11.5, 400.0))
+                    .font(ui(font::CAPTION, 400.0))
                     .color(color(p().dim))
                     .truncate_head()
                     .shrink(),
@@ -258,7 +269,7 @@ fn footer() -> El {
         .border_sides([1.0, 0.0, 0.0, 0.0], color(p().line))
         .child(
             text(crate::t!("connect.footer"))
-                .font(ui(11.5, 400.0))
+                .font(ui(font::CAPTION, 400.0))
                 .color(color(p().faint)),
         )
 }

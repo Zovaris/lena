@@ -3,6 +3,7 @@
 //! "Later", which hides it until the next newer release; it never installs on its own. Once
 //! installing it shows the progress, and if the install fails, why, with "Try Again".
 
+use crate::chrome::tokens::{font, radius};
 use rune::{El, icon, row, text};
 
 use crate::State;
@@ -84,7 +85,7 @@ pub fn view(s: &State) -> Option<El> {
             .px(12.0)
             .py(10.0)
             .gap(10.0)
-            .radius(8.0)
+            .radius(radius::MD)
             .fill(color(pal.raised))
             .border(1.0, color(pal.line2))
             .role("status")
@@ -104,21 +105,21 @@ pub fn view(s: &State) -> Option<El> {
                             .child(
                                 text(title)
                                     .key("update-banner-title")
-                                    .font(ui(13.0, 600.0))
+                                    .font(ui(font::BODY, 600.0))
                                     .color(color(pal.fg))
                                     .max_lines(1),
                             )
                             .child(
                                 text(body)
                                     .key("update-banner-body")
-                                    .font(ui(12.0, 400.0))
+                                    .font(ui(font::LABEL, 400.0))
                                     .color(color(pal.dim))
                                     .max_lines(4),
                             )
                             .children(log.map(|l| {
                                 text(l)
                                     .key("update-banner-log")
-                                    .font(mono(10.5, 400.0))
+                                    .font(mono(font::CAPTION, 400.0))
                                     .color(color(pal.faint))
                                     .max_lines(1)
                             })),

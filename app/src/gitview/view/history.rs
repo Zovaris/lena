@@ -1,5 +1,6 @@
 //! History: the recent commits beside the selected one's files.
 
+use crate::chrome::tokens::font;
 use rune::{El, row, text};
 
 use crate::State;
@@ -23,7 +24,11 @@ pub(super) fn history_column(v: &View, id: PaneId, w: f32, h: f32) -> El {
         .clip_rounded(0.0)
         .children(top);
     if v.log.is_empty() {
-        return col.child(label(crate::t!("git.no-commits"), 12.0, p().faint).px(8.0).pt(8.0));
+        return col.child(
+            label(crate::t!("git.no-commits"), font::LABEL, p().faint)
+                .px(8.0)
+                .pt(8.0),
+        );
     }
     let now = v.now();
     for (i, c) in v.log.iter().enumerate().take(((h - SWITCH_ROW) / FILE_ROW) as usize) {
@@ -49,13 +54,13 @@ pub fn commit_row(c: &crate::gitview::git::Commit, i: usize, on: bool, now: i64,
         .child(small_code(c.hash.clone(), p().faint))
         .child(
             text(c.subject.clone())
-                .font(ui(12.0, 400.0))
+                .font(ui(font::LABEL, 400.0))
                 .color(color(p().fg))
                 .max_lines(1)
                 .shrink()
                 .grow(1.0),
         )
-        .child(label(crate::gitview::gh::age(now - c.time), 11.5, p().faint));
+        .child(label(crate::gitview::gh::age(now - c.time), font::CAPTION, p().faint));
     if on {
         r = r.fill(color(p().raised));
     }

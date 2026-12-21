@@ -1,6 +1,7 @@
 //! What the panel says without a ready engine: missing, stopped, checking or empty.
 
 use super::*;
+use crate::chrome::tokens::font;
 
 /// A state's head in the shared empty-state template.
 pub(super) fn notice(glyph: &'static Icon, title: &str, body: &str) -> El {
@@ -41,7 +42,7 @@ fn installers(block: El) -> El {
         .child(runtime_name(r).pt(4.0))
         .child(command(&format!("docker-install-{}", r.name()), r.install()).mt(2.0))
         .child(row().pt(10.0).gap(8.0).center_y().child(run).child(check_again()))
-        .child(label(crate::t!("docker.missing.others"), 12.0, p().dim).pt(14.0));
+        .child(label(crate::t!("docker.missing.others"), font::LABEL, p().dim).pt(14.0));
     for r in Runtime::INSTALL.into_iter().filter(|&r| r != Runtime::RECOMMENDED) {
         block = block.child(
             rune::col()
@@ -61,8 +62,8 @@ fn runtime_name(r: Runtime) -> El {
     row()
         .gap(8.0)
         .center_y()
-        .child(text(r.name()).font(ui(12.5, 600.0)).color(color(p().fg)))
-        .child(label(r.note(), 11.5, p().faint).shrink())
+        .child(text(r.name()).font(ui(font::LABEL, 600.0)).color(color(p().fg)))
+        .child(label(r.note(), font::CAPTION, p().faint).shrink())
 }
 
 pub(super) fn missing(size: (f32, f32)) -> El {
@@ -104,7 +105,7 @@ pub(super) fn stopped(runtime: Option<Runtime>, host: &str, size: (f32, f32)) ->
                 );
         }
         None => {
-            block = installers(block.child(label(crate::t!("docker.stopped.no-engine"), 12.0, p().dim).pt(6.0)));
+            block = installers(block.child(label(crate::t!("docker.stopped.no-engine"), font::LABEL, p().dim).pt(6.0)));
         }
     }
     centered(block, size)

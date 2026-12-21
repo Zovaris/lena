@@ -7,6 +7,7 @@
 //! shows them, or pinned. Only saved hosts can be edited or removed; `~/.ssh/config` is read,
 //! never written.
 
+use crate::chrome::tokens::{font, radius};
 use rune::{El, el, icon, row, text};
 
 use crate::State;
@@ -69,7 +70,10 @@ pub fn section(s: &State) -> El {
         .gap(8.0)
         .center_y()
         .child(match &d.error {
-            Some(why) => text(why.clone()).font(ui(11.5, 400.0)).color(color(p().warn)).grow(1.0),
+            Some(why) => text(why.clone())
+                .font(ui(font::CAPTION, 400.0))
+                .color(color(p().warn))
+                .grow(1.0),
             None => hint(crate::t!("hosts.saved-hint")).grow(1.0),
         })
         .children(editing.then(|| {
@@ -159,7 +163,7 @@ pub fn section(s: &State) -> El {
             text(crate::t!("hosts.legend"))
                 .key("host-legend")
                 .w_full()
-                .font(ui(12.0, 400.0))
+                .font(ui(font::LABEL, 400.0))
                 .color(color(p().faint))
                 .max_lines(2),
         )
@@ -180,7 +184,7 @@ pub fn section(s: &State) -> El {
                         .on_press(ask(Intent::ShowAllHosts))
                         .child(
                             text(crate::t!("hosts.show-all"))
-                                .font(ui(12.0, 400.0))
+                                .font(ui(font::LABEL, 400.0))
                                 .color(color(p().dim)),
                         )
                         .child(switch(s.hosts.show_all)),
@@ -201,7 +205,7 @@ fn empty_row(why: &str) -> El {
 /// buttons to edit or remove it.
 fn line(i: usize, h: &Host, hosts: &crate::hosts::Hosts, now: u64) -> El {
     let online = h.online.map(|on| {
-        let dot = el().size(6.0, 6.0).radius(3.0);
+        let dot = el().size(6.0, 6.0).radius(radius::pill(6.0));
         if on {
             dot.fill(color(p().dim))
         } else {
@@ -220,7 +224,7 @@ fn line(i: usize, h: &Host, hosts: &crate::hosts::Hosts, now: u64) -> El {
         }
         Some(why) => text(why)
             .key(format!("host-{i}-reach"))
-            .font(ui(11.5, 400.0))
+            .font(ui(font::CAPTION, 400.0))
             .color(color(p().faint)),
     };
     let connectable = h.connectable();
@@ -230,10 +234,14 @@ fn line(i: usize, h: &Host, hosts: &crate::hosts::Hosts, now: u64) -> El {
         .key(format!("host-{i}-source"))
         .h(18.0)
         .px(6.0)
-        .radius(4.0)
+        .radius(radius::SM)
         .center_y()
         .border(1.0, color(p().line))
-        .child(text(h.kind.title()).font(ui(10.5, 500.0)).color(color(p().dim)));
+        .child(
+            text(h.kind.title())
+                .font(ui(font::CAPTION, 500.0))
+                .color(color(p().dim)),
+        );
     let facts = [
         hosts.status(h).map(str::to_string),
         h.last.map(|t| crate::hosts::ago(now, t)),
@@ -283,7 +291,7 @@ fn line(i: usize, h: &Host, hosts: &crate::hosts::Hosts, now: u64) -> El {
                         .center_y()
                         .child(
                             text(h.name.clone())
-                                .font(ui(12.5, 600.0))
+                                .font(ui(font::LABEL, 600.0))
                                 .color(color(name_ink))
                                 .max_lines(1),
                         )
@@ -291,7 +299,7 @@ fn line(i: usize, h: &Host, hosts: &crate::hosts::Hosts, now: u64) -> El {
                 )
                 .child(
                     text(h.address())
-                        .font(mono(11.0, 400.0))
+                        .font(mono(font::CAPTION, 400.0))
                         .color(color(p().faint))
                         .truncate_head()
                         .shrink(),
@@ -302,7 +310,7 @@ fn line(i: usize, h: &Host, hosts: &crate::hosts::Hosts, now: u64) -> El {
             facts
                 .into_iter()
                 .flatten()
-                .map(|f| text(f).font(ui(11.0, 400.0)).color(color(p().faint))),
+                .map(|f| text(f).font(ui(font::CAPTION, 400.0)).color(color(p().faint))),
         )
         .child(badge)
         .children(saved.then(|| {
