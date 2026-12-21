@@ -15,10 +15,13 @@ All notable changes to Lena are listed here. The format follows
   A configured font that is not installed falls back to JetBrains Mono with a notice at launch.
 - An updater. **Lena ▸ Check for Updates…** in the menu bar, the palette and a new Updates row in
   Settings ▸ General (with the running version and when GitHub was last asked) check for a newer
-  release and show its notes. **Install and Restart** runs `brew upgrade --cask lena` for a
-  Homebrew copy, showing its output, or downloads the release zip, checks its sha256 against
+  release and show its notes. **Install and Restart** runs `brew upgrade --cask lena` for the copy
+  Homebrew installed, showing its output, or downloads the release zip, checks its sha256 against
   `checksums.txt`, signs it ad hoc and swaps it for the running app, putting the old one back if
-  the swap fails; then Lena relaunches and the shells come back from the session server.
+  the swap fails. Lena then restarts on its own if that ends nothing: every tab is idle, or
+  `persist-sessions = on` keeps the shells for the new version. Otherwise it says what is running
+  and offers Restart Anyway or Later, which keeps the update ready in the banner and in Settings ▸
+  General.
 - The daily check's notice is now a banner with Install and Restart, Release notes and Later.
 - The check says when it is offline, rate limited by GitHub or has neither `gh` nor `curl`, and
   an install says why it failed: an untrusted Homebrew tap (with the `brew trust sthbryan/tap`
@@ -66,6 +69,8 @@ All notable changes to Lena are listed here. The format follows
 
 - The `open_project` action is now `recent_projects`. `keybind` lines with the old id keep
   working.
+- Closing a tab group also asks first when one of its tabs was opened on an SSH host or runs a
+  tool such as lazygit or btop.
 - While the context panel is open, the status bar leaves out what the panel already shows (the
   branch, changes, pull request, containers, CPU, memory, battery and addresses) and keeps the
   folder, the running command, a waiting agent, the network rate, free disk and the clock.

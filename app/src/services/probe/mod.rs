@@ -20,7 +20,7 @@ mod system;
 #[cfg(test)]
 mod tests;
 
-pub use command::short_command;
+pub use command::{label, short_command};
 pub(crate) use date::short_date;
 pub use git::Git;
 pub use network::Network;
@@ -215,6 +215,24 @@ fn run(program: &str, args: &[&str]) -> Option<String> {
     out.status
         .success()
         .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// The program in the foreground of `shell`'s terminal right now, read from the kernel, for when
+/// the last report may be too old; `None` while that is the shell itself.
+pub fn foreground_program(shell: u32) -> Option<String> {
+    let group = foreground(&[shell]).remove(&shell).filter(|group| *group != shell)?;
+    let group = i32::try_from(group).ok().filter(|g| *g > 0)?;
+    Some(process_name(group).unwrap_or_else(|| crate::t!("notify.title.command").into()))
+}
+
+#[cfg(target_os = "macos")]
+fn process_name(pid: i32) -> Option<String> {
+    libproc::proc_pid::name(pid).ok().filter(|n| !n.is_empty())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn process_name(_: i32) -> Option<String> {
+    None
 }
 
 /// Each shell's foreground process group, read from the kernel.

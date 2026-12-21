@@ -149,7 +149,7 @@ impl Pane {
 
     /// Starts the shell in the server at `socket`, which `restart` brings back when it has left,
     /// or in this process with no socket or when the server cannot be had.
-    pub(super) fn start_shell(
+    pub(crate) fn start_shell(
         &mut self,
         socket: Option<&Path>,
         restart: impl FnOnce(&Path) -> io::Result<()>,

@@ -27,19 +27,20 @@ pub fn install(dir: &Path) -> std::io::Result<(PathBuf, PathBuf)> {
 }
 
 /// The scripts in the app bundle's `Resources/shell`, else written to the cache folder once per
-/// run; `None` when they cannot be.
-fn installed() -> Option<&'static (PathBuf, PathBuf)> {
-    static DIRS: OnceLock<Option<(PathBuf, PathBuf)>> = OnceLock::new();
-    DIRS.get_or_init(|| {
-        if let Some(bundled) = crate::bundle::resources().and_then(|r| bundled(&r.join("shell"))) {
-            return Some(bundled);
-        }
+/// run; `None` when they cannot be. The bundle is looked at each time: an update may have replaced
+/// it since the last shell started, and a `ZDOTDIR` that is gone would skip the user's own files.
+fn installed() -> Option<(PathBuf, PathBuf)> {
+    static CACHED: OnceLock<Option<(PathBuf, PathBuf)>> = OnceLock::new();
+    if let Some(bundled) = crate::bundle::resources().and_then(|r| bundled(&r.join("shell"))) {
+        return Some(bundled);
+    }
+    let cached = CACHED.get_or_init(|| {
         let dir = crate::paths::home()?.join("Library/Caches/lena/shell");
         install(&dir)
             .map_err(|e| eprintln!("lena: cannot write the shell integration: {e}"))
             .ok()
-    })
-    .as_ref()
+    });
+    cached.clone()
 }
 
 /// The scripts shipped under `dir` in the app bundle, when both are there.

@@ -1,6 +1,7 @@
 //! Settings ▸ General ▸ Updates: the running version, when GitHub was last asked, the "Check for
 //! Updates…" button and what the check found; for a newer release its notes and the "Install
-//! and Restart" button, then the install's progress or why it failed.
+//! and Restart" button, then the install's progress, why it failed, or what restarting into it
+//! would end.
 
 use crate::chrome::tokens::font;
 use rune::{El, Tx, row, text};
@@ -68,6 +69,14 @@ fn version_row(s: &State) -> El {
             (line, p().faint)
         }
         Status::Available(_) => (status.message(), crate::theme::chrome().brand),
+        Status::Ready { release, .. } => (
+            format!(
+                "{}. {}",
+                crate::t!("update.ready", tag = release.version()),
+                status.message()
+            ),
+            crate::theme::chrome().brand,
+        ),
         Status::Failed(_) | Status::InstallFailed { .. } => (status.message(), p().warn),
         Status::Checking | Status::Installing { .. } | Status::Restarting => (status.message(), p().dim),
     };
@@ -80,6 +89,7 @@ fn version_row(s: &State) -> El {
             .icon(&icons::REFRESH_CW)
             .build()
             .on_press(ask(Intent::InstallUpdate)),
+        Status::Ready { ending, .. } => restart_button("update-restart", ending, !ending.is_empty()),
         Status::Installing { .. } | Status::Restarting => rune::el(),
         _ => {
             let busy = status.busy();
@@ -182,6 +192,23 @@ pub fn notes(release: &update::Release) -> El {
         )
 }
 
+/// The button that restarts into the installed update, keyed `key`, beside a text that names
+/// `ending` as what that ends; `anyway` when it ends something.
+pub fn restart_button(key: &'static str, ending: &[update::Work], anyway: bool) -> El {
+    let label = if anyway {
+        crate::t!("update.restart-anyway")
+    } else {
+        crate::t!("update.restart")
+    };
+    button(key, label)
+        .primary()
+        .build()
+        .on_press(ask(Intent::RestartUpdate {
+            seen: ending.to_vec(),
+            from: key,
+        }))
+}
+
 /// The command that gets past a failed install, if one does.
 pub fn error_command(status: &Status) -> Option<&'static str> {
     match status {
@@ -203,6 +230,7 @@ pub fn glyph(status: &Status) -> (&'static rune::Icon, crate::theme::Rgb) {
     match status {
         Status::InstallFailed { .. } => (&icons::CIRCLE_X, p().warn),
         Status::Installing { .. } | Status::Restarting => (&icons::LOADER_CIRCLE, crate::theme::chrome().brand),
+        Status::Ready { .. } => (&icons::REFRESH_CW, crate::theme::chrome().brand),
         _ => (&icons::ARROW_DOWN, crate::theme::chrome().brand),
     }
 }

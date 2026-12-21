@@ -9,9 +9,26 @@ use crate::tab::Tab;
 
 /// Whether anything in tab `tab` runs besides an idle shell.
 fn busy(tab: &Tab) -> bool {
-    tab.panes
-        .iter()
-        .any(|p| p.place.program.is_some() || p.place.ssh.is_some() || p.activity().running)
+    tab.panes.iter().any(|p| p.runs().is_some())
+}
+
+/// Asks, in a menu at `anchor`, before doing `then`, which ends something that runs; `title` says
+/// what.
+pub(crate) fn confirm_ending(
+    tx: &mut Tx,
+    anchor: String,
+    title: String,
+    then: impl FnOnce(&mut State, &mut Tx) + 'static,
+) {
+    let menu = PopupMenu::new().items([
+        PopupItem::new("close", title),
+        PopupItem::new("cancel", crate::t!("groups.cancel")),
+    ]);
+    tx.popup_menu(menu, anchor, move |s: &mut State, picked, tx| {
+        if picked == Some("close") {
+            then(s, tx);
+        }
+    });
 }
 
 impl State {
@@ -136,14 +153,8 @@ impl State {
         }
         let n = mine.len();
         let title = crate::tn!("groups.close-running", n);
-        let menu = PopupMenu::new().items([
-            PopupItem::new("close", title),
-            PopupItem::new("cancel", crate::t!("groups.cancel")),
-        ]);
-        tx.popup_menu(menu, format!("group-close-{id}"), move |s: &mut State, picked, tx| {
-            if picked == Some("close") {
-                s.close_group(id, tx);
-            }
+        confirm_ending(tx, format!("group-close-{id}"), title, move |s, tx| {
+            s.close_group(id, tx)
         });
     }
 }

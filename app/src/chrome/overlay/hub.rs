@@ -298,7 +298,12 @@ fn nav(s: &State, on: Page) -> El {
         {
             item = item.child(keycap(chord.label()));
         }
-        if page == Page::Updates && matches!(s.updater.status, update::Status::Available(_)) {
+        if page == Page::Updates
+            && matches!(
+                s.updater.status,
+                update::Status::Available(_) | update::Status::Ready { .. }
+            )
+        {
             item = item.child(
                 el().key("hub-update-dot")
                     .size(6.0, 6.0)

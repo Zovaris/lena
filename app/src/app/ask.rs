@@ -95,6 +95,7 @@ pub(crate) fn ask(s: &mut State, intent: Intent, tx: &mut Tx) {
             }
         }
         Intent::InstallUpdate => s.updater.install(crate::update::install::method(), s.wake.clone()),
+        Intent::RestartUpdate { seen, from } => super::restart::press(s, &seen, from, tx),
         Intent::UpdateLater => s.updater.later(),
         Intent::ReleaseNotes => {
             s.updater.later();

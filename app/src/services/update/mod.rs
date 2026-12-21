@@ -2,7 +2,8 @@
 //! the latest GitHub release of the repository: it runs on its own thread, asks `gh` first (it
 //! knows the user's login) and plain HTTPS through `curl` second, and never blocks the window.
 //! Offline, rate limited or without either tool, it says so; a repository without releases is up
-//! to date. A newer release can then be installed ([`install`]), only ever on a click.
+//! to date. A newer release can then be installed ([`install`]), only ever on a click; once it is
+//! in place the window restarts, or stays at [`Status::Ready`] while that would end running work.
 //!
 //! Besides the "Check for Updates…" action (the app menu, the palette, Settings ▸ General and the
 //! help), the app checks on its own at launch, at most once a day (the time of the last check is
@@ -12,7 +13,7 @@
 pub mod install;
 pub mod release;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -83,6 +84,12 @@ pub enum Status {
         step: Step,
         log: Vec<String>,
     },
+    /// `release` is installed and this process still runs the old version: restarting ends
+    /// `ending`, so the user says when.
+    Ready {
+        release: Release,
+        ending: Vec<Work>,
+    },
     /// Installed; the app is quitting to start the new version.
     Restarting,
     /// Installing `release` failed; the running app is as it was.
@@ -90,6 +97,27 @@ pub enum Status {
         release: Release,
         error: Error,
     },
+}
+
+/// Something running in a pane that a restart would end.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Work {
+    pub name: String,
+    /// The pane, which tells two running the same thing apart.
+    pub at: crate::tab::PaneAt,
+}
+
+/// How many names [`names`] gives before it counts the rest.
+const NAMED: usize = 3;
+
+/// What `work` is, in a few words: "cargo build, ssh db-prod and 2 more".
+pub fn names(work: &[Work]) -> String {
+    let shown: Vec<&str> = work.iter().take(NAMED).map(|w| w.name.as_str()).collect();
+    let what = shown.join(", ");
+    match work.len().saturating_sub(NAMED) {
+        0 => what,
+        n => crate::t!("update.ready.more", what = what, n = n),
+    }
 }
 
 /// How many lines of `brew`'s output the chrome keeps.
@@ -106,6 +134,8 @@ impl Status {
             Status::Available(r) => crate::t!("update.available", tag = r.version()),
             Status::Failed(f) => f.message().into(),
             Status::Installing { step, .. } => step.label().into(),
+            Status::Ready { ending, .. } if ending.is_empty() => crate::t!("update.ready.idle").into(),
+            Status::Ready { ending, .. } => crate::t!("update.ready.ending", what = names(ending)),
             Status::Restarting => crate::t!("update.restarting").into(),
             Status::InstallFailed { error, .. } => error.message(),
         }
@@ -114,16 +144,21 @@ impl Status {
     /// The newer release it is about, if any.
     pub fn release(&self) -> Option<&Release> {
         match self {
-            Status::Available(r) | Status::Installing { release: r, .. } | Status::InstallFailed { release: r, .. } => {
-                Some(r)
-            }
+            Status::Available(r)
+            | Status::Installing { release: r, .. }
+            | Status::Ready { release: r, .. }
+            | Status::InstallFailed { release: r, .. } => Some(r),
             _ => None,
         }
     }
 
-    /// Whether a check or an install runs, so another must wait.
+    /// Whether a check or an install runs, or waits for the restart, so another must wait: until
+    /// then a check would offer the release just installed again.
     pub fn busy(&self) -> bool {
-        matches!(self, Status::Checking | Status::Installing { .. } | Status::Restarting)
+        matches!(
+            self,
+            Status::Checking | Status::Installing { .. } | Status::Ready { .. } | Status::Restarting
+        )
     }
 }
 
@@ -156,8 +191,8 @@ impl Check {
 pub enum Poll {
     Same,
     Changed,
-    /// The update is in place: quit and start the new version.
-    Relaunch,
+    /// The update is in place: restart, or ask when.
+    Installed,
 }
 
 /// The updater: where it stands, when it last heard from GitHub, whether its banner shows, and
@@ -169,6 +204,10 @@ pub struct Updater {
     pub checked: Option<u64>,
     /// Whether the banner about a newer release shows.
     pub banner: bool,
+    /// Whether the banner of an update ready to restart is down to one line, after "Later".
+    pub folded: bool,
+    /// The sessions the installed version will attach to again, as the last try to restart found.
+    pub kept: Option<Vec<u64>>,
     /// The running check, and whether it is the silent daily one.
     check: Option<(Check, bool)>,
     install: Option<install::Install>,
@@ -238,6 +277,20 @@ impl Updater {
         }
     }
 
+    /// Installing `release`, with the install about to report `result`.
+    #[cfg(test)]
+    pub fn finishing(release: Release, result: Result<(), Error>) -> Updater {
+        Updater {
+            status: Status::Installing {
+                release,
+                step: Step::Replacing,
+                log: Vec::new(),
+            },
+            install: Some(install::Install::ended(result)),
+            ..Updater::default()
+        }
+    }
+
     /// Moves to installing and says what to install how, or to the error when it cannot.
     fn begin(&mut self, method: Result<Method, Error>) -> Option<(Release, Method)> {
         let release = match &self.status {
@@ -276,7 +329,12 @@ impl Updater {
                 }
             }
             Event::Done(Ok(())) => {
-                self.status = Status::Restarting;
+                self.status = Status::Ready {
+                    release: std::mem::take(release),
+                    ending: Vec::new(),
+                };
+                self.banner = true;
+                self.folded = false;
                 return true;
             }
             Event::Done(Err(error)) => {
@@ -287,9 +345,35 @@ impl Updater {
         false
     }
 
-    /// Hides the banner until the next newer release.
+    /// Hides the banner until the next newer release; one ready to restart folds to a line, so it
+    /// stays at hand.
     pub fn later(&mut self) {
-        self.banner = false;
+        if matches!(self.status, Status::Ready { .. }) {
+            self.folded = true;
+        } else {
+            self.banner = false;
+        }
+    }
+
+    /// Sets what restarting into the installed update would end; true when that changed.
+    pub fn set_ending(&mut self, now: Vec<Work>) -> bool {
+        match &mut self.status {
+            Status::Ready { ending, .. } if *ending != now => {
+                *ending = now;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The app that was ready to start is gone from `path`: says so instead of quitting for good.
+    pub fn gone(&mut self, path: PathBuf) {
+        if let Status::Ready { release, .. } = &mut self.status {
+            self.status = Status::InstallFailed {
+                release: std::mem::take(release),
+                error: Error::Gone(path),
+            };
+        }
     }
 
     /// Takes what the running check or install has to say.
@@ -310,7 +394,7 @@ impl Updater {
                 self.install = None;
             }
             if self.event(event) {
-                return Poll::Relaunch;
+                return Poll::Installed;
             }
         }
         out
@@ -331,13 +415,6 @@ pub fn checked_label(at: u64, now: u64) -> String {
 /// How long the automatic check waits after the last one.
 const DAILY: Duration = Duration::from_secs(24 * 60 * 60);
 
-/// Whether Homebrew's cask folder for Lena exists.
-fn cask_installed() -> bool {
-    ["/opt/homebrew/Caskroom/lena", "/usr/local/Caskroom/lena"]
-        .iter()
-        .any(|d| Path::new(d).is_dir())
-}
-
 /// The commands that upgrade a copy by hand: Homebrew's, and the installer's.
 const BREW_UPGRADE: &str = "brew upgrade --cask lena";
 const SCRIPT_UPGRADE: &str = concat!(
@@ -345,16 +422,6 @@ const SCRIPT_UPGRADE: &str = concat!(
     repo!(),
     "/main/install.sh | sh"
 );
-
-/// Whether the app at `exe` came from Homebrew: it runs from a Homebrew prefix, or the cask's
-/// folder exists (`brew install --cask` moves the app itself to `/Applications`).
-fn from_brew(exe: &Path, caskroom: bool) -> bool {
-    let exe = exe.to_string_lossy();
-    caskroom
-        || exe.contains("/Caskroom/")
-        || exe.starts_with("/opt/homebrew/")
-        || exe.starts_with("/usr/local/Homebrew/")
-}
 
 /// Where the time of the last check is kept.
 fn stamp_path() -> Option<PathBuf> {

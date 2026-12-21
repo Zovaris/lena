@@ -1,14 +1,16 @@
 //! The update banner: a card at the bottom right, under the toasts, when the daily check finds a
 //! newer release. It offers "Install and Restart", "Release notes" (Settings ▸ General) and
 //! "Later", which hides it until the next newer release; it never installs on its own. Once
-//! installing it shows the progress, and if the install fails, why, with "Try Again".
+//! installing it shows the progress, and if the install fails, why, with "Try Again". An update
+//! that waits to restart says what that would end; "Later" then folds the banner to one line with
+//! its Restart button, so the update stays at hand.
 
 use crate::chrome::tokens::{font, radius};
 use rune::{El, icon, row, text};
 
 use crate::State;
 use crate::chrome::controls::button;
-use crate::chrome::updates_view::{command, error_command, glyph};
+use crate::chrome::updates_view::{command, error_command, glyph, restart_button};
 use crate::chrome::{ask, mono, ui};
 use crate::intent::Intent;
 use crate::theme::{color, p};
@@ -41,6 +43,7 @@ pub fn view(s: &State) -> Option<El> {
         ),
         Status::Restarting => (crate::t!("update.banner.installing", tag = tag), status.message()),
         Status::InstallFailed { error, .. } => (crate::t!("update.banner.failed").to_string(), error.message()),
+        Status::Ready { .. } => (crate::t!("update.ready", tag = tag), status.message()),
         _ => (
             crate::t!("update.available", tag = tag),
             crate::t!("update.banner.current", version = update::VERSION),
@@ -51,6 +54,22 @@ pub fn view(s: &State) -> Option<El> {
         _ => None,
     };
     let (glyph, tint) = glyph(status);
+    if let Status::Ready { .. } = status
+        && s.updater.folded
+    {
+        // What runs is not on show here, so pressing it asks.
+        return Some(
+            card(format!("{title} — {body}")).child(
+                row()
+                    .w_full()
+                    .gap(10.0)
+                    .center_y()
+                    .child(icon(glyph, 16.0).color(color(tint)))
+                    .child(heading(title).grow(1.0))
+                    .child(restart_button("update-banner-restart", &[], false)),
+            ),
+        );
+    }
     let later = button("update-banner-later", crate::t!("update.later"))
         .build()
         .on_press(ask(Intent::UpdateLater));
@@ -72,6 +91,14 @@ pub fn view(s: &State) -> Option<El> {
                         .on_press(ask(Intent::InstallUpdate)),
                 ),
         ),
+        Status::Ready { ending, .. } => Some(
+            row()
+                .w_full()
+                .gap(6.0)
+                .child(rune::el().grow(1.0))
+                .child(later)
+                .child(restart_button("update-banner-restart", ending, !ending.is_empty())),
+        ),
         Status::InstallFailed { .. } => Some(
             row().w_full().gap(6.0).child(rune::el().grow(1.0)).child(later).child(
                 button("update-banner-retry", crate::t!("update.retry"))
@@ -82,54 +109,66 @@ pub fn view(s: &State) -> Option<El> {
         _ => None,
     };
     Some(
-        rune::col()
-            .key("update-banner")
-            .min_w(W)
-            .max_w(MAX_W)
-            .px(12.0)
-            .py(10.0)
-            .gap(10.0)
-            .radius(radius::MD)
-            .fill(color(pal.raised))
-            .border(1.0, color(pal.line2))
-            .role("status")
-            .label(format!("{title} — {body}"))
-            .transition(rune::Transition::offset(0.0, 4.0))
-            .transition_motion(crate::chrome::layer::motion::ENTER, crate::chrome::layer::motion::EXIT)
-            .child(
-                row()
-                    .w_full()
-                    .gap(10.0)
-                    .child(icon(glyph, 16.0).color(color(tint)))
-                    .child(
-                        rune::col()
-                            .grow(1.0)
-                            .shrink()
-                            .gap(2.0)
-                            .child(
-                                text(title)
-                                    .key("update-banner-title")
-                                    .font(ui(font::BODY, 600.0))
-                                    .color(color(pal.fg))
-                                    .max_lines(1),
-                            )
-                            .child(
-                                text(body)
-                                    .key("update-banner-body")
-                                    .font(ui(font::LABEL, 400.0))
-                                    .color(color(pal.dim))
-                                    .max_lines(4),
-                            )
-                            .children(log.map(|l| {
-                                text(l)
-                                    .key("update-banner-log")
-                                    .font(mono(font::CAPTION, 400.0))
-                                    .color(color(pal.faint))
-                                    .max_lines(1)
-                            })),
-                    ),
-            )
-            .children(error_command(status).map(|cmd| command("update-banner-fix", cmd)))
-            .children(buttons),
+        // A set width for the longest text, so its height counts every line it wraps to.
+        match status {
+            Status::Ready { .. } => card(format!("{title} — {body}")).w(W),
+            _ => card(format!("{title} — {body}")),
+        }
+        .child(
+            row()
+                .w_full()
+                .gap(10.0)
+                .child(icon(glyph, 16.0).color(color(tint)))
+                .child(
+                    rune::col()
+                        .grow(1.0)
+                        .shrink()
+                        .gap(2.0)
+                        .child(heading(title))
+                        .child(
+                            text(body)
+                                .key("update-banner-body")
+                                .font(ui(font::LABEL, 400.0))
+                                .color(color(pal.dim))
+                                .max_lines(4),
+                        )
+                        .children(log.map(|l| {
+                            text(l)
+                                .key("update-banner-log")
+                                .font(mono(font::CAPTION, 400.0))
+                                .color(color(pal.faint))
+                                .max_lines(1)
+                        })),
+                ),
+        )
+        .children(error_command(status).map(|cmd| command("update-banner-fix", cmd)))
+        .children(buttons),
     )
+}
+
+/// The banner's card, read out as `label`.
+fn card(label: String) -> El {
+    let pal = p();
+    rune::col()
+        .key("update-banner")
+        .min_w(W)
+        .max_w(MAX_W)
+        .px(12.0)
+        .py(10.0)
+        .gap(10.0)
+        .radius(radius::MD)
+        .fill(color(pal.raised))
+        .border(1.0, color(pal.line2))
+        .role("status")
+        .label(label)
+        .transition(rune::Transition::offset(0.0, 4.0))
+        .transition_motion(crate::chrome::layer::motion::ENTER, crate::chrome::layer::motion::EXIT)
+}
+
+fn heading(title: String) -> El {
+    text(title)
+        .key("update-banner-title")
+        .font(ui(font::BODY, 600.0))
+        .color(color(p().fg))
+        .max_lines(1)
 }

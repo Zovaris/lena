@@ -410,6 +410,29 @@ pub const SCENES: &[Scene] = &[
             },
         );
     }),
+    ("update-ready", |s| updates_scene(s, ready())),
+    ("es-update-ready", |s| {
+        spanish(s);
+        updates_scene(s, ready());
+    }),
+    ("update-banner-ready", |s| banner_scene(s, ready())),
+    ("update-banner-ready-light", |s| {
+        banner_scene(s, ready());
+        s.settings.appearance = theme::Appearance::Light;
+    }),
+    ("es-update-banner-ready", |s| {
+        spanish(s);
+        banner_scene(s, ready());
+    }),
+    ("update-banner-later", |s| {
+        banner_scene(s, ready());
+        s.updater.folded = true;
+    }),
+    ("es-update-banner-later", |s| {
+        spanish(s);
+        banner_scene(s, ready());
+        s.updater.folded = true;
+    }),
     ("es-palette", |s| {
         spanish(s);
         scene(s, PROMPT);
@@ -444,6 +467,14 @@ pub fn sample_release() -> update::Release {
 **Full Changelog**: https://github.com/Zovaris/lena/compare/v0.2.0...v0.3.0\n"
             .into(),
         assets: Vec::new(),
+    }
+}
+
+/// The newer release installed; the first poll fills in what the scene's tabs run.
+fn ready() -> update::Status {
+    update::Status::Ready {
+        release: sample_release(),
+        ending: Vec::new(),
     }
 }
 

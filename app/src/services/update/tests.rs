@@ -51,16 +51,7 @@ fn the_automatic_check_runs_at_most_once_a_day() {
 }
 
 #[test]
-fn homebrew_installs_upgrade_through_brew() {
-    assert!(from_brew(
-        Path::new("/opt/homebrew/Caskroom/lena/0.1.0/Lena.app/Contents/MacOS/lena"),
-        false
-    ));
-    assert!(from_brew(Path::new("/Applications/Lena.app/Contents/MacOS/lena"), true));
-    assert!(!from_brew(
-        Path::new("/Applications/Lena.app/Contents/MacOS/lena"),
-        false
-    ));
+fn the_installer_line_names_the_repository() {
     assert!(SCRIPT_UPGRADE.contains("Zovaris/lena/main/install.sh"));
 }
 
@@ -134,7 +125,7 @@ fn the_daily_check_only_speaks_up_about_a_newer_release() {
 }
 
 #[test]
-fn an_install_goes_through_its_steps_to_a_relaunch() {
+fn an_install_goes_through_its_steps_to_ready() {
     let r = release("v99.0.0");
     let mut u = Updater {
         status: Status::UpToDate,
@@ -146,7 +137,10 @@ fn an_install_goes_through_its_steps_to_a_relaunch() {
         "nothing to install"
     );
     u.status = Status::Available(r.clone());
-    let method = Method::Brew("/opt/homebrew/bin/brew".into());
+    let method = Method::Brew {
+        prefix: "/opt/homebrew".into(),
+        bundle: "/Applications/Lena.app".into(),
+    };
     assert_eq!(u.begin(Ok(method.clone())), Some((r.clone(), method)));
     assert!(u.status.busy());
     assert!(!u.event(Event::Step(Step::Brew)));
@@ -160,7 +154,33 @@ fn an_install_goes_through_its_steps_to_a_relaunch() {
     assert_eq!(*step, Step::Brew);
     assert_eq!(log, &["line 2", "line 3", "line 4", "line 5"], "the last few lines");
     assert!(u.event(Event::Done(Ok(()))));
-    assert_eq!(u.status, Status::Restarting);
+    let ready = Status::Ready {
+        release: r.clone(),
+        ending: vec![],
+    };
+    assert_eq!(u.status, ready);
+    assert!(u.banner);
+    u.check(None);
+    u.answer(Ok(Some(r)), false, 1);
+    assert_eq!(u.status, ready, "a check does not offer the installed release again");
+    u.later();
+    assert!(u.banner && u.folded, "Later keeps it at hand");
+}
+
+#[test]
+fn a_long_list_of_work_counts_the_rest() {
+    let tab = crate::tab::TabId::next();
+    let work = |n: u32| -> Vec<Work> {
+        (0..n)
+            .map(|i| Work {
+                name: format!("job {i}"),
+                at: (tab, i),
+            })
+            .collect()
+    };
+    assert_eq!(names(&work(1)), "job 0");
+    assert_eq!(names(&work(3)), "job 0, job 1, job 2");
+    assert_eq!(names(&work(5)), "job 0, job 1, job 2 and 2 more");
 }
 
 #[test]

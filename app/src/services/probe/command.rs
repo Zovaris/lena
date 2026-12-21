@@ -60,3 +60,9 @@ pub fn short_command(command: &str) -> Option<String> {
     }
     Some(title)
 }
+
+/// A command line as a list of running things names it: `ssh db-prod` for a login, else its
+/// [`short_command`].
+pub fn label(command: &str) -> Option<String> {
+    short_command(command).or_else(|| Some(format!("ssh {}", ssh_host(command)?))) // i18n: verbatim
+}

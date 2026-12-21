@@ -16,8 +16,10 @@ open target/release/Lena.app
    - `Info.plist`: name, bundle identifier, version (from `app/Cargo.toml`), `AppIcon`,
      `LSMinimumSystemVersion` 13.0, `NSHighResolutionCapable`, and
      `CADisableMinimumFrameDurationOnPhone`, without which macOS keeps the display link at
-     60 Hz on ProMotion displays even though Rune asks for the display's full rate. The file is
-     checked with `plutil -lint`.
+     60 Hz on ProMotion displays even though Rune asks for the display's full rate.
+     `LenaSessionProtocol` is the session server's protocol version, which a running Lena reads
+     from an update it installed to know whether the new version can attach to its sessions. The
+     file is checked with `plutil -lint`.
    - `Resources/AppIcon.icns`: the committed `packaging/AppIcon.icns`. It is generated from
      `packaging/icon.svg` (a cleaned copy of the original artwork, `packaging/icon-source.svg`)
      by `scripts/icon/build.sh`, which renders every size from 16 to 1024 pixels with headless
@@ -116,6 +118,6 @@ already published. The release workflow prints it in the run summary. Copy it to
 
 ### Update check
 
-`app/src/services/update.rs` asks for the latest release of `Zovaris/lena` (`gh` first, then
+`app/src/services/update/mod.rs` asks for the latest release of `Zovaris/lena` (`gh` first, then
 the public API through `curl`). Without `gh` signed in, that only works once the repository is
 public; so do `install.sh` and the cask's download.
