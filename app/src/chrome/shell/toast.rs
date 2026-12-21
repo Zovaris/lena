@@ -11,6 +11,7 @@ use rune::{El, Tx, icon, row, text};
 
 use crate::State;
 use crate::activity::{Notice, Reason};
+use crate::chrome::layer::motion;
 use crate::chrome::{icons, mono, ui};
 use crate::panes::PaneId;
 use crate::theme::{color, p};
@@ -228,29 +229,25 @@ pub fn go(s: &mut State, toast: &Toast) {
     }
 }
 
-/// The stack at the bottom right of the window, above the status bar, newest at the bottom.
-/// With the update banner showing, the stack sits above it, both pinned to that corner.
-pub fn view(s: &State, (w, h): (f32, f32)) -> Option<El> {
-    let bottom = s.insets().bottom;
-    if let Some(banner) = super::update_banner::view(s) {
-        return Some(
-            rune::col()
-                .key("toasts-and-banner")
-                .pin(None, None, Some(MARGIN), Some(bottom + MARGIN))
-                .w(W)
-                .gap(GAP)
-                .children((!s.toasts.is_empty()).then(|| stack(s)))
-                .child(banner),
-        );
-    }
-    if s.toasts.is_empty() {
+/// The stack at the bottom right of the window, above the status bar, newest at the bottom,
+/// with the update banner under it while that shows. Pinned to the corner, so a toast coming or
+/// going moves the others by its own height only, and the last one leaving fades out with it.
+pub fn view(s: &State) -> Option<El> {
+    let banner = super::update_banner::view(s);
+    if banner.is_none() && s.toasts.is_empty() {
         return None;
     }
-    let n = s.toasts.items().len() as f32;
-    let stack_h = n * H + (n - 1.0) * GAP;
-    let x = (w - W - MARGIN).max(0.0);
-    let y = (h - bottom - MARGIN - stack_h).max(0.0);
-    Some(stack(s).absolute(x, y))
+    Some(
+        rune::col()
+            .key("toasts-and-banner")
+            .pin(None, None, Some(MARGIN), Some(s.insets().bottom + MARGIN))
+            .w(W)
+            .gap(GAP)
+            .transition(rune::Transition::offset(0.0, 4.0))
+            .transition_motion(motion::ENTER, motion::EXIT)
+            .children((!s.toasts.is_empty()).then(|| stack(s)))
+            .children(banner),
+    )
 }
 
 /// The toasts, newest at the bottom; the pointer over them holds them.
@@ -259,6 +256,8 @@ fn stack(s: &State) -> El {
         .key("toasts")
         .w(W)
         .gap(GAP)
+        .transition(rune::Transition::offset(0.0, 4.0))
+        .transition_motion(motion::ENTER, motion::EXIT)
         .on_hover_change(|s: &mut State, inside, _: &mut Tx| s.toasts.hold(inside, Instant::now()));
     for toast in s.toasts.items() {
         stack = stack.child(card(toast));
@@ -289,7 +288,7 @@ fn card(toast: &Toast) -> El {
         .role("status")
         .label(format!("{} — {} — {}", toast.title, toast.body, toast.tab))
         .transition(rune::Transition::offset(0.0, 4.0))
-        .transition_motion(rune::tok::motion::CSS_ENTER, rune::tok::motion::CSS_EXIT)
+        .transition_motion(motion::ENTER, motion::EXIT)
         .on_press(move |s: &mut State, _: &mut Tx| {
             if let Some(toast) = s.toasts.dismiss(id) {
                 go(s, &toast);

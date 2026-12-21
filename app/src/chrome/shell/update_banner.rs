@@ -84,7 +84,7 @@ pub fn view(s: &State) -> Option<El> {
             .role("status")
             .label(format!("{title} — {body}"))
             .transition(rune::Transition::offset(0.0, 4.0))
-            .transition_motion(rune::tok::motion::CSS_ENTER, rune::tok::motion::CSS_EXIT)
+            .transition_motion(crate::chrome::layer::motion::ENTER, crate::chrome::layer::motion::EXIT)
             .child(
                 row()
                     .w_full()
