@@ -21,7 +21,7 @@ pub struct System {
     pub clock: String,
     /// Docker containers running; `None` without Docker.
     pub containers: Option<u32>,
-    /// Each running container that publishes ports, by name, with those ports.
+    /// Each running container by name, with the host ports it publishes (empty when none).
     pub ports: Vec<(String, String)>,
     /// The date as `Wed 16 Dec`.
     pub date: String,

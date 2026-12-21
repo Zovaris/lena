@@ -143,9 +143,9 @@ pub fn sections(place: &Place, system: &System, show_ip: bool, tailnet: Option<&
             facts: system
                 .ports
                 .iter()
-                .take(3)
                 .map(|(name, ports)| {
-                    let mut f = label("context-container", name.clone(), Some(ports.clone()));
+                    let ports = (!ports.is_empty()).then(|| ports.clone());
+                    let mut f = label("context-container", name.clone(), ports);
                     (f.mono, f.ink) = (true, Ink::Fg);
                     f
                 })
@@ -456,7 +456,11 @@ mod tests {
                 charging: false,
             }),
             containers: Some(3),
-            ports: vec![("db".into(), "5432".into())],
+            ports: vec![
+                ("db".into(), "5432".into()),
+                ("worker".into(), String::new()),
+                ("cache".into(), "6379".into()),
+            ],
             network: Network {
                 local: Some("192.168.1.23".into()),
                 tailscale: Some("100.101.7.42".into()),
@@ -512,8 +516,8 @@ mod tests {
         let secs = sections(&Place::default(), &system(), false, None);
         let docker = secs.iter().find(|s| s.title == "Docker").unwrap();
         assert_eq!(docker.note.as_deref(), Some("3 running"));
-        assert_eq!(lefts(&secs, "Docker"), ["db"]);
-        assert_eq!(rights(&secs, "Docker"), ["5432"]);
+        assert_eq!(lefts(&secs, "Docker"), ["db", "worker", "cache"]);
+        assert_eq!(rights(&secs, "Docker"), ["5432", "6379"]);
         assert_eq!(lefts(&secs, "System"), ["CPU", "Battery"]);
         let battery = &secs.iter().find(|s| s.title == "System").unwrap().facts[1];
         assert_eq!((battery.ink, battery.meter), (Ink::Warn, Some(0.15)));

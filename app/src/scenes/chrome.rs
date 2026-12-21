@@ -97,7 +97,11 @@ pub fn chrome_scene(s: &mut State) {
         }),
         clock: "14:32".into(),
         containers: Some(3),
-        ports: vec![("postgres".into(), "5432".into())],
+        ports: vec![
+            ("postgres".into(), "5432".into()),
+            ("redis".into(), "6379".into()),
+            ("worker".into(), String::new()),
+        ],
         date: crate::probe::short_date(
             &chrono::TimeZone::with_ymd_and_hms(&chrono::Local, 2026, 12, 16, 14, 32, 0).unwrap(),
         ),
