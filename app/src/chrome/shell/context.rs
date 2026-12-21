@@ -296,7 +296,8 @@ pub fn view(s: &State) -> El {
                 .grow(1.0)
                 .min_h(0.0)
                 .scroll(rune::ScrollSpec::default())
-                .scroll_edge_fade(12.0)
+                // Wide enough that a section cut at the bottom edge reads as "more below".
+                .scroll_edge_fade(40.0)
                 .child(
                     rune::col()
                         .w_full()
