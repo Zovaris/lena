@@ -130,7 +130,7 @@ pub(super) fn files(v: &View, id: PaneId, w: f32, h: f32) -> El {
                         label(action, font::CAPTION, p().dim)
                             .key(format!("{key}-all"))
                             .px(4.0)
-                            .h(20.0)
+                            .py(2.5)
                             .radius(radius::SM)
                             .hover(color(p().hover))
                             .role("button")
