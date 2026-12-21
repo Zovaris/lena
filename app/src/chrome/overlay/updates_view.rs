@@ -22,8 +22,8 @@ pub fn section_view(s: &State) -> El {
     section("updates", crate::t!("settings.group.updates"), body(s))
 }
 
-/// The version row, the daily-check switch, a newer release's notes and the fix for a failed
-/// install; the hub's Updates page shows it too.
+/// The version row with the fix for a failed install right under its error, a newer release's
+/// notes and the daily-check switch; the hub's Updates page shows it too.
 pub fn body(s: &State) -> El {
     let u = &s.updater;
     let mut rows = vec![
@@ -39,11 +39,17 @@ pub fn body(s: &State) -> El {
     if let Some(release) = u.status.release() {
         rows.insert(1, notes(release));
     }
-    let mut body = rune::col().w_full().gap(10.0).child(inset("updates-group", rows));
     if let Some(cmd) = error_command(&u.status) {
-        body = body.child(command("update-fix", cmd));
+        // In the version row's own box, so the fix reads as part of the error above it.
+        let version = rows.remove(0);
+        let fix = rune::col()
+            .w_full()
+            .px(ROW_INSET)
+            .pb(10.0)
+            .child(command("update-fix", cmd));
+        rows.insert(0, rune::col().w_full().child(version).child(fix));
     }
-    body
+    rune::col().w_full().gap(10.0).child(inset("updates-group", rows))
 }
 
 /// The version, the status or the time of the last check under it, and the button.
@@ -163,7 +169,7 @@ pub fn notes(release: &update::Release) -> El {
         .py(10.0)
         .gap(6.0)
         .child(
-            text(crate::t!("update.notes.title", tag = release.tag))
+            text(crate::t!("update.notes.title", tag = release.version()))
                 .font(ui(font::LABEL, 600.0))
                 .color(color(p().fg)),
         )
