@@ -6,9 +6,10 @@ use rune::{Align, El, Key, KeyEvent, Side, row, text};
 
 use crate::chrome::{PAD_X, PAD_Y};
 use crate::panes::Pane;
+use crate::panes::rows::Lit;
 #[cfg(test)]
 use crate::tab::Tab;
-use crate::theme::{Rgb, color, p};
+use crate::theme::{color, p};
 use crate::vt::{Find, Mark};
 
 /// The find bar's state: what is typed in it.
@@ -17,9 +18,16 @@ pub struct FindBar {
     pub query: String,
 }
 
-/// The fill drawn under a match on its row.
-pub fn fill(m: &Mark) -> (u16, u16, Rgb) {
-    (m.from, m.to, if m.current { p().found_current } else { p().found })
+/// The highlight drawn over a match on its row; the current one in a fill of its own, its
+/// text in whichever of the palette's text colors reads on it.
+pub fn fill(m: &Mark) -> Lit {
+    Lit {
+        from: m.from,
+        to: m.to,
+        fill: if m.current { p().found_current } else { p().found },
+        min: 4.5,
+        tint: false,
+    }
 }
 
 /// Opens the find bar on `tab`, or keeps it open with its query.
@@ -157,7 +165,8 @@ mod tests {
             to: 5,
             current: false,
         };
-        assert_eq!(fill(&mark), (2, 5, p().found));
-        assert_eq!(fill(&Mark { current: true, ..mark }), (2, 5, p().found_current));
+        let lit = fill(&mark);
+        assert_eq!((lit.from, lit.to, lit.fill), (2, 5, p().found));
+        assert_eq!(fill(&Mark { current: true, ..mark }).fill, p().found_current);
     }
 }

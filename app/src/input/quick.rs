@@ -6,6 +6,7 @@ use rune::{Align, El, Side, text};
 
 use crate::links;
 use crate::panes::Pane;
+use crate::panes::rows::Lit;
 use crate::selection::SPACER;
 use crate::theme::{cell_h, cell_w, color, p};
 
@@ -131,6 +132,17 @@ pub fn pick(hits: &[Hit], typed: &str) -> Option<(String, bool)> {
     let paste = c.is_uppercase();
     let c = c.to_ascii_lowercase();
     hits.iter().find(|h| h.label == c).map(|h| (h.text.clone(), paste))
+}
+
+/// The highlight over a match: its text stays readable on the fill.
+pub fn fill(h: &Hit) -> Lit {
+    Lit {
+        from: h.start,
+        to: h.end,
+        fill: p().found,
+        min: 4.5,
+        tint: false,
+    }
 }
 
 /// The letters over each match of the focused pane, its grid at `origin`.
