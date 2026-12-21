@@ -54,7 +54,7 @@ Without Homebrew, the installer downloads the latest release, checks it against 
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Zovaris/lena/main/install.sh | sh
-curl -fsSL https://raw.githubusercontent.com/Zovaris/lena/main/install.sh | sh -s 0.2.0   # a given version
+curl -fsSL https://raw.githubusercontent.com/Zovaris/lena/main/install.sh | sh -s 0.3.0   # a given version
 ```
 
 Lena is signed ad hoc and not notarized yet. Both ways clear the quarantine attribute for you; if

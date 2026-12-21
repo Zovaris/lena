@@ -1,9 +1,9 @@
 #!/bin/sh
 # Installs Lena, the macOS terminal:
 #   curl -fsSL https://raw.githubusercontent.com/Zovaris/lena/main/install.sh | sh           # latest
-#   curl -fsSL https://raw.githubusercontent.com/Zovaris/lena/main/install.sh | sh -s 0.2.0  # pinned
+#   curl -fsSL https://raw.githubusercontent.com/Zovaris/lena/main/install.sh | sh -s 0.3.0  # pinned
 #   ... | sh -s -- --dry-run   # print the plan only
-# LENA_VERSION=0.2.0 pins the version too. Downloads Lena-<version>-macos-universal.zip (or the
+# LENA_VERSION=0.3.0 pins the version too. Downloads Lena-<version>-macos-universal.zip (or the
 # arm64 zip on Apple silicon when a release has no universal one) from the GitHub release, checks
 # it against the release's checksums.txt, and installs Lena.app to /Applications, or to
 # ~/Applications when /Applications is not writable. Lena is not notarized: the installer clears
@@ -44,7 +44,7 @@ fetch() { curl -fsSL --proto "=https" --proto-redir "=https" --connect-timeout 1
 if [ -z "$version" ]; then
   version=$(fetch -o /dev/null -w '%{url_effective}' "https://github.com/$repo/releases/latest" 2>/dev/null | sed 's|.*/tag/||' || true)
   version=${version#v}
-  case $version in ""|*/*) die "can't find the latest release; pass a version: sh -s 0.2.0" ;; esac
+  case $version in ""|*/*) die "can't find the latest release; pass a version: sh -s 0.3.0" ;; esac
 fi
 
 if [ -n "$dry" ]; then

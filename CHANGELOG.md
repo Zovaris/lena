@@ -6,6 +6,8 @@ All notable changes to Lena are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-21
+
 ### Added
 
 - A font picker: Settings ▸ Appearance ▸ Text lists the monospaced fonts installed on the Mac,
@@ -83,6 +85,13 @@ All notable changes to Lena are listed here. The format follows
   discarded, and no line's end is written before the agent has read the line. When Lena cannot
   confirm the agent (it runs over SSH or in tmux, it does not take pasted text, or the shells
   are held by a session server from an earlier Lena) it sends nothing and says so.
+- Toasts, notices, the update banner and the git view's cards ease in and out instead of popping,
+  and a notice leaves when its time is up even while the window is idle.
+- In an SSH tab the status bar shows the host and the clock, no longer this Mac's addresses, CPU,
+  memory and battery.
+- The context panel lists every running container, also those that publish no ports, and failing
+  checks show in red.
+- Spanish: the update banner's buttons fit, and wording is consistent across the app.
 
 ### Changed
 
@@ -101,6 +110,12 @@ All notable changes to Lena are listed here. The format follows
   stopped, git or gh missing, not a repository) share one template: centred in the panel, at
   most about 60 characters wide. Their key row no longer repeats the state's own buttons, so
   Check again shows once.
+- ⌘P opens Projects, like ⌘O. The old picker, which scanned a folder of projects, is gone.
+- Printing a lot of text costs less CPU, and with `persist-sessions = on` the session server no
+  longer wakes several times a second while its shells are quiet.
+- Selected rows share one look with a mark at their start, borders of controls have more
+  contrast, and the dimming behind overlays is stronger.
+- An agent's state shows in fewer places at once: with the sidebar open, only there.
 
 ## [0.2.0] - 2026-12-20
 
