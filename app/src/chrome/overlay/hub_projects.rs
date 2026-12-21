@@ -158,7 +158,7 @@ fn project_row(i: usize, project: Project, on: bool, now: u64) -> El {
         (None, None) => "zoxide".into(), // i18n: verbatim
     };
     let path = project.path.clone();
-    let mut item = row()
+    let item = row()
         .key(format!("hub-project-{i}"))
         .w_full()
         .h(44.0)
@@ -189,7 +189,7 @@ fn project_row(i: usize, project: Project, on: bool, now: u64) -> El {
                 .child(
                     text(project.shown)
                         .font(mono(font::CAPTION, 400.0))
-                        .color(color(p().faint))
+                        .color(color(crate::chrome::list::ink(on, p().faint)))
                         .max_lines(1),
                 ),
         )
@@ -201,21 +201,16 @@ fn project_row(i: usize, project: Project, on: bool, now: u64) -> El {
                     right(
                         text(b)
                             .font(mono(font::CAPTION, 400.0))
-                            .color(color(p().dim))
+                            .color(color(crate::chrome::list::ink(on, p().dim)))
                             .max_lines(1),
                     )
                 }))
                 .child(right(
-                    text(meta).font(mono(font::CAPTION, 400.0)).color(color(p().faint)),
+                    text(meta)
+                        .font(mono(font::CAPTION, 400.0))
+                        .color(color(crate::chrome::list::ink(on, p().faint))),
                 )),
         );
-    if on {
-        // The focus ring: where ↩ goes.
-        item = item
-            .fill(color(p().raised))
-            .border(1.0, color(crate::theme::chrome().brand));
-    } else {
-        item = item.hover(color(p().hover));
-    }
-    item
+    // Where ↩ goes.
+    crate::chrome::list::row_state(item, on, 44.0)
 }

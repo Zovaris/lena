@@ -7,7 +7,7 @@ use crate::chrome::tokens::{font, radius};
 use rune::{Align, El, Side, col, el, icon, row, text};
 
 use super::*;
-use crate::chrome::{mono, ui};
+use crate::chrome::{list, mono, ui};
 
 /// Width of the sheet.
 const SHEET_W: f32 = 720.0;
@@ -154,13 +154,12 @@ fn host_row<S: Intents>(i: usize, item: &Item, selected: bool) -> El {
         .gap(10.0)
         .center_y()
         .radius(radius::MD)
-        .hover(color(p().hover))
         .role("option")
         .checked(selected)
         .label(item.title.clone())
         .children(item.source.map(|k| {
             icon(icons::host(k), 15.0)
-                .color(color(if selected { p().dim } else { p().faint }))
+                .color(color(list::ink(selected, p().faint)))
                 .icon_stroke_scale(0.875)
         }))
         .child(
@@ -189,7 +188,7 @@ fn host_row<S: Intents>(i: usize, item: &Item, selected: bool) -> El {
                 .child(
                     text(item.detail.as_str())
                         .font(mono(font::CAPTION, 400.0))
-                        .color(color(p().faint))
+                        .color(color(list::ink(selected, p().faint)))
                         .truncate_head()
                         .shrink(),
                 ),
@@ -205,11 +204,7 @@ fn host_row<S: Intents>(i: usize, item: &Item, selected: bool) -> El {
                 s.respond(response, tx);
             }
         });
-    if selected {
-        line.fill(color(p().hover)).border(1.0, accent())
-    } else {
-        line
-    }
+    list::row_state(line, selected, HOST_H)
 }
 
 /// What Lena knows of the selected host: its name and address, then each fact.
