@@ -25,6 +25,8 @@ pub const H: f32 = 680.0;
 const NAV_W: f32 = 216.0;
 
 /// A page of the settings.
+/// How far a scrolled page fades out at its top and bottom edges.
+const EDGE_FADE: f32 = 20.0;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Section {
     #[default]
@@ -219,6 +221,9 @@ pub fn view(s: &State) -> Option<El> {
         .h(H)
         .max_w_frac(1.0)
         .max_h_frac(1.0)
+                // A page scrolled under its title fades there instead of being sliced.
+                .scroll_edge_fade(EDGE_FADE)
+                .scroll_margin(EDGE_FADE)
         .radius(radius::LG)
         .clip_rounded(12.0)
         .fill(color(p().bg))
@@ -250,7 +255,7 @@ pub static STOP_AT_TEXT: std::sync::atomic::AtomicBool = std::sync::atomic::Atom
 fn stop_at(page: El) -> El {
     #[cfg(any(test, feature = "tooling"))]
     if STOP_AT_TEXT.load(std::sync::atomic::Ordering::Relaxed) {
-        return page.stick_bottom_stop_at("section-text", 0.0);
+        return page.stick_bottom_stop_at("section-text", EDGE_FADE);
     }
     page
 }
