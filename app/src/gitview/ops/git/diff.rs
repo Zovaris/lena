@@ -1,6 +1,7 @@
 //! Reading unified diffs: hunks, lines and the changed words of paired lines.
 
 use super::*;
+use crate::gitview::wrap::Breaks;
 
 /// What a diff line is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,6 +22,8 @@ pub struct Line {
     pub new: Option<u32>,
     /// The changed bytes of a removed line paired with an added one, and the other way round.
     pub changed: Option<(usize, usize)>,
+    /// Where the text wraps at the width it was last drawn in.
+    pub breaks: Breaks,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -129,6 +132,7 @@ pub fn parse_diff(out: &str) -> Diff {
             old: o,
             new: n,
             changed: None,
+            breaks: Breaks::default(),
         });
     }
     for hunk in &mut diff.hunks {

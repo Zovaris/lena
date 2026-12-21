@@ -2,9 +2,12 @@
 //! a diff line with its changed words marked, and a hunk's header with what Space does there.
 
 use crate::chrome::tokens::{font, radius};
+use std::ops::Range;
+
 use rune::{AlignContent, El, Icon, el, icon, row, text};
 
 use super::git::{Kind, Line};
+use super::glyphs;
 use crate::chrome::controls::hint;
 use crate::chrome::{list, mono, ui};
 use crate::theme::{Rgb, color, p};
@@ -14,8 +17,14 @@ pub const CODE: f32 = crate::chrome::tokens::font::LABEL;
 pub const LINE: f32 = 19.0;
 /// Width of one character of the diff's monospace text.
 pub const CHAR_W: f32 = CODE * 0.6;
-/// Characters of a diff line drawn at most; the line is clipped at the pane's edge anyway.
+/// Width of a line's sign.
+const SIGN_W: f32 = CHAR_W * 2.0;
+/// A tab as drawn.
+pub const TAB: &str = "    ";
+/// Characters of a hunk's header drawn at most; it is clipped at the pane's edge anyway.
 pub const MAX_CHARS: usize = 400;
+/// Room left after a diff line's text.
+const TEXT_PAD: f32 = 8.0;
 
 pub fn green() -> Rgb {
     p().green
@@ -106,7 +115,7 @@ pub fn shown(s: &str) -> String {
             break;
         }
         if c == '\t' {
-            out.push_str("    ");
+            out.push_str(TAB);
         } else {
             out.push(c);
         }
@@ -114,30 +123,32 @@ pub fn shown(s: &str) -> String {
     out
 }
 
-/// A line's text, its changed words on a stronger tint.
-pub fn content(line: &Line, ink: Rgb, mark: Option<Rgb>) -> El {
-    let mut r = row().h(LINE).center_y();
-    match (line.changed, mark) {
-        (Some((a, b)), Some(mark)) if b <= line.text.len() => {
-            let t = &line.text;
-            if a > 0 {
-                r = r.child(code(shown(&t[..a]), ink));
-            }
-            r = r.child(
-                code(shown(&t[a..b]), ink)
-                    .fill(color(mark).alpha(0.30))
-                    .radius(radius::SM),
-            );
-            if b < t.len() {
-                r = r.child(code(shown(&t[b..]), ink));
-            }
-        }
-        _ => r = r.child(code(shown(&line.text), ink)),
-    }
-    r
+/// Points a line's text gets in a unified diff `w` wide with line numbers `gw` wide.
+pub fn text_w(w: f32, gw: f32) -> f32 {
+    w - gw * 2.0 - SIGN_W - TEXT_PAD
 }
 
-pub fn number(n: Option<u32>, w: f32) -> El {
+/// Points a line's text gets in one side, `half` wide, of a side-by-side diff.
+pub fn side_text_w(half: f32, gw: f32) -> f32 {
+    half - gw - TEXT_PAD
+}
+
+/// The bytes `part` of a line's text, its changed words on a stronger tint.
+fn content(line: &Line, part: Range<usize>, ink: Rgb, mark: Option<Rgb>) -> El {
+    let plain = |r: Range<usize>| (!r.is_empty()).then(|| code(line.text[r].replace('\t', TAB), ink));
+    let r = row().h(LINE).center_y();
+    match (line.changed, mark) {
+        (Some((a, b)), Some(mark)) if b <= line.text.len() && a < part.end && b > part.start => {
+            let (a, b) = (a.max(part.start), b.min(part.end));
+            r.children(plain(part.start..a))
+                .children(plain(a..b).map(|t| t.fill(color(mark).alpha(0.30)).radius(radius::SM)))
+                .children(plain(b..part.end))
+        }
+        _ => r.children(plain(part)),
+    }
+}
+
+fn number(n: Option<u32>, w: f32) -> El {
     row()
         .w(w)
         .h(LINE)
@@ -145,6 +156,11 @@ pub fn number(n: Option<u32>, w: f32) -> El {
         .center_y()
         .child(el().grow(1.0))
         .children(n.map(|n| code(n.to_string(), p().faint)))
+}
+
+/// The mark of a line's second row and the ones after, in the place of its sign or number.
+fn wrapped() -> El {
+    glyph(&glyphs::WRAPPED, 10.0, p().faint)
 }
 
 /// Tint, sign and ink of a line.
@@ -172,15 +188,65 @@ pub fn paint(el: El, tint: Option<Rgb>, lit: bool, focused: bool) -> El {
     }
 }
 
-/// A unified diff line: both numbers, the sign, the text.
-pub fn diff_line(base: El, line: &Line, gw: f32, lit: bool, focused: bool) -> El {
+/// A unified diff line in `base`, `w` wide: both numbers, the sign, the text wrapped to what is
+/// left. Only `rows` of its rows are drawn; the first of them has the numbers, and all but the
+/// line's own first the mark of a wrapped one.
+pub fn diff_line(base: El, line: &Line, gw: f32, w: f32, rows: Range<usize>, lit: bool, focused: bool) -> El {
     let (tint, sign, ink) = look(line.kind);
-    let out = base
-        .child(number(line.old, gw))
-        .child(number(line.new, gw))
-        .child(code(sign, tint.unwrap_or(p().faint)).w(CHAR_W * 2.0))
-        .child(content(line, ink, tint));
-    paint(out, tint, lit, focused)
+    let tw = text_w(w, gw);
+    let first = rows.start;
+    let part = |r: El, k: usize| {
+        let (old, new) = if k == first { (line.old, line.new) } else { (None, None) };
+        r.child(number(old, gw))
+            .child(number(new, gw))
+            .child(if k == 0 {
+                code(sign, tint.unwrap_or(p().faint)).w(SIGN_W)
+            } else {
+                row().w(SIGN_W).h(LINE).center_y().child(wrapped())
+            })
+            .child(content(line, line.part(tw, k), ink, tint))
+    };
+    paint(stacked(base.w(w), rows, part), tint, lit, focused)
+}
+
+/// One side, `half` wide, of a side-by-side row whose rows `rows` are drawn: the number and the
+/// text, wrapped. The shorter side of a pair keeps its tint down to the row's end.
+pub fn side_line(line: &Line, old: bool, gw: f32, half: f32, rows: Range<usize>, lit: bool) -> El {
+    let (tint, _, ink) = look(line.kind);
+    let tw = side_text_w(half, gw);
+    let (first, lines) = (rows.start, line.height_in(tw));
+    let part = |r: El, k: usize| {
+        if k >= lines {
+            return r;
+        }
+        r.child(if k == first {
+            number(if old { line.old } else { line.new }, gw)
+        } else {
+            row()
+                .w(gw)
+                .h(LINE)
+                .pr(8.0)
+                .center_y()
+                .child(el().grow(1.0))
+                .child(wrapped())
+        })
+        .child(content(line, line.part(tw, k), ink, tint))
+    };
+    let cell = stacked(row().w(half).clip_rounded(0.0), rows, part);
+    match tint {
+        Some(t) => cell.fill(color(t).alpha(if lit { 0.22 } else { 0.12 })),
+        None => cell,
+    }
+}
+
+/// `rows` of a diff line one under another in `base`, each filled in by `part`; a single one,
+/// as most are, needs no column around it.
+fn stacked(base: El, rows: Range<usize>, part: impl Fn(El, usize) -> El) -> El {
+    let base = base.h(LINE * rows.len() as f32);
+    if rows.len() == 1 {
+        return part(base.center_y(), rows.start);
+    }
+    base.child(rune::col().children(rows.map(|k| part(row().h(LINE).center_y(), k))))
 }
 
 /// What a hunk's header offers at its end while the cursor is in it: the range and "stage
@@ -278,7 +344,7 @@ mod tests {
     }
 
     #[test]
-    fn tabs_expand_and_long_lines_are_cut() {
+    fn tabs_expand_and_long_headers_are_cut() {
         assert_eq!(shown("\tx"), "    x");
         let long = "x".repeat(10_000);
         assert!(shown(&long).chars().count() <= MAX_CHARS + 1);

@@ -230,7 +230,15 @@ fn a_git_pane_of_any_size_keeps_its_files_commit_and_push_in_sight() {
             let id = rt.state.tabs[rt.state.active].layout.focus;
             let file = format!("git-file-{}", git(&rt).sel);
             let layout = format!("git-layout-{id}");
-            let keys = ["git-commit-button", "git-pull", "git-push", "git-keys", &file, &layout];
+            let keys = [
+                "git-commit-button",
+                "git-pull",
+                "git-push",
+                "git-keys",
+                "git-pr",
+                &file,
+                &layout,
+            ];
             let rects = keys.map(|key| rect(&rt, key));
             for (key, [x, y, kw, kh]) in keys.iter().zip(rects) {
                 assert!(
@@ -270,4 +278,128 @@ fn a_narrow_git_pane_shows_the_list_or_what_it_opens() {
     assert!(rt.presented("git-pr-open").is_some());
     click(&mut rt, &back);
     assert!(rt.presented("git-pr-open").is_none());
+}
+
+#[test]
+fn the_caption_keeps_the_pull_request_and_its_checks_at_any_width() {
+    use crate::pr::Checks;
+    for w in [
+        240.0, 260.0, 299.0, 300.0, 329.0, 331.0, 360.0, 479.0, 480.0, 599.0, 600.0, 900.0,
+    ] {
+        for (checks, detail, busy) in [
+            (Checks::Passing, true, None),
+            (Checks::Pending, false, Some("Pushing")),
+            (Checks::Failing, false, None),
+        ] {
+            let mut rt = git_pane("git-a", w, 500.0);
+            rt.update(move |s, _| {
+                let git = s.tabs[s.active].focused_mut().git.as_mut().unwrap();
+                git.pr = Some(crate::pr::Pr {
+                    number: 12_345,
+                    state: crate::pr::State::Open,
+                    checks,
+                });
+                let own = git.own.take().filter(|_| detail);
+                git.own = own.map(|mut d| {
+                    d.number = 12_345;
+                    d
+                });
+                git.busy = busy;
+            });
+            rt.frame(0.1);
+            let id = rt.state.tabs[rt.state.active].layout.focus;
+            let mut parts = vec![
+                format!("caption-branch-{id}"),
+                "git-pr".into(),
+                format!("git-layout-{id}"),
+                format!("caption-position-{id}"),
+            ];
+            if busy.is_some() {
+                parts.insert(2, "git-busy-part".into());
+            }
+            let mut end = 0.0;
+            for key in &parts {
+                let [x, _, kw, _] = rect(&rt, key);
+                assert!(
+                    x >= end - 0.5 && x + kw <= w + 0.5,
+                    "{key} has its own room at {w}: {x} {kw}"
+                );
+                // While git works in the narrowest pane, the branch makes room for the spinner.
+                let gives_way = busy.is_some() && w < 260.0 && key.starts_with("caption-branch");
+                assert!(kw > 10.0 || gives_way, "{key} shows at {w} with {checks:?}: {kw} wide");
+                end = x + kw;
+            }
+            assert!(
+                rt.presented("git-pr-checks").is_some(),
+                "{checks:?} has its mark at {w}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_wrapped_line_is_one_row_and_side_by_side_rows_stay_level() {
+    let height = |rt: &Runtime<State>, key: &str| rect(rt, key)[3];
+    let line = gitview::look::LINE;
+    let mut rt = git_pane("git-long", 300.0, 600.0);
+    click(&mut rt, "git-file-3");
+    assert!(
+        height(&rt, "git-row-2") >= line * 4.0,
+        "the long line takes several rows"
+    );
+    let mut bottom = rect(&rt, "git-row-0")[1];
+    for i in 0..5 {
+        let [_, y, _, h] = rect(&rt, &format!("git-row-{i}"));
+        assert!((y - bottom).abs() < 0.5, "row {i} starts where the last one ends");
+        bottom = y + h;
+    }
+    // A press on a wrapped part picks the whole line.
+    let [x, y, _, h] = rect(&rt, "git-row-3");
+    rt.pointer_down(x + 100.0, y + h - 4.0);
+    rt.pointer_up(x + 100.0, y + h - 4.0);
+    rt.frame(0.2);
+    assert_eq!(git(&rt).cursor, 3);
+
+    let rt = git_frame("git-long-split");
+    assert!(git(&rt).sight.get().split);
+    let mut bottom = rect(&rt, "git-pair-0")[1];
+    for k in 0..git(&rt).pairs.len() {
+        let [_, y, _, h] = rect(&rt, &format!("git-pair-{k}"));
+        assert!((y - bottom).abs() < 0.5, "pair {k} starts where the last one ends");
+        assert!(h >= line - 0.5);
+        bottom = y + h;
+    }
+}
+
+#[test]
+fn the_keys_reach_the_end_of_a_line_taller_than_the_pane() {
+    let mut rt = git_pane("git-long", 300.0, 260.0);
+    click(&mut rt, "git-file-3");
+    let (first, last) = (git(&rt).cursor, git(&rt).rows.len() - 1);
+    let mut seen = std::collections::HashSet::new();
+    for step in 0..200 {
+        let v = git(&rt);
+        for (row, lines) in gitview::wrap::in_sight(&v.diff_rows(), v.diff_top.get(), v.sight.get().h) {
+            seen.extend(lines.map(|l| (row, l)));
+        }
+        if v.cursor == last {
+            break;
+        }
+        rt.update(|s, _| {
+            let git = s.tabs[s.active].focused_mut().git.as_mut().unwrap();
+            git.on_key(&rune::KeyEvent {
+                key: rune::Key::Down,
+                mods: Default::default(),
+            });
+        });
+        rt.frame(0.1 * f64::from(step + 2));
+    }
+    let v = git(&rt);
+    assert_eq!(v.cursor, last);
+    let rows = v.diff_rows();
+    for row in first..rows.len {
+        for l in 0..(rows.size)(row).0 {
+            assert!(seen.contains(&(row, l)), "line {l} of row {row} was in sight");
+        }
+    }
 }

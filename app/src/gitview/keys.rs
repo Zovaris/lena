@@ -122,7 +122,7 @@ impl View {
     }
 
     pub(super) fn list_key(&mut self, ev: &KeyEvent, ch: &str) -> bool {
-        let page = (self.diff_fit.get() / 2).max(1) as isize;
+        let page = self.sight.get().half_page();
         let files_page = (self.files_fit.get() / 2).max(1) as isize;
         let diff = self.focus == Focus::Diff;
         match (&ev.key, ch) {
@@ -139,14 +139,14 @@ impl View {
             (Key::Up, _) | (_, "k") => self.move_file(-1),
             (_, "d" | "\u{4}") if ev.mods.ctrl => {
                 if diff {
-                    self.move_cursor(page);
+                    self.page_cursor(page);
                 } else {
                     self.move_file(files_page);
                 }
             }
             (_, "u" | "\u{15}") if ev.mods.ctrl => {
                 if diff {
-                    self.move_cursor(-page);
+                    self.page_cursor(-page);
                 } else {
                     self.move_file(-files_page);
                 }
@@ -154,8 +154,8 @@ impl View {
             // The diff these scroll is out of sight.
             (Key::PageDown, _) if self.single.get() && !diff => self.move_file(files_page * 2),
             (Key::PageUp, _) if self.single.get() && !diff => self.move_file(-files_page * 2),
-            (Key::PageDown, _) => self.move_cursor(page * 2),
-            (Key::PageUp, _) => self.move_cursor(-page * 2),
+            (Key::PageDown, _) => self.page_cursor(page * 2),
+            (Key::PageUp, _) => self.page_cursor(-page * 2),
             (_, "g") if diff => self.cursor = 0,
             (_, "G") if diff => self.cursor = self.rows.len().saturating_sub(1),
             (_, "g") => self.move_file(-(self.sel as isize)),

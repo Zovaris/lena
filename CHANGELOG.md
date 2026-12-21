@@ -49,6 +49,11 @@ All notable changes to Lena are listed here. The format follows
 - The git view works in a narrow pane: below 480 points the list and what it opens take turns
   (Return or a click opens, Escape or the back button returns), and in a short one the commit box
   shrinks so the files stay in sight.
+- Long lines in the git view's diffs wrap instead of being cut at the pane's edge: unified, side
+  by side with both sides level, in the stream and in a commit's files. A line taller than the
+  pane scrolls with the arrow keys before the cursor leaves it.
+- The git view's caption keeps the pull request's number and the mark of its checks (a check, a
+  cross or a dashed circle) in panes narrower than 300 points.
 - The selected row looks the same in the git view, Docker and the system monitor as in the rest
   of the app, and is calmer in the light themes.
 - Settings pages fade under their title when scrolled, and the sidebar no longer shows cut-off

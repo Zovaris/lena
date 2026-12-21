@@ -1,4 +1,3 @@
-use super::draw::top_for;
 use super::*;
 use crate::gitview::{Layout, sample};
 
@@ -63,10 +62,11 @@ fn space_in_the_stream_stages_the_picked_lines() {
 }
 
 #[test]
-fn the_cursor_stays_in_sight() {
-    let rows = vec![SRow::Line(0, 0, 0); 100];
-    assert_eq!(top_for(&rows, 0, 5, 200.0), 0);
-    let top = top_for(&rows, 0, 50, 200.0);
-    assert!(top > 0 && top <= 50);
-    assert_eq!(top_for(&rows, 40, 10, 200.0), 10);
+fn a_commits_rows_are_counted_as_they_are_listed() {
+    let files = crate::gitview::scene("git-clean").shown.unwrap().1;
+    let rows = commit_rows(&files, 200.0);
+    let listed: Vec<SRow> = (0..).map_while(|k| commit_row(&files, k)).collect();
+    assert_eq!(listed.len(), rows.len);
+    assert_eq!(listed[..3], [SRow::File(0), SRow::Hunk(0, 0), SRow::Line(0, 0, 0)]);
+    assert!((0..rows.len).any(|k| (rows.size)(k).0 > 1), "long lines wrap");
 }

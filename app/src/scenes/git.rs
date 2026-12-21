@@ -2,6 +2,7 @@
 
 use super::chrome_scene;
 use crate::panes::{Split, Tool};
+use crate::pr::Checks;
 use crate::{State, gitview};
 
 /// The chrome scene with the native git view zoomed over the first tab, showing `name`'s
@@ -27,4 +28,16 @@ pub fn split_git_scene(s: &mut State, name: &str, opened: bool) {
         git.anchor = None;
     }
     s.tabs[s.active].focused_mut().git = Some(Box::new(git));
+}
+
+/// The git view in a pane about 240 points wide, its branch's pull request with `checks`.
+pub fn narrow_git_scene(s: &mut State, checks: Checks) {
+    split_git_scene(s, "git-a", false);
+    let tab = &mut s.tabs[s.active];
+    tab.layout.set_ratio(&[], 0.67);
+    if let Some(git) = tab.focused_mut().git.as_mut()
+        && let Some(pr) = &mut git.pr
+    {
+        pr.checks = checks;
+    }
 }

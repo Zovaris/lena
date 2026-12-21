@@ -211,6 +211,37 @@ pub const SCENES: &[Scene] = &[
         spanish(s);
         split_git_scene(s, "git-a", true);
     }),
+    // Lines longer than the diff is wide: wrapped, unified, side by side and in the stream.
+    ("git-long", |s| git_scene(s, "git-long")),
+    ("git-long-light", |s| {
+        git_scene(s, "git-long");
+        s.settings.appearance = theme::Appearance::Light;
+    }),
+    ("git-long-split", |s| git_scene(s, "git-long-split")),
+    ("git-long-split-light", |s| {
+        git_scene(s, "git-long-split");
+        s.settings.appearance = theme::Appearance::Light;
+    }),
+    ("split-git-long", |s| split_git_scene(s, "git-long", true)),
+    ("split-git-long-light", |s| {
+        split_git_scene(s, "git-long", true);
+        s.settings.appearance = theme::Appearance::Light;
+    }),
+    ("split-git-long-stream", |s| split_git_scene(s, "git-long-stream", true)),
+    ("es-split-git-long", |s| {
+        spanish(s);
+        split_git_scene(s, "git-long", true);
+    }),
+    // A pane too narrow for the caption's whole pull request part, with each state of its checks.
+    ("narrow-git", |s| narrow_git_scene(s, crate::pr::Checks::Pending)),
+    ("narrow-git-light", |s| {
+        narrow_git_scene(s, crate::pr::Checks::Failing);
+        s.settings.appearance = theme::Appearance::Light;
+    }),
+    ("es-narrow-git", |s| {
+        spanish(s);
+        narrow_git_scene(s, crate::pr::Checks::Passing);
+    }),
     ("git-keys", |s| {
         // The keys card over the view, the view dimmed behind it.
         git_scene(s, "git-a");

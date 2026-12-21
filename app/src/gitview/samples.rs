@@ -159,11 +159,24 @@ fn lists() -> Lists {
 
 /// The view a scene shows: `git-a` (the list, three lines picked), `git-a-split` (side by
 /// side), `git-b` (the stream, writing a message), `git-prs`, `git-clean`, `git-norepo`,
-/// `git-nogit` or `git-nogh`.
+/// `git-nogit` or `git-nogh`; `git-long`, `git-long-split` and `git-long-stream` show a diff with
+/// lines longer than any pane.
 pub fn scene(name: &str) -> View {
     let mut v = sample();
     match name {
         "git-a-split" => v.split = true,
+        "git-long" | "git-long-split" | "git-long-stream" => {
+            let file = v.status.files[v.sel].clone();
+            v.set_diff(file, git::parse_diff(LONG_DIFF));
+            v.cursor = 2;
+            v.split = name == "git-long-split";
+            if name == "git-long-stream" {
+                v.layout = Layout::Stream;
+            }
+            v.rebuild_stream();
+            let line = |r: &super::stream::SRow| matches!(r, super::stream::SRow::Line(..));
+            v.s_cursor = v.stream.iter().position(line).map_or(0, |at| at + 1);
+        }
         "git-b" => {
             v.layout = Layout::Stream;
             v.rebuild_stream();
@@ -218,6 +231,28 @@ pub fn scene(name: &str) -> View {
     v
 }
 
+/// A diff of `lines` lines for the benchmark: changed pairs between context lines, `long` ones
+/// a few hundred characters each.
+#[cfg(feature = "tooling")]
+pub fn long_diff(lines: usize, long: bool) -> String {
+    let tail = if long {
+        ", with a reason that goes on for a while and a path/to/some/deeply/nested/module.rs".repeat(3)
+    } else {
+        String::new()
+    };
+    let pairs = lines / 4;
+    let mut out = format!(
+        "diff --git a/app/src/main.rs b/app/src/main.rs\n@@ -1,{0} +1,{0} @@\n",
+        pairs * 3
+    );
+    for n in 0..pairs {
+        out += &format!(
+            " let value_{n} = {n}{tail};\n-let old_{n} = {n}{tail};\n+let new_{n} = {n}{tail};\n     call(value_{n});\n"
+        );
+    }
+    out
+}
+
 const DESIGN_DIFF: &str = "diff --git a/DESIGN.md b/DESIGN.md
 index 1111111..2222222 100644
 --- a/DESIGN.md
@@ -240,6 +275,25 @@ index 3333333..0000000
 -# Superseded by cargo xtask.
 -set -e
 -cargo build --release
+";
+
+const LONG_DIFF: &str = "diff --git a/app/src/main.rs b/app/src/main.rs
+index 3e7262e..4be1d59 100644
+--- a/app/src/main.rs
++++ b/app/src/main.rs
+@@ -40,8 +40,9 @@ impl Report {
+     /// Says what a run did.
+-    pub fn finish(&self, name: &str, passed: usize, failed: usize, took: Duration) -> Result<Summary, ReportError> {
++    pub fn finish(&self, name: &str, passed: usize, failed: usize, elapsed: Duration, retries: Option<usize>) -> Result<Summary, ReportError> {
+         let url = \"https://example.com/reports/2026/12/a-very-long-path-without-any-spaces/that-has-to-break/somewhere/in-the-middle/index.html?run=4be1d59&view=summary\";
+-        let short = took.as_secs();
++        let short = elapsed.as_secs();
+ \t\tself.write(name, \"mixed 漢字とかな、そして絵文字 🚀🎉✅ in one line that is long enough to need a second row, and a third in a narrow pane\")?;
+-        let data = r#\"{\"id\":1,\"kind\":\"run\"}\"#;
++        let data = r#\"{\"id\":1,\"kind\":\"run\",\"steps\":[{\"name\":\"build\",\"ok\":true,\"seconds\":72},{\"name\":\"clippy\",\"ok\":true,\"seconds\":18},{\"name\":\"fmt\",\"ok\":true,\"seconds\":4},{\"name\":\"test\",\"ok\":true,\"seconds\":160},{\"name\":\"snapshots\",\"ok\":false,\"seconds\":185}],\"branch\":\"feat/git-view\",\"author\":\"draugar\",\"message\":\"open tool panels at the repository root\",\"files\":[\"app/src/main.rs\",\"app/src/panes.rs\",\"app/src/tab.rs\"],\"end\":true}\"#;
++        self.retries.set(retries);
+         self.done(short, data)
+     }
 ";
 
 const SAMPLE_DIFF: &str = "diff --git a/app/src/main.rs b/app/src/main.rs

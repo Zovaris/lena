@@ -10,29 +10,15 @@ use crate::chrome::icons;
 use crate::chrome::mono;
 use crate::gitview::git::{Changed, File, Section};
 use crate::gitview::look::{
-    CHAR_W, LINE, Offer, code, counts, diff_line, glyph, gutter, hunk_header, label, letter_ink, shown_letter,
+    CHAR_W, LINE, Offer, code, counts, diff_line, glyph, gutter, hunk_header, label, letter_ink, shown_letter, text_w,
 };
 use crate::gitview::view::with;
-use crate::gitview::{Focus, Layout, View, key_of};
+use crate::gitview::wrap::in_sight;
+use crate::gitview::{Focus, Layout, Sight, View, key_of};
 use crate::panes::PaneId;
 use crate::theme::{color, p};
 
 use super::*;
-
-/// The first row drawn so that `cursor` is in sight in `h` points, from the last `top`.
-pub(super) fn top_for(rows: &[SRow], top: usize, cursor: usize, h: f32) -> usize {
-    let mut top = top.min(rows.len().saturating_sub(1));
-    if cursor < top {
-        return cursor;
-    }
-    // Leave a little room below the cursor, as an editor does.
-    let room = LINE * 2.0;
-    let span = |a: usize, b: usize| rows[a..=b].iter().map(|r| r.height()).sum::<f32>();
-    while top < cursor && span(top, cursor.min(rows.len() - 1)) > h - room {
-        top += 1;
-    }
-    top
-}
 
 /// What a file header says at its end.
 pub(super) fn standing(v: &View, f: &File) -> String {
@@ -134,12 +120,6 @@ pub fn view(v: &View, id: PaneId, w: f32, h: f32) -> El {
     if rows.is_empty() {
         return col;
     }
-    let top = if v.follow.get() {
-        top_for(rows, v.s_top.get(), v.s_cursor, h)
-    } else {
-        v.s_top.get().min(rows.len() - 1)
-    };
-    v.s_top.set(top);
     let max_no = v
         .diffs
         .values()
@@ -151,6 +131,19 @@ pub fn view(v: &View, id: PaneId, w: f32, h: f32) -> El {
         .max()
         .unwrap_or(1);
     let gw = gutter(max_no);
+    v.sight.set(Sight {
+        text_w: text_w(w, gw),
+        h,
+        split: false,
+    });
+    let tall = v.stream_rows();
+    let top = if v.follow.get() {
+        // A little room below the cursor, as an editor keeps.
+        tall.follow(v.s_top.get(), v.s_cursor, h, LINE * 2.0)
+    } else {
+        tall.clamp(v.s_top.get()).min(tall.last_top(h))
+    };
+    v.s_top.set(top);
     let range = v.s_anchor.map(|a| (a.min(v.s_cursor), a.max(v.s_cursor)));
     let lit = |k: usize| k == v.s_cursor || range.is_some_and(|(a, b)| (a..=b).contains(&k));
     let paths: HashSet<&str> = {
@@ -166,15 +159,9 @@ pub fn view(v: &View, id: PaneId, w: f32, h: f32) -> El {
         Some(SRow::Hunk(i, h) | SRow::Line(i, h, _)) => Some((*i, *h)),
         _ => None,
     };
-    let mut used = 0.0;
-    let mut fit = 0;
     let mut kids = Vec::new();
-    for (k, r) in rows.iter().enumerate().skip(top) {
-        if used >= h {
-            break;
-        }
-        used += r.height();
-        fit += 1;
+    for (k, lines) in in_sight(&tall, top, h) {
+        let r = &rows[k];
         let f = &v.status.files[r.file()];
         let press = move |s: &mut State| with(s, id, |v| v.click_stream(k));
         kids.push(match *r {
@@ -248,27 +235,23 @@ pub fn view(v: &View, id: PaneId, w: f32, h: f32) -> El {
             SRow::Line(_, hi, li) => {
                 let Some(d) = v.diffs.get(&key_of(f)) else { continue };
                 diff_line(
-                    row()
-                        .key(format!("git-stream-row-{k}"))
-                        .w(w)
-                        .h(LINE)
-                        .center_y()
-                        .on_press(press),
+                    row().key(format!("git-stream-row-{k}")).on_press(press),
                     &d.hunks[hi].lines[li],
                     gw,
+                    w,
+                    lines,
                     lit(k),
                     v.focus == Focus::Diff || v.layout == Layout::Stream,
                 )
             }
         });
     }
-    v.s_fit.set(fit.max(1));
     col.children(kids)
 }
 
 /// A commit's files, read only: a header per file and its hunks, from row `top`.
 pub fn commit_files(v: &View, id: PaneId, files: &[Changed], w: f32, h: f32) -> El {
-    let mut col = rune::col()
+    let col = rune::col()
         .key("git-commit-files")
         .w(w)
         .h(h)
@@ -282,8 +265,7 @@ pub fn commit_files(v: &View, id: PaneId, files: &[Changed], w: f32, h: f32) -> 
             let n = (v.wheel / LINE).trunc();
             if n != 0.0 {
                 v.wheel -= n * LINE;
-                let top = (v.shown_top.get() as isize - n as isize).max(0) as usize;
-                v.shown_top.set(top);
+                v.scroll_shown(-(n as isize));
             }
             true
         });
@@ -298,74 +280,48 @@ pub fn commit_files(v: &View, id: PaneId, files: &[Changed], w: f32, h: f32) -> 
         .max()
         .unwrap_or(1);
     let gw = gutter(max_no);
-    let total: usize = files
-        .iter()
-        .map(|f| 1 + f.diff.hunks.iter().map(|h| 1 + h.lines.len()).sum::<usize>())
-        .sum();
-    let top = v.shown_top.get().min(total.saturating_sub(1));
+    let tw = text_w(w, gw);
+    v.sight.set(Sight {
+        text_w: tw,
+        h,
+        split: false,
+    });
+    let tall = commit_rows(files, tw);
+    let top = tall.clamp(v.shown_top.get()).min(tall.last_top(h));
     v.shown_top.set(top);
-    let mut kids: Vec<El> = Vec::new();
-    let mut k = 0usize;
-    let mut used = 0.0;
-    // Counts a row, keeping it when it is in sight; false once the view is full.
-    let mut take = |el: &dyn Fn() -> El, height: f32, kids: &mut Vec<El>| -> bool {
-        if k >= top {
-            kids.push(el());
-            used += height;
-        }
-        k += 1;
-        used < h
-    };
-    'files: for (fi, f) in files.iter().enumerate() {
-        let head = || {
-            file_head(
-                format!("git-commit-file-{fi}"),
-                f.letter,
-                &f.path,
-                Some((f.diff.added() as u32, f.diff.removed() as u32)),
-                true,
-                None,
-                f.diff.binary.then(|| crate::t!("git.diff.binary").to_string()),
-                w,
-                false,
-            )
-        };
-        if !take(&head, HEAD, &mut kids) {
-            break;
-        }
-        for (hi, hunk) in f.diff.hunks.iter().enumerate() {
-            let header = || {
-                hunk_header(
-                    row().key(format!("git-commit-hunk-{fi}-{hi}")).w(w).h(LINE),
-                    &hunk.header,
-                    false,
-                    Offer::None,
+    let drawn = in_sight(&tall, top, h).into_iter().filter_map(|(k, lines)| {
+        Some(match commit_row(files, k)? {
+            SRow::File(fi) | SRow::Note(fi) => {
+                let f = &files[fi];
+                file_head(
+                    format!("git-commit-file-{fi}"),
+                    f.letter,
+                    &f.path,
+                    Some((f.diff.added() as u32, f.diff.removed() as u32)),
+                    true,
+                    None,
+                    f.diff.binary.then(|| crate::t!("git.diff.binary").to_string()),
                     w,
+                    false,
                 )
-            };
-            if !take(&header, LINE, &mut kids) {
-                break 'files;
             }
-            for (li, line) in hunk.lines.iter().enumerate() {
-                let r = || {
-                    diff_line(
-                        row()
-                            .key(format!("git-commit-line-{fi}-{hi}-{li}"))
-                            .w(w)
-                            .h(LINE)
-                            .center_y(),
-                        line,
-                        gw,
-                        false,
-                        false,
-                    )
-                };
-                if !take(&r, LINE, &mut kids) {
-                    break 'files;
-                }
-            }
-        }
-    }
-    col = col.children(kids);
-    col
+            SRow::Hunk(fi, hi) => hunk_header(
+                row().key(format!("git-commit-hunk-{fi}-{hi}")).w(w).h(LINE),
+                &files[fi].diff.hunks[hi].header,
+                false,
+                Offer::None,
+                w,
+            ),
+            SRow::Line(fi, hi, li) => diff_line(
+                row().key(format!("git-commit-line-{fi}-{hi}-{li}")),
+                &files[fi].diff.hunks[hi].lines[li],
+                gw,
+                w,
+                lines,
+                false,
+                false,
+            ),
+        })
+    });
+    col.children(drawn)
 }

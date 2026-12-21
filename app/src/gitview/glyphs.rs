@@ -22,6 +22,11 @@ pub static SQUARE_MINUS: Icon = lucide(
     "square-minus",
     r#"<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M8 12h8"/></svg>"#,
 );
+/// At the start of a diff line's second row and the ones after.
+pub static WRAPPED: Icon = lucide(
+    "corner-down-right",
+    r#"<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 10 5 5-5 5"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/></svg>"#,
+);
 /// The list layout: a column beside the diff.
 pub static COLUMNS: Icon = lucide(
     "columns-2",
