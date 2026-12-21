@@ -54,6 +54,14 @@ printf '\033[1m$\033[0m cargo run\r\n   Compiling terminal v0.0.0 (/Users/me/Cod
 printf 'listening on 127.0.0.1:8080, fixes Zovaris/terminal#12\r\n\033[1m$\033[0m '
 exec cat"#;
 
+/// A log whose hashes start their lines, and matches with punctuation right against them, for
+/// quick select's letters; its script presses ⌘⇧Space.
+pub const QUICK_LOG: &str = r#"printf '\033[1m$\033[0m git log --oneline -5\r\n'
+printf '\033[33m4be1d59\033[0m test: snapshot a tab split into three panes\r\n\033[33m3e7262e\033[0m feat(app): split a tab into panes (ABC-42)\r\n'
+printf '\033[33ma41c9e2\033[0m fix: keep the cursor in sight\r\n\033[33m9d0f3b7\033[0m docs: say where links open\r\n\033[33mc58e01a\033[0m chore: first commit\r\n'
+printf 'app/src/tab.rs|app/src/main.rs [10.0.0.4] "docs/i18n.md"\r\n\033[1m$\033[0m '
+exec cat"#;
+
 /// Four commands at prompts marked with OSC 133, as the shell integration marks them: one that
 /// succeeds (picked, so lit), one that fails, one slow enough to show its time, then a prompt.
 pub const BLOCKS: &str = r#"p() { printf '\033]133;A\007\033[32m~/Codes/terminal\033[0m \033[1m$\033[0m \033]133;B\007%s\r\n\033]133;C\007' "$1"; }

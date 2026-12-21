@@ -243,6 +243,10 @@ pub(crate) const SCENES: &[Scene] = &[
     Scene {
         name: "hosts-light",
         at: 2.5,
+    Scene {
+        name: "quick-select-log",
+        at: 2.5,
+    },
     },
     Scene {
         name: "hosts-settings",

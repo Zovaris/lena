@@ -173,6 +173,7 @@ pub const SCENES: &[Scene] = &[
         s.tabs[0].block = Some(0);
     }),
     ("help", |s| hub_scene(s, crate::chrome::hub::Page::Help)),
+    ("quick-select-log", |s| scene(s, QUICK_LOG)),
     ("hub-projects", |s| hub_scene(s, crate::chrome::hub::Page::Projects)),
     ("hub-projects-light", |s| {
         hub_scene(s, crate::chrome::hub::Page::Projects);
