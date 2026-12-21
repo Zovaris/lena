@@ -53,6 +53,8 @@ All notable changes to Lena are listed here. The format follows
 
 ### Changed
 
+- The `open_project` action is now `recent_projects`. `keybind` lines with the old id keep
+  working.
 - While the context panel is open, the status bar leaves out what the panel already shows (the
   branch, changes, pull request, containers, CPU, memory, battery and addresses) and keeps the
   folder, the running command, a waiting agent, the network rate, free disk and the clock.

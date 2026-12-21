@@ -139,7 +139,9 @@ ready.
 
 ### Action ids
 
-The ids are stable: a title may change, the id does not.
+The ids are stable: a title may change, and an id that is renamed keeps working under its old
+name. `open_project`, from 0.2.0, is `recent_projects` now; with both in the config, each line binds
+its chord to it.
 
 | Id | Action |
 |---|---|
