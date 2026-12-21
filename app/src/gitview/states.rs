@@ -255,7 +255,8 @@ pub fn clean(v: &View, id: PaneId, w: f32, h: f32) -> El {
                 .child(
                     text(crate::t!("git.clean.body", branch = branch, standing = standing))
                         .font(ui(font::LABEL, 400.0))
-                        .color(color(pal.dim)),
+                        .color(color(pal.dim))
+                        .wrap(),
                 )
                 .child(row().pt(8.0).gap(8.0).child(pull).child(push))
                 .child(
