@@ -12,70 +12,66 @@ pub(super) fn centered(block: El, (w, h): (f32, f32)) -> El {
     crate::chrome::empty::centered(block, w, h)
 }
 
-/// A command in a mono box with Copy, and a button that runs it in a new pane.
-pub(super) fn command(key: &str, cmd: &str, run: Option<(&str, bool)>) -> El {
+/// A command in the shared mono box, with Copy at its end.
+pub(super) fn command(key: &str, cmd: &str) -> El {
     let copy = {
         let cmd = cmd.to_string();
         button(format!("{key}-copy"), crate::t!("docker.notice.copy"), None, false)
             .on_press(move |_: &mut State, tx: &mut rune::Tx| tx.copy(cmd.clone()))
     };
-    let mut r = row()
-        .w_full()
-        .gap(6.0)
-        .center_y()
-        .child(
-            row()
-                .key(format!("{key}-command"))
-                .grow(1.0)
-                .min_w(0.0)
-                .h(CONTROL_H)
-                .px(10.0)
-                .gap(8.0)
-                .radius(6.0)
-                .center_y()
-                .border(1.0, color(p().line2))
-                .child(code("$", 12.0, p().faint))
-                .child(code(cmd.to_string(), 12.0, p().fg).shrink()),
-        )
-        .child(copy);
-    if let Some((name, primary)) = run {
-        let cmd = cmd.to_string();
-        r = r.child(
-            button(format!("{key}-run"), name, None, primary)
-                .on_press(move |s: &mut State| crate::docker::run_in_pane(s, &cmd)),
-        );
-    }
-    r
+    crate::chrome::controls::command(format!("{key}-command"), cmd, copy)
 }
 
-pub(super) fn missing(size: (f32, f32)) -> El {
-    let mut block = notice(
-        &icons::CONTAINER,
-        crate::t!("docker.missing.title"),
-        crate::t!("docker.missing.body"),
-    );
-    for r in Runtime::INSTALL {
+/// The engines to install, under the state's head: the recommended one with the only primary
+/// button (run its command in a new pane, on Return) beside "Check again", then the others with
+/// Copy alone.
+fn installers(block: El) -> El {
+    let r = Runtime::RECOMMENDED;
+    let run = {
+        let cmd = r.install();
+        button(
+            "docker-install-run".into(),
+            crate::t!("docker.notice.run"),
+            Some("⏎"),
+            true,
+        )
+        .on_press(move |s: &mut State| crate::docker::run_in_pane(s, cmd))
+    };
+    let mut block = block
+        .child(runtime_name(r).pt(4.0))
+        .child(command(&format!("docker-install-{}", r.name()), r.install()).mt(2.0))
+        .child(row().pt(10.0).gap(8.0).center_y().child(run).child(check_again()))
+        .child(label(crate::t!("docker.missing.others"), 12.0, p().dim).pt(14.0));
+    for r in Runtime::INSTALL.into_iter().filter(|&r| r != Runtime::RECOMMENDED) {
         block = block.child(
             rune::col()
                 .key(format!("docker-runtime-{}", r.name()))
                 .w_full()
-                .pt(10.0)
+                .pt(8.0)
                 .gap(6.0)
-                .child(
-                    row()
-                        .gap(8.0)
-                        .center_y()
-                        .child(text(r.name()).font(ui(12.5, 600.0)).color(color(p().fg)))
-                        .child(label(r.note(), 11.5, p().faint).shrink()),
-                )
-                .child(command(
-                    &format!("docker-install-{}", r.name()),
-                    r.install(),
-                    Some((crate::t!("docker.notice.run"), false)),
-                )),
+                .child(runtime_name(r))
+                .child(command(&format!("docker-install-{}", r.name()), r.install())),
         );
     }
-    centered(block, size)
+    block
+}
+
+/// An engine's name and what it is, over its command.
+fn runtime_name(r: Runtime) -> El {
+    row()
+        .gap(8.0)
+        .center_y()
+        .child(text(r.name()).font(ui(12.5, 600.0)).color(color(p().fg)))
+        .child(label(r.note(), 11.5, p().faint).shrink())
+}
+
+pub(super) fn missing(size: (f32, f32)) -> El {
+    let block = notice(
+        &icons::CONTAINER,
+        crate::t!("docker.missing.title"),
+        crate::t!("docker.missing.body"),
+    );
+    centered(installers(block), size)
 }
 
 pub(super) fn stopped(runtime: Option<Runtime>, host: &str, size: (f32, f32)) -> El {
@@ -89,12 +85,7 @@ pub(super) fn stopped(runtime: Option<Runtime>, host: &str, size: (f32, f32)) ->
     match runtime {
         Some(r) => {
             block = block
-                .child(
-                    rune::col()
-                        .w_full()
-                        .pt(6.0)
-                        .child(command("docker-start", &r.start(), None)),
-                )
+                .child(rune::col().w_full().pt(6.0).child(command("docker-start", &r.start())))
                 .child(
                     row()
                         .pt(6.0)
@@ -113,16 +104,7 @@ pub(super) fn stopped(runtime: Option<Runtime>, host: &str, size: (f32, f32)) ->
                 );
         }
         None => {
-            block = block
-                .child(label(crate::t!("docker.stopped.no-engine"), 12.0, p().dim).pt(6.0))
-                .children(Runtime::INSTALL.into_iter().map(|r| {
-                    command(
-                        &format!("docker-install-{}", r.name()),
-                        r.install(),
-                        Some((crate::t!("docker.notice.run"), false)),
-                    )
-                }))
-                .child(row().pt(6.0).child(check_again()));
+            block = installers(block.child(label(crate::t!("docker.stopped.no-engine"), 12.0, p().dim).pt(6.0)));
         }
     }
     centered(block, size)
