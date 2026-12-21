@@ -74,7 +74,7 @@ pub fn caption(v: &View, id: PaneId, focused: bool) -> Option<(Vec<El>, Vec<El>)
             Checks::None => (None, soft),
             Checks::Passing => (Some(&icons::CIRCLE_CHECK), soft),
             Checks::Pending => (Some(&icons::CIRCLE_DASHED), pal.warn),
-            Checks::Failing => (Some(&icons::CIRCLE_X), pal.warn),
+            Checks::Failing => (Some(&icons::CIRCLE_X), pal.ansi[1]),
         };
         let checks = match v
             .own

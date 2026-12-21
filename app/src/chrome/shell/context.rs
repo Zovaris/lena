@@ -38,12 +38,13 @@ pub fn toggle(s: &mut State) {
     s.changed(&[Key::ContextPanel]);
 }
 
-/// How a value is colored: greys, but for what needs you and for a remote host.
+/// How a value is colored: greys, but for what needs you, what failed and a remote host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ink {
     Fg,
     Dim,
     Warn,
+    Error,
     Ssh,
 }
 
@@ -54,6 +55,7 @@ impl Ink {
             Ink::Fg => pal.fg,
             Ink::Dim => pal.dim,
             Ink::Warn => pal.warn,
+            Ink::Error => pal.ansi[1],
             Ink::Ssh => pal.ssh,
         }
     }
@@ -122,7 +124,7 @@ pub fn sections(place: &Place, system: &System, show_ip: bool, tailnet: Option<&
                 Some(pr.status().into()),
             );
             if failing {
-                f.ink = Ink::Warn;
+                f.ink = Ink::Error;
             }
             facts.push(f);
         }
@@ -420,7 +422,11 @@ fn line(f: Fact) -> El {
                 // Addresses and numbers in mono; notes ("2 modified, 1 new") in the UI font.
                 let numeric = v.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | '•' | ':'));
                 let font = if numeric { mono(12.5, 400.0) } else { ui(12.0, 400.0) };
-                let ink = if numeric { p().dim } else { p().faint };
+                let ink = match f.ink {
+                    Ink::Error => p().ansi[1],
+                    _ if numeric => p().dim,
+                    _ => p().faint,
+                };
                 text(v).font(font).color(color(ink)).max_lines(1).truncate_head()
             }));
         }
@@ -524,6 +530,19 @@ mod tests {
         assert_eq!(rights(&secs, "Network"), [statusbar::MASK, statusbar::MASK]);
         let shown = sections(&Place::default(), &system(), true, None);
         assert_eq!(rights(&shown, "Network"), ["100.101.7.42", "192.168.1.23"]);
+    }
+
+    #[test]
+    fn failing_checks_read_in_the_error_color() {
+        let mut place = repo();
+        place.git.as_mut().unwrap().pr = Some(crate::pr::Pr {
+            number: 128,
+            state: crate::pr::State::Open,
+            checks: crate::pr::Checks::Failing,
+        });
+        let secs = sections(&place, &System::default(), true, None);
+        let pr = secs[0].facts.iter().find(|f| f.key == "context-pr").unwrap();
+        assert_eq!(pr.ink, Ink::Error);
     }
 
     #[test]

@@ -470,7 +470,7 @@ fn pull_request(pr: Pr) -> El {
         Checks::None => None,
         Checks::Passing => Some((&icons::CIRCLE_CHECK, p().green)),
         Checks::Pending => Some((&icons::CIRCLE_DASHED, p().faint)),
-        Checks::Failing => Some((&icons::CIRCLE_X, p().warn)),
+        Checks::Failing => Some((&icons::CIRCLE_X, p().ansi[1])),
     };
     segment("pr", &icons::GIT_PULL_REQUEST, Some(Tool::PullRequests), p().faint)
         .label(pr.summary())
