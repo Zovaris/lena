@@ -373,6 +373,34 @@ pub(crate) const SCENES: &[Scene] = &[
         at: 2.5,
     },
     Scene {
+        name: "update-ready",
+        at: 2.5,
+    },
+    Scene {
+        name: "es-update-ready",
+        at: 2.5,
+    },
+    Scene {
+        name: "update-banner-ready",
+        at: 2.5,
+    },
+    Scene {
+        name: "update-banner-ready-light",
+        at: 2.5,
+    },
+    Scene {
+        name: "es-update-banner-ready",
+        at: 2.5,
+    },
+    Scene {
+        name: "update-banner-later",
+        at: 2.5,
+    },
+    Scene {
+        name: "es-update-banner-later",
+        at: 2.5,
+    },
+    Scene {
         name: "git-es",
         at: 2.5,
     },

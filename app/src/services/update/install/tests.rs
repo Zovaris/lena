@@ -56,11 +56,12 @@ fn homebrew(dir: &Path, version: &str, app: &Path, script: &str) -> PathBuf {
     prefix
 }
 
-/// Writes `app`'s `Info.plist` with `version`.
+/// Writes `app`'s `Info.plist` with `version`, and the session protocol 7.
 fn plist(app: &Path, version: &str) {
     let text = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>\
-         <key>CFBundleShortVersionString</key><string>{version}</string></dict></plist>\n"
+         <key>CFBundleShortVersionString</key><string>{version}</string>\
+         <key>LenaSessionProtocol</key><string>7</string></dict></plist>\n"
     );
     fs::write(app.join("Contents/Info.plist"), text).unwrap();
 }
@@ -240,6 +241,7 @@ fn brew_upgrades_by_the_version_left_on_disk() {
     );
     let prefix = homebrew(&dir.0, "0.0.1", &app, &swap);
     assert_eq!(upgrade(&prefix, &app), Ok(()));
+    assert_eq!(session_protocol(&app), Some(7));
     // A second try, or an upgrade run by hand in a terminal: brew has nothing left to do, and
     // the newer app is there all the same.
     fs::write(

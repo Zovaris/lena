@@ -128,12 +128,16 @@ pub(crate) fn on_close(s: &mut State, _: &mut Tx) {
     for term in panes().filter_map(|p| p.term.as_ref()) {
         term.detach();
     }
-    if let Some(path) = mux::layout::path() {
-        let saved = mux::layout::Saved::of(&s.tabs, s.active).with_groups(&s.groups, &s.tabs);
-        if let Err(e) = mux::layout::save(&path, &saved) {
-            eprintln!("lena: cannot save the layout: {e}");
-        }
-    }
+    save_layout(s);
+}
+
+/// Saves the tabs and splits for the next launch to put back; false when it cannot.
+pub(super) fn save_layout(s: &State) -> bool {
+    let Some(path) = mux::layout::path() else { return false };
+    let saved = mux::layout::Saved::of(&s.tabs, s.active).with_groups(&s.groups, &s.tabs);
+    mux::layout::save(&path, &saved)
+        .inspect_err(|e| eprintln!("lena: cannot save the layout: {e}"))
+        .is_ok()
 }
 
 pub(crate) fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
@@ -210,14 +214,12 @@ pub(crate) fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
     match s.updater.poll() {
         update::Poll::Same => {}
         update::Poll::Changed => changed = true,
-        update::Poll::Relaunch => {
-            // Detach the shells and save the layout as closing the window does, so the new
-            // version finds them in the session server; quitting runs no `on_close`.
-            on_close(s, tx);
-            tx.relaunch();
+        update::Poll::Installed => {
+            super::restart::installed(s, tx);
             changed = true;
         }
     }
+    changed |= super::restart::refresh(s);
     changed |= poll_fonts(s);
     changed |= sysmon::poll(s);
     changed |= docker::poll(s);

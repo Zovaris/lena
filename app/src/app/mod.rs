@@ -6,6 +6,7 @@ mod input;
 mod overlay;
 mod perform;
 mod poll;
+mod restart;
 mod state;
 mod view;
 

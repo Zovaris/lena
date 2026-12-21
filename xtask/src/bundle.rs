@@ -66,7 +66,8 @@ pub fn bundle(root: &Path, universal: bool) -> Result<PathBuf, String> {
     }
     copy(&exe, &contents.join("MacOS").join(EXECUTABLE))?;
     let version = package_version(&root.join("app/Cargo.toml"))?;
-    write(&contents.join("Info.plist"), &info_plist(&version))?;
+    let protocol = session_protocol(&root.join("app/src/mux/proto/mod.rs"))?;
+    write(&contents.join("Info.plist"), &info_plist(&version, &protocol))?;
     write(&contents.join("PkgInfo"), "APPL????")?;
     run(Command::new("plutil").arg("-lint").arg(contents.join("Info.plist")))?;
     copy(&root.join("packaging/AppIcon.icns"), &resources.join("AppIcon.icns"))?;
@@ -104,8 +105,9 @@ pub fn install(root: &Path) -> Result<PathBuf, String> {
     Ok(dest)
 }
 
-/// The `Info.plist` for version `version`.
-pub fn info_plist(version: &str) -> String {
+/// The `Info.plist` for version `version`, speaking session protocol `protocol`: an older Lena
+/// updating to this one reads it to know whether its running sessions will be found again.
+pub fn info_plist(version: &str, protocol: &str) -> String {
     let strings = [
         ("CFBundleDevelopmentRegion", "en"),
         ("CFBundleDisplayName", APP_NAME),
@@ -119,6 +121,7 @@ pub fn info_plist(version: &str) -> String {
         ("CFBundleVersion", version),
         ("LSApplicationCategoryType", "public.app-category.developer-tools"),
         ("LSMinimumSystemVersion", MIN_MACOS),
+        ("LenaSessionProtocol", protocol),
         ("NSPrincipalClass", "NSApplication"),
     ];
     let flags = [
@@ -158,6 +161,16 @@ pub fn package_version(path: &Path) -> Result<String, String> {
         .find_map(|l| l.strip_prefix("version = \"")?.strip_suffix('"'))
         .map(String::from)
         .ok_or_else(|| format!("{}: no version", path.display()))
+}
+
+/// The `PROTOCOL` of the session server, from its source at `path`.
+fn session_protocol(path: &Path) -> Result<String, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    text.lines()
+        .find_map(|l| l.strip_prefix("pub const PROTOCOL: u32 = ")?.strip_suffix(';'))
+        .filter(|n| n.parse::<u32>().is_ok())
+        .map(String::from)
+        .ok_or_else(|| format!("{}: no PROTOCOL", path.display()))
 }
 
 pub fn mkdir(dir: &Path) -> Result<(), String> {
@@ -208,12 +221,13 @@ mod tests {
 
     #[test]
     fn the_plist_names_the_bundle_and_enables_high_refresh() {
-        let plist = info_plist("1.2.3");
+        let plist = info_plist("1.2.3", "7");
         for needle in [
             "<key>CFBundleIdentifier</key>\n  <string>com.justcallmebryan.lena</string>",
             "<key>CFBundleExecutable</key>\n  <string>lena</string>",
             "<key>CFBundleName</key>\n  <string>Lena</string>",
             "<key>CFBundleShortVersionString</key>\n  <string>1.2.3</string>",
+            "<key>LenaSessionProtocol</key>\n  <string>7</string>",
             "<key>LSMinimumSystemVersion</key>\n  <string>13.0</string>",
             "<key>NSHighResolutionCapable</key>\n  <true/>",
             "<key>CADisableMinimumFrameDurationOnPhone</key>\n  <true/>",
@@ -226,5 +240,13 @@ mod tests {
     fn the_version_comes_from_the_app_manifest() {
         let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../app/Cargo.toml");
         assert!(package_version(&manifest).is_ok());
+    }
+
+    #[test]
+    fn the_session_protocol_comes_from_the_app_which_reads_it_by_the_same_key() {
+        let app = Path::new(env!("CARGO_MANIFEST_DIR")).join("../app/src");
+        assert!(session_protocol(&app.join("mux/proto/mod.rs")).is_ok());
+        let reader = std::fs::read_to_string(app.join("services/update/install.rs")).unwrap();
+        assert!(reader.contains("\"LenaSessionProtocol\""));
     }
 }

@@ -7,7 +7,9 @@
 //! against the release's `checksums.txt`, unpacked with `ditto`, signed ad hoc and cleared of
 //! quarantine, then swapped for the running bundle: the old one moves aside, the new one moves in, and the old one goes
 //! only once the new one is there; when the new one cannot move in, the old one moves back.
-//! The window then relaunches the app, whose shells live on in the session server.
+//! The window then restarts the app, at once when that ends nothing and else when the user says so
+//! (see `app/restart.rs`). Until then this process keeps running from the files it opened, which
+//! stay on disk for as long as it does, whatever took their place.
 
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
@@ -92,6 +94,15 @@ fn plist_value(bundle: &Path, key: &str) -> Option<String> {
 /// Whether the app at `bundle` is newer than the one running.
 fn upgraded(bundle: &Path) -> bool {
     plist_value(bundle, "CFBundleShortVersionString").is_some_and(|v| super::newer(&v, super::VERSION))
+}
+
+/// The key in the bundle's `Info.plist` with the session protocol its app speaks, which `cargo
+/// xtask bundle` writes.
+const PROTOCOL_KEY: &str = "LenaSessionProtocol";
+
+/// The session protocol the installed app at `bundle` speaks; `None` when it does not say.
+pub fn session_protocol(bundle: &Path) -> Option<u32> {
+    plist_value(bundle, PROTOCOL_KEY)?.parse().ok()
 }
 
 /// The `.app` bundle that holds `exe`.
@@ -220,6 +231,14 @@ impl Install {
             };
             report.send(Event::Done(result));
         });
+        Install { rx }
+    }
+
+    /// An install that ended with `result`.
+    #[cfg(test)]
+    pub fn ended(result: Result<(), Error>) -> Self {
+        let (tx, rx) = channel();
+        let _ = tx.send(Event::Done(result));
         Install { rx }
     }
 

@@ -101,7 +101,13 @@ pub enum Intent {
     ForgetPassword(String),
     /// Install the newer release and restart: only ever on a click.
     InstallUpdate,
-    /// Hide the update banner until the next newer release.
+    /// Restart into the installed update, ending `seen`, which the button showed; anything else
+    /// that runs by then is asked about first, at the button keyed `from`.
+    RestartUpdate {
+        seen: Vec<crate::update::Work>,
+        from: &'static str,
+    },
+    /// Hide the update banner until the next newer release, or fold it once the update is ready.
     UpdateLater,
     /// Show the newer release's notes, in Settings ▸ General.
     ReleaseNotes,

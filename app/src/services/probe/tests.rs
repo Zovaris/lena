@@ -203,6 +203,20 @@ fn the_probe_and_the_git_view_read_status_alike() {
 }
 
 #[test]
+fn the_foreground_is_read_without_waiting_for_a_report() {
+    let argv = ["/bin/zsh", "-f", "-i"].map(String::from);
+    let term = crate::vt::spawn(&argv, None, 60, 8, 100, std::sync::Arc::new(|| {})).unwrap();
+    let pid = term.pid.unwrap();
+    assert_eq!(foreground_program(pid), None, "only the shell");
+    term.text("/bin/sleep 600\n".into());
+    let until = std::time::Instant::now() + Duration::from_secs(10);
+    while foreground_program(pid).as_deref() != Some("sleep") {
+        assert!(std::time::Instant::now() < until, "{:?}", foreground_program(pid));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
 fn running_things_are_named_shortly() {
     assert_eq!(label("ssh -p 22 me@db-prod").as_deref(), Some("ssh db-prod"));
     assert_eq!(label("/usr/bin/cargo build --release").as_deref(), Some("cargo build"));

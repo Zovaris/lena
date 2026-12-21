@@ -71,15 +71,24 @@ codesign --force --deep --sign - /Applications/Lena.app
 button in Settings ▸ General ask GitHub for the latest release. When there is a newer one, the
 General page shows its release notes and **Install and Restart**:
 
-- A Homebrew copy runs `brew upgrade --cask lena` (from `/opt/homebrew/bin` or `/usr/local/bin`)
-  and shows its output as it goes.
-- Any other copy downloads the release zip, checks it against `checksums.txt`, signs it ad hoc,
+- The copy Homebrew installed runs `brew upgrade --cask lena` (from `/opt/homebrew/bin` or
+  `/usr/local/bin`) and shows its output as it goes.
+- Any other copy, even on a Mac that also has the cask, downloads the release zip, checks it against `checksums.txt`, signs it ad hoc,
   clears the quarantine attribute and swaps it for the running app; if the swap fails, the old
   app is put back. When Lena cannot write to the folder it lives in, it says so and gives the
   installer line instead.
 
-Lena then quits and opens the new version; your shells keep running in the session server and
-come back in their tabs. Nothing installs without that click.
+Nothing installs without that click. Once the update is in place:
+
+- When nothing would be lost, Lena restarts on its own: every tab is at its prompt, or
+  `persist-sessions = on` keeps the shells running and the new version can bring them back.
+- Otherwise it says what is running and asks. **Restart Anyway** ends it; **Later** leaves the old
+  version running and folds the banner to one line with a **Restart** button, also in Settings ▸
+  General. The button looks again first and asks before ending anything it had not named. If you
+  quit Lena instead, the new version is the one that opens next.
+
+`persist-sessions` is off by default, and without it a restart opens a fresh window: the shells end
+and the tabs do not come back. Jobs left in a shell's background (`&`) are not detected.
 
 Lena also checks once a day at launch, silently unless a newer release exists, in which case a
 banner offers **Install and Restart**, **Release notes** and **Later**. Turn that off with
