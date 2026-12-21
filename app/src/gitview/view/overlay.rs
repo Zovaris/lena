@@ -4,6 +4,7 @@ use rune::{El, el, row, text};
 
 use crate::State;
 use crate::chrome::controls::{button, keycap};
+use crate::chrome::layer::motion;
 use crate::chrome::{icons, ui};
 use crate::gitview::View;
 use crate::gitview::look::{glyph, label};
@@ -31,6 +32,10 @@ pub(super) fn toast(message: &str, ok: bool, w: f32, h: f32) -> El {
         .fill(color(p().bar))
         .border(1.0, color(p().line))
         .role("status")
+        // The view lands its changes at once; its toast slides in and fades as the window's do.
+        .animated_changes()
+        .transition(rune::Transition::offset(0.0, 4.0))
+        .transition_motion(motion::ENTER, motion::EXIT)
         .child(glyph(g, 14.0, ink))
         .child(label(message.to_string(), 12.0, p().fg).shrink())
 }
@@ -38,12 +43,14 @@ pub(super) fn toast(message: &str, ok: bool, w: f32, h: f32) -> El {
 /// The scrim under a card: the window's overlay dim over the whole pane. A press on it closes
 /// the card (a confirmation answers no), so the view behind takes no clicks while it shows.
 pub(super) fn scrim(id: PaneId) -> El {
-    crate::chrome::layer::scrim("git-scrim").on_press(move |s: &mut State| {
-        with(s, id, |v| {
-            v.confirm = None;
-            v.help = false;
+    crate::chrome::layer::scrim("git-scrim")
+        .animated_changes()
+        .on_press(move |s: &mut State| {
+            with(s, id, |v| {
+                v.confirm = None;
+                v.help = false;
+            })
         })
-    })
 }
 
 /// A card over the middle of the pane.
@@ -58,6 +65,11 @@ pub(super) fn card(key: &'static str, w: f32, h: f32, card_w: f32, card_h: f32) 
         .radius(10.0)
         .fill(color(p().bg))
         .border(1.0, color(p().line2))
+        // Opened with a click it rises from 98% over its fading scrim, as the window's overlays
+        // do; from a key it shows at once.
+        .animated_changes()
+        .transition(rune::Transition::scale(0.98))
+        .transition_motion(motion::ENTER, motion::EXIT)
 }
 
 pub(super) fn confirm(question: &str, merge: bool, id: PaneId, w: f32, h: f32) -> El {

@@ -11,7 +11,7 @@ mod shell;
 
 pub use kit::{controls, empty, form, icons, layer};
 pub use overlay::{hosts_view, hub, passwords_view, settings_view, updates_view};
-pub use shell::{agents, caption, context, place, sidebar, statusbar, tabbar, toast};
+pub use shell::{agents, caption, context, place, sidebar, statusbar, tabbar, toast, update_banner};
 
 pub(crate) use kit::text::{mono, ui};
 

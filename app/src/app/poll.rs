@@ -133,6 +133,7 @@ pub(crate) fn on_close(s: &mut State, _: &mut Tx) {
 }
 
 pub(crate) fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
+    let floating = Floating::of(s);
     let mut changed = false;
     for tab in &mut s.tabs {
         changed |= tab.pump();
@@ -229,7 +230,40 @@ pub(crate) fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
         tx.set_title(title.clone());
         s.title = title;
     }
+    // A commit no input caused mounts and unmounts at once: ask for motion when a toast, the
+    // notice or the update banner comes or goes, so they slide and fade as when a click brings
+    // them. Nothing else this poll changes lands any differently: the panes take their new size
+    // at once whatever the commit asks.
+    if Floating::of(s) != floating {
+        tx.animated();
+    }
     changed
+}
+
+/// What floats over the window and comes and goes on its own: the toasts, the notice, the
+/// update banner and the git views' toasts.
+#[derive(PartialEq)]
+struct Floating {
+    toasts: Vec<u64>,
+    notice: bool,
+    banner: bool,
+    git: usize,
+}
+
+impl Floating {
+    fn of(s: &State) -> Self {
+        Self {
+            toasts: s.toasts.items().iter().map(|t| t.id).collect(),
+            notice: s.notice.is_some(),
+            banner: crate::chrome::update_banner::shown(s),
+            git: s
+                .tabs
+                .iter()
+                .flat_map(|t| &t.panes)
+                .filter(|p| p.git.as_ref().is_some_and(|g| g.toast.is_some()))
+                .count(),
+        }
+    }
 }
 
 /// Updates each pane's activity, shows the notifications they ask for (a toast, or Notification

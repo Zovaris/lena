@@ -124,7 +124,7 @@ pub(crate) fn view(s: &State, cx: &mut Cx<State>) -> El {
         )
         .children(chrome::settings_view::view(s))
         .children(chrome::hub::view(s))
-        .children(chrome::toast::view(s, cx.window_size()))
+        .children(chrome::toast::view(s))
         .children(notice(s, cx.window_size()))
 }
 
@@ -146,7 +146,7 @@ fn notice(s: &State, (w, h): (f32, f32)) -> Option<El> {
             .border(1.0, color(p().line))
             .role("status")
             .transition(rune::Transition::offset(0.0, 4.0))
-            .transition_motion(rune::tok::motion::CSS_ENTER, rune::tok::motion::CSS_EXIT)
+            .transition_motion(chrome::layer::motion::ENTER, chrome::layer::motion::EXIT)
             .on_press(|s: &mut State, _: &mut Tx| s.notice = None)
             .child(
                 rune::text(message.clone())
