@@ -1,6 +1,7 @@
 //! The container list on the left and the selected container's logs and details on the right.
 
 use super::*;
+use crate::chrome::list;
 use crate::chrome::tokens::{font, radius};
 
 pub(super) fn ready(d: &Docker, id: PaneId, w: f32) -> El {
@@ -83,6 +84,7 @@ pub(super) fn list(d: &Docker, id: PaneId, w: f32) -> El {
 pub(super) fn item(d: &Docker, c: &Container, pane: PaneId) -> El {
     let selected = d.selected.as_deref() == Some(c.id.as_str());
     let up = c.status.up();
+    let soft = list::ink(selected, p().dim);
     let cell = |s: String, w: f32, ink: Rgb| row().w(w).justify_end().child(code(s, font::CAPTION, ink));
     let mut r = row()
         .key(format!("docker-row-{}", c.short_id()))
@@ -90,14 +92,8 @@ pub(super) fn item(d: &Docker, c: &Container, pane: PaneId) -> El {
         .h(ROW_H)
         .px(8.0)
         .gap(6.0)
-        .radius(radius::SM)
+        .radius(radius::MD)
         .center_y()
-        .fill(if selected {
-            color(p().raised)
-        } else {
-            Color::TRANSPARENT
-        })
-        .hover(color(p().hover))
         .on_press({
             let id = c.id.clone();
             move |s: &mut State| {
@@ -109,7 +105,7 @@ pub(super) fn item(d: &Docker, c: &Container, pane: PaneId) -> El {
         .child(
             text(c.label().to_string())
                 .font(mono(font::LABEL, if selected { 600.0 } else { 400.0 }))
-                .color(color(if up { p().fg } else { p().faint }))
+                .color(color(if up { p().fg } else { list::ink(selected, p().faint) }))
                 .max_lines(1)
                 .grow(1.0)
                 .shrink(),
@@ -122,16 +118,16 @@ pub(super) fn item(d: &Docker, c: &Container, pane: PaneId) -> El {
                 .find_map(|p| p.host.clone())
                 .map_or(String::new(), |h| format!(":{h}"));
             r = r
-                .child(cell(port, 72.0, p().dim))
-                .child(cell(format!("{:.1}%", st.cpu), 46.0, p().dim))
-                .child(cell(mem(st.mem), 46.0, p().dim));
+                .child(cell(port, 72.0, soft))
+                .child(cell(format!("{:.1}%", st.cpu), 46.0, soft))
+                .child(cell(mem(st.mem), 46.0, soft));
         }
         _ => {
             let (ink, _) = state_ink(c.status);
-            r = r.child(code(c.status.word(), font::CAPTION, ink));
+            r = r.child(code(c.status.word(), font::CAPTION, list::status_ink(selected, ink)));
         }
     }
-    r
+    list::row_state(r, selected, ROW_H)
 }
 
 pub(super) fn detail(d: &Docker, pane: PaneId) -> El {

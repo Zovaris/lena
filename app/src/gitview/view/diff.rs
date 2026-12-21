@@ -197,6 +197,7 @@ pub(super) fn diff_head(v: &View, id: PaneId, f: &File, hunks: Option<usize>, w:
         .center_y()
         .border_sides([0.0, 0.0, 1.0, 0.0], color(p().line))
         .clip_rounded(0.0)
+        .children(back(v, id))
         .child(
             row()
                 .shrink()
@@ -248,7 +249,7 @@ pub(super) fn unified_row(
         .center_y()
         .on_press(press);
     let Some(l) = r.line else {
-        return hunk_header(base, &hunk.header, lit && focused, offer);
+        return hunk_header(base, &hunk.header, lit && focused, offer, w);
     };
     diff_line(base, &hunk.lines[l], gw, lit, focused)
 }
@@ -277,7 +278,7 @@ pub(super) fn pair_row(
         if let Some(i) = header_row {
             base = base.on_press(move |s: &mut State| with(s, id, |v| v.click_row(i)));
         }
-        return hunk_header(base.w(half * 2.0 + 1.0), &hunk.header, on, offer);
+        return hunk_header(base.w(half * 2.0 + 1.0), &hunk.header, on, offer, half * 2.0 + 1.0);
     }
     let side = |line: Option<usize>, old: bool| {
         let mut cell = row().w(half).h(LINE).center_y().clip_rounded(0.0);

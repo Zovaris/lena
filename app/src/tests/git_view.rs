@@ -193,3 +193,81 @@ fn the_keys_card_dims_the_view_behind_it_and_a_click_outside_closes_it() {
     rt.frame(0.2);
     assert!(!rt.state.tabs[active].focused().git.as_ref().unwrap().help);
 }
+
+/// `scene`'s git view alone in a window that gives its pane `w` by `h` points.
+fn git_pane(scene: &str, w: f32, h: f32) -> Runtime<State> {
+    let mut state = init();
+    git_scene(&mut state, scene);
+    state.sidebar = false;
+    let git = state.tabs[state.active].focused_mut().git.as_mut().unwrap();
+    git.focus = gitview::Focus::Files;
+    git.anchor = None;
+    let env = Env {
+        system_dark: true,
+        scale: 2.0,
+    };
+    let mut rt = Runtime::new(state, view, (w, h), env);
+    rt.frame(0.0);
+    rt
+}
+
+fn git(rt: &Runtime<State>) -> &gitview::View {
+    rt.state.tabs[rt.state.active].focused().git.as_ref().unwrap()
+}
+
+fn click(rt: &mut Runtime<State>, key: &str) {
+    let [x, y, w, h] = rect(rt, key);
+    rt.pointer_down(x + w / 2.0, y + h / 2.0);
+    rt.pointer_up(x + w / 2.0, y + h / 2.0);
+    rt.frame(0.1);
+}
+
+#[test]
+fn a_git_pane_of_any_size_keeps_its_files_commit_and_push_in_sight() {
+    for w in [240.0, 300.0, 360.0, 420.0, 479.0, 480.0, 560.0, 900.0] {
+        for h in [260.0, 320.0, 400.0, 500.0, 700.0] {
+            let rt = git_pane("git-a", w, h);
+            let id = rt.state.tabs[rt.state.active].layout.focus;
+            let file = format!("git-file-{}", git(&rt).sel);
+            let layout = format!("git-layout-{id}");
+            let keys = ["git-commit-button", "git-pull", "git-push", "git-keys", &file, &layout];
+            let rects = keys.map(|key| rect(&rt, key));
+            for (key, [x, y, kw, kh]) in keys.iter().zip(rects) {
+                assert!(
+                    x >= 0.0 && x + kw <= w + 0.5 && y >= 0.0 && y + kh <= h + 0.5,
+                    "{key} is inside a pane {w} by {h}: {x} {y} {kw} {kh}"
+                );
+            }
+            for (i, a) in rects.iter().enumerate() {
+                for (j, b) in rects.iter().enumerate().skip(i + 1) {
+                    let apart = a[0] + a[2] <= b[0] + 0.5
+                        || b[0] + b[2] <= a[0] + 0.5
+                        || a[1] + a[3] <= b[1] + 0.5
+                        || b[1] + b[3] <= a[1] + 0.5;
+                    assert!(apart, "{} and {} are apart at {w} by {h}", keys[i], keys[j]);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_narrow_git_pane_shows_the_list_or_what_it_opens() {
+    let mut rt = git_pane("git-a", 360.0, 600.0);
+    let id = rt.state.tabs[rt.state.active].layout.focus;
+    let back = format!("git-back-{id}");
+    assert!(rt.presented("git-diff-head").is_none(), "the list is alone");
+    click(&mut rt, "git-file-0");
+    assert!(rt.presented("git-diff-head").is_some(), "a click opens the diff");
+    assert!(rt.presented("git-commit-button").is_none());
+    click(&mut rt, &back);
+    assert!(rt.presented("git-commit-button").is_some(), "and back shows the list");
+
+    let mut rt = git_pane("git-prs", 360.0, 600.0);
+    let back = format!("git-back-{id}");
+    assert!(rt.presented("git-pr-open").is_none());
+    click(&mut rt, "git-pr-131");
+    assert!(rt.presented("git-pr-open").is_some());
+    click(&mut rt, &back);
+    assert!(rt.presented("git-pr-open").is_none());
+}

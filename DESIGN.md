@@ -68,8 +68,10 @@ optional context panel, all in greys from the D2 tokens below.
   range, Return for a hunk; part of an untracked file is added with intent to add first), `d`
   discards after asking, `c` commits (Tab toggles amend; the box edits as a macOS field does and
   counts the first line against 50, then 72), `P`/`p` push and pull in the background with a
-  toast, `?` lists the keys. Clicks and the wheel work too. It reads git on its own thread and
-  refreshes when the index, HEAD or the work tree change; only the rows in sight are drawn.
+  toast, `?` lists the keys. In a pane under 480 points wide the list and what it opens take turns,
+  and in a short one the commit box shrinks to its buttons. Clicks and the wheel work too. It reads
+  git on its own thread and refreshes when the index, HEAD or the work tree change; only the rows in
+  sight are drawn.
 - **Git panels**: "Open lazygit", "Review diff" (hunk) and "Pull requests" (`gh dash`, else
   `gh pr status` and `gh pr list`) open in a split at the top of the focused pane's repository.
   A tab keeps one panel per tool: it reopens at the new repository when the shell moved, and

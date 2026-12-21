@@ -3,7 +3,8 @@
 //! shows their diffs, stages and unstages files, hunks and single lines, discards with a
 //! confirmation, commits (or amends), and pushes and pulls in the background. It has two
 //! layouts, toggled with `L` or the caption's button and remembered: a file list beside the
-//! selected file's diff, or one stream of foldable files. History lists the recent commits with
+//! selected file's diff, or one stream of foldable files. In a narrow pane the list and what it
+//! opens take turns: Return opens the selected one and Escape goes back. History lists the recent commits with
 //! the selected one's files, and Pull requests reads `gh`. When `git` or `gh` is missing, or the
 //! folder is not a repository, the view says so with the command that fixes it. Keyboard
 //! first: `?` lists the keys. All git and `gh` work happens off the UI thread, in [`worker`];
@@ -206,6 +207,12 @@ pub struct View {
     /// The selected file, an index into `status.files`.
     pub sel: usize,
     pub focus: Focus,
+    /// Whether the view is too narrow for two columns and shows one at a time; the view sets it
+    /// as it draws, for the keys and presses that move between the two.
+    pub single: Cell<bool>,
+    /// In one column, whether History or Pull requests shows the selected one instead of its
+    /// list; Changes goes by `focus`.
+    pub opened: bool,
     /// The diff shown and the file it is of.
     pub diff: Option<(File, Diff)>,
     /// Every diff in hand, for the stream.
@@ -285,6 +292,8 @@ impl View {
             pr: None,
             sel: 0,
             focus: Focus::Files,
+            single: Cell::new(false),
+            opened: false,
             diff: None,
             diffs: HashMap::new(),
             rows: Vec::new(),

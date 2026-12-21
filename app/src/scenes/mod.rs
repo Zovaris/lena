@@ -161,6 +161,11 @@ pub const SCENES: &[Scene] = &[
         s.settings.appearance = theme::Appearance::Light;
     }),
     ("scrollback", |s| scene(s, SCROLLBACK)),
+    ("search", |s| scene(s, SCROLLBACK)),
+    ("search-light", |s| {
+        scene(s, SCROLLBACK);
+        s.settings.appearance = theme::Appearance::Light;
+    }),
     ("flood", |s| scene(s, "seq -f '%.0f' 1 1000000; exec cat")),
     ("flood-cat", |s| scene(s, FLOOD_CAT)),
     ("split", split_scene),
@@ -168,6 +173,7 @@ pub const SCENES: &[Scene] = &[
     ("system-b", rail_scene),
     ("ports", ports_scene),
     ("quick-select", |s| scene(s, QUICK)),
+    ("quick-select-log", |s| scene(s, QUICK_LOG)),
     ("blocks", |s| {
         scene(s, BLOCKS);
         s.tabs[0].block = Some(0);
@@ -188,6 +194,23 @@ pub const SCENES: &[Scene] = &[
     ("git-nogit", |s| git_scene(s, "git-nogit")),
     ("git-nogh", |s| git_scene(s, "git-nogh")),
     ("git-loading", |s| git_scene(s, "git-loading")),
+    // The git view in half a window, one column at a time.
+    ("split-git", |s| split_git_scene(s, "git-a", false)),
+    ("split-git-light", |s| {
+        split_git_scene(s, "git-a", false);
+        s.settings.appearance = theme::Appearance::Light;
+    }),
+    ("split-git-diff", |s| split_git_scene(s, "git-a", true)),
+    ("split-git-stream", |s| split_git_scene(s, "git-b", false)),
+    ("split-git-prs", |s| split_git_scene(s, "git-prs", true)),
+    ("es-split-git", |s| {
+        spanish(s);
+        split_git_scene(s, "git-a", false);
+    }),
+    ("es-split-git-diff", |s| {
+        spanish(s);
+        split_git_scene(s, "git-a", true);
+    }),
     ("git-keys", |s| {
         // The keys card over the view, the view dimmed behind it.
         git_scene(s, "git-a");

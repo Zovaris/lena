@@ -260,7 +260,7 @@ pub fn view(s: &State) -> Option<El> {
             .center()
             .pt(crate::chrome::TOP + 6.0)
             .pb(24.0)
-            .px(24.0)
+            .px(crate::chrome::settings_view::MARGIN)
             .child(crate::chrome::layer::panel(panel)),
     )
 }
@@ -310,6 +310,10 @@ fn nav(s: &State, on: Page) -> El {
                     .radius(radius::SM)
                     .fill(color(crate::theme::chrome().brand)),
             );
+        }
+        if here && page == Page::Projects {
+            // The arrows move in the projects, so only their row carries the mark.
+            return crate::chrome::list::held(item);
         }
         crate::chrome::list::row_state(item, here, 32.0)
     });

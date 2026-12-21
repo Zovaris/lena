@@ -147,7 +147,7 @@ pub fn view(s: &State, cx: &mut Cx<State>, body: El) -> El {
             .w_full()
             .grow(1.0)
             .min_h(0.0)
-            .child(sidebar::view(s))
+            .child(sidebar::view(s, settings_view::covers_sidebar(s, cx.window_width())))
             .child(rune::col().grow(1.0).h_full().child(band).child(below))
     } else {
         rune::row()

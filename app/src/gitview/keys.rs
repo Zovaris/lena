@@ -88,6 +88,8 @@ impl View {
             (Key::Up, _) | (_, "k") => self.select_commit(self.log_sel.saturating_sub(1)),
             (_, "g") => self.select_commit(0),
             (_, "G") => self.select_commit(usize::MAX),
+            (Key::Enter, _) | (_, "l") => return self.open_selected(),
+            (Key::Escape, _) | (_, "h") => return self.back(),
             (_, "r") => self.ask(Ask::Refresh),
             _ => return false,
         }
@@ -98,6 +100,8 @@ impl View {
         match (key, ch) {
             (Key::Down, _) | (_, "j") => self.select_pr(self.pr_sel + 1),
             (Key::Up, _) | (_, "k") => self.select_pr(self.pr_sel.saturating_sub(1)),
+            (Key::Enter, _) | (_, "l") if self.open_selected() => {}
+            (Key::Escape, _) | (_, "h") => return self.back(),
             (Key::Enter, _) => {
                 if let Some(n) = self.selected_pr() {
                     self.run_in_pane(format!("gh pr diff {n}"));
@@ -147,6 +151,9 @@ impl View {
                     self.move_file(-files_page);
                 }
             }
+            // The diff these scroll is out of sight.
+            (Key::PageDown, _) if self.single.get() && !diff => self.move_file(files_page * 2),
+            (Key::PageUp, _) if self.single.get() && !diff => self.move_file(-files_page * 2),
             (Key::PageDown, _) => self.move_cursor(page * 2),
             (Key::PageUp, _) => self.move_cursor(-page * 2),
             (_, "g") if diff => self.cursor = 0,

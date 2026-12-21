@@ -13,3 +13,18 @@ pub fn git_scene(s: &mut State, name: &str) {
     tab.layout.zoomed = true;
     tab.focused_mut().git = Some(Box::new(gitview::scene(name)));
 }
+
+/// The chrome scene split in half, a shell on the left and the git view on the right, too narrow
+/// for two columns: `name`'s view (see [`gitview::scene`]), with what its list selects open or
+/// not.
+pub fn split_git_scene(s: &mut State, name: &str, opened: bool) {
+    chrome_scene(s);
+    s.open_tool(Tool::GitView, Split::Right);
+    let mut git = gitview::scene(name);
+    git.opened = opened;
+    if !opened {
+        git.focus = gitview::Focus::Files;
+        git.anchor = None;
+    }
+    s.tabs[s.active].focused_mut().git = Some(Box::new(git));
+}

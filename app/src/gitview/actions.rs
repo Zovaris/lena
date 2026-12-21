@@ -4,10 +4,38 @@
 use super::*;
 
 impl View {
-    /// Selects a file from a click.
+    /// Selects a file from a click; in one column that opens its diff.
     pub fn click_file(&mut self, i: usize) {
-        self.focus = Focus::Files;
+        self.focus = if self.single.get() { Focus::Diff } else { Focus::Files };
         self.select(i);
+    }
+
+    /// In one column, whether what the list selects shows instead of the list.
+    pub fn shows_selected(&self) -> bool {
+        match self.mode {
+            // The commit box is under the files.
+            Mode::Changes => self.focus == Focus::Diff && self.commit.is_none(),
+            Mode::History | Mode::Prs => self.opened,
+        }
+    }
+
+    /// In one column, shows the selected commit or pull request; false when both columns show
+    /// or it is open already.
+    pub fn open_selected(&mut self) -> bool {
+        let opens = self.single.get() && !self.opened;
+        self.opened |= opens;
+        opens
+    }
+
+    /// In one column, goes back to the list; false when it already shows.
+    pub fn back(&mut self) -> bool {
+        if !self.single.get() || !self.shows_selected() {
+            return false;
+        }
+        self.focus = Focus::Files;
+        self.anchor = None;
+        self.opened = false;
+        true
     }
 
     /// Puts the cursor on a diff row from a click.
@@ -309,6 +337,7 @@ impl View {
     pub fn set_mode(&mut self, mode: Mode) {
         self.close_commit();
         self.mode = mode;
+        self.opened = false;
         match mode {
             Mode::Changes => self.show_commit(),
             Mode::History => self.show_commit(),

@@ -4,9 +4,10 @@
 
 use rune::{Align, El, Side, text};
 
+use crate::chrome::tokens::radius;
 use crate::links;
-use crate::panes::Pane;
 use crate::panes::rows::Lit;
+use crate::panes::{PAD_X, Pane};
 use crate::selection::SPACER;
 use crate::theme::{cell_h, cell_w, color, p};
 
@@ -145,27 +146,13 @@ pub fn fill(h: &Hit) -> Lit {
     }
 }
 
-/// Where a match's letter goes so that none of the match is hidden.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Spot {
-    /// In the blank cell before the match.
-    Before,
-    /// In the blank cell after it, when the cell after that is blank too, so that it is not
-    /// the next match's cell before.
-    After,
-    /// No blank cell beside it: a small chip over the top of the edge before it.
-    Corner,
-}
-
-fn spot(line: &[char], h: &Hit) -> Spot {
-    let blank = |x: usize| line.get(x).is_none_or(|c| c.is_whitespace());
-    if h.start > 0 && blank(usize::from(h.start) - 1) {
-        Spot::Before
-    } else if usize::from(h.end) < line.len() && blank(usize::from(h.end)) && blank(usize::from(h.end) + 1) {
-        Spot::After
-    } else {
-        Spot::Corner
-    }
+/// Where a match's letter goes: the cell before the match, so the match itself is never hidden.
+/// That cell is blank or holds the punctuation that ends the match there, such as a bracket. At
+/// the start of a line it is in the pane's padding. Returns the letter's left edge from the
+/// grid's, and its width.
+fn place(start: u16, cell: f32) -> (f32, f32) {
+    let w = if start == 0 { cell.min(PAD_X) } else { cell };
+    (f32::from(start) * cell - w, w)
 }
 
 /// The letters beside each match of the focused pane, its grid at `origin`.
@@ -174,24 +161,17 @@ pub fn view(pane: &Pane, origin: (f32, f32)) -> Vec<El> {
     hits.iter()
         .enumerate()
         .map(|(i, h)| {
-            let line = pane.lines.get(usize::from(h.y)).map_or(&[][..], |l| &l[..]);
+            let (x, w) = place(h.start, cell_w());
             let y = origin.1 + f32::from(h.y) * cell_h();
             let mut font = crate::tab::style();
             font.weight = 700.0;
-            let (x, w, hgt) = match spot(line, h) {
-                Spot::Before => (f32::from(h.start - 1) * cell_w(), cell_w(), cell_h()),
-                Spot::After => (f32::from(h.end) * cell_w(), cell_w(), cell_h()),
-                Spot::Corner => {
-                    font.size *= 0.7;
-                    let w = cell_w() * 0.8;
-                    ((f32::from(h.start) * cell_w() - w / 2.0).max(0.0), w, cell_h() * 0.6)
-                }
-            };
+            // At a large size the padding is narrower than a cell.
+            font.size *= w / cell_w();
             rune::el()
                 .key(format!("quick-{i}"))
                 .anchored_rect([origin.0 + x, y, 0.0, 0.0], Side::Right, Align::Start, 0.0)
-                .size(w, hgt)
-                .radius(2.0)
+                .size(w, cell_h())
+                .radius(radius::SM / 2.0)
                 .center()
                 .fill(color(p().warn))
                 .child(text(h.label.to_string()).font(font).color(color(p().bg)))
@@ -264,13 +244,23 @@ mod tests {
 
     #[test]
     fn a_letter_never_covers_its_match() {
-        let line: Vec<char> = "app/src  (10.0.0.1) x/y".chars().collect();
+        let line: Vec<char> = "3e7262e (10.0.0.1) x/y|a/b".chars().collect();
         let hits = find(std::slice::from_ref(&line));
-        let at = |t: &str| spot(&line, hits.iter().find(|h| h.text == t).unwrap());
-        assert_eq!(at("app/src"), Spot::After, "column 0 has no cell before it");
-        assert_eq!(at("10.0.0.1"), Spot::Corner, "parentheses on both sides");
-        assert_eq!(at("x/y"), Spot::Before);
-        let line: Vec<char> = "see 3e7262e".chars().collect();
-        assert_eq!(spot(&line, &find(std::slice::from_ref(&line))[0]), Spot::Before);
+        assert_eq!(hits.len(), 4);
+        for cell in [5.4, 7.8, 14.4] {
+            for h in &hits {
+                let (x, w) = place(h.start, cell);
+                assert!(x >= -PAD_X, "{}: inside the pane", h.text);
+                assert!(
+                    x + w <= f32::from(h.start) * cell + 0.01,
+                    "{}: clear of the match",
+                    h.text
+                );
+                let covered = hits.iter().any(|o| o.start < h.start && o.end >= h.start);
+                assert!(!covered, "{}: clear of the match before it", h.text);
+            }
+        }
+        assert_eq!(place(0, 7.8), (-7.8, 7.8), "column 0 draws in the padding");
+        assert_eq!(place(0, 20.0), (-PAD_X, PAD_X));
     }
 }

@@ -5,9 +5,9 @@ use rune::{El, Tx, WheelEvent, el, row, text};
 
 use crate::State;
 use crate::chrome::controls::RADIUS;
-use crate::chrome::ui;
+use crate::chrome::{list, ui};
 use crate::gitview::git::Section;
-use crate::gitview::look::{CHAR_W, code, counts, keep_in_sight, label, letter_ink, shown_letter, strong};
+use crate::gitview::look::{CHAR_W, code, counts_on, keep_in_sight, label, letter_ink, shown_letter, strong};
 use crate::gitview::{Focus, View};
 use crate::panes::PaneId;
 use crate::theme::{color, p};
@@ -41,17 +41,18 @@ pub(super) fn entries(v: &View) -> Vec<Entry> {
 
 /// The file column: the switch, the lists, and the commit box under them.
 pub(super) fn files_column(v: &View, id: PaneId, w: f32, h: f32) -> El {
-    let top = column_top(v, id, w);
+    // In the shortest pane the switch gives its room to the files; its keys still work.
+    let top = column_top(v, id, w).filter(|_| h >= SWITCH_ROW + SHORTEST);
     let top_h = if top.is_some() { SWITCH_ROW } else { 0.0 };
-    let commit_h = commit_box_h();
-    let list_h = (h - top_h - commit_h).max(0.0);
+    let size = CommitBox::fit(v, w, h - top_h);
+    let list_h = (h - top_h - size.height()).max(0.0);
     rune::col()
         .key("git-files-column")
         .w(w)
         .h(h)
         .children(top)
         .child(files(v, id, w, list_h))
-        .child(commit_box(v, id, w))
+        .child(commit_box(v, id, w, size))
 }
 
 pub(super) fn files(v: &View, id: PaneId, w: f32, h: f32) -> El {
@@ -130,7 +131,7 @@ pub(super) fn files(v: &View, id: PaneId, w: f32, h: f32) -> El {
                         label(action, font::CAPTION, p().dim)
                             .key(format!("{key}-all"))
                             .px(4.0)
-                            .h(20.0)
+                            .py(2.5)
                             .radius(radius::SM)
                             .hover(color(p().hover))
                             .role("button")
@@ -150,7 +151,8 @@ pub(super) fn file_row(v: &View, id: PaneId, i: usize, w: f32, focused: bool, fo
         Some((d, n)) => (Some(d), n),
         None => (None, f.path.as_str()),
     };
-    let mut r = row()
+    let mark = list::status_ink(selected, letter_ink(f.letter));
+    let r = row()
         .key(format!("git-file-{i}"))
         .w(w)
         .h(FILE_ROW)
@@ -158,10 +160,9 @@ pub(super) fn file_row(v: &View, id: PaneId, i: usize, w: f32, focused: bool, fo
         .gap(8.0)
         .center_y()
         .radius(RADIUS)
-        .hover(color(p().hover))
         .label(format!("{} {}", shown_letter(f.letter), f.path))
         .on_press(move |s: &mut State| with(s, id, |v| v.click_file(i)))
-        .child(code(shown_letter(f.letter).to_string(), letter_ink(f.letter)).w(CHAR_W * 1.4))
+        .child(code(shown_letter(f.letter).to_string(), mark).w(CHAR_W * 1.4))
         .child(
             text(name.to_string())
                 .font(ui(font::LABEL, 400.0))
@@ -172,14 +173,15 @@ pub(super) fn file_row(v: &View, id: PaneId, i: usize, w: f32, focused: bool, fo
         .children(dir.filter(|_| folders).map(|d| {
             text(d.to_string())
                 .font(ui(font::CAPTION, 400.0))
-                .color(color(p().faint))
+                .color(color(list::ink(selected, p().faint)))
                 .truncate_head()
                 .shrink()
         }))
         .child(el().grow(1.0))
-        .children(v.status.lines(f).map(|(a, r)| counts(a, r)));
-    if selected {
-        r = r.fill(color(if focused { p().raised } else { p().hover }));
+        .children(v.status.lines(f).map(|(a, r)| counts_on(selected, a, r)));
+    if selected && !focused {
+        // The arrows move in the diff now.
+        return list::held(r);
     }
-    r
+    list::row_state(r, selected, FILE_ROW)
 }

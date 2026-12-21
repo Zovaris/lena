@@ -1,0 +1,7 @@
+[
+  {"t": 1.0, "type": "key", "name": "f", "cmd": true},
+  {"t": 1.2, "type": "type", "text": "row 29"},
+  {"t": 1.6, "type": "key", "name": "Enter"},
+  {"t": 1.8, "type": "key", "name": "Enter"},
+  {"t": 2.0, "type": "key", "name": "Enter"}
+]

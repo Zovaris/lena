@@ -8,7 +8,7 @@ use rune::{El, Icon, Key, el, row, text};
 
 use super::gh::Gh;
 use super::look::{glyph, label, small_code, strong};
-use super::view::{column_top, commit_row, with, with_tx};
+use super::view::{back, column_top, commit_row, with, with_tx};
 use super::{Health, Layout, Mode, View, glyphs, stream};
 use crate::State;
 use crate::chrome::controls::{button, command};
@@ -78,7 +78,9 @@ pub fn page(v: &View, id: PaneId, w: f32, h: f32) -> Option<El> {
 
 /// `body` centred in the view, in the shared empty-state template.
 fn centered(id: PaneId, body: El, w: f32, h: f32) -> El {
-    crate::chrome::empty::centered(body, w, h).key(format!("git-state-{id}"))
+    crate::chrome::empty::centered(body, w, h)
+        .scroll_edge_fade(12.0)
+        .key(format!("git-state-{id}"))
 }
 
 fn check_again(id: PaneId) -> El {
@@ -126,8 +128,10 @@ fn missing(
     col.child(
         row()
             .key("git-actions")
+            .w_full()
             .pt(4.0)
             .gap(8.0)
+            .flex_wrap()
             .center_y()
             .child(run_button)
             .children(others),
@@ -204,12 +208,15 @@ pub fn clean(v: &View, id: PaneId, w: f32, h: f32) -> El {
     let now = v.now();
     let mut list = rune::col().key("git-recent").gap(2.0);
     for (i, c) in v.log.iter().enumerate().take(8) {
-        list = list.child(commit_row(c, i, i == 0, now, w - 8.0).on_press(move |s: &mut State| {
-            with(s, id, |v| {
-                v.set_mode(Mode::History);
-                v.select_commit(i);
-            })
-        }));
+        list = list.child(
+            commit_row(c, i, i == 0 && !v.single.get(), now, w - 8.0).on_press(move |s: &mut State| {
+                with(s, id, |v| {
+                    v.set_mode(Mode::History);
+                    v.select_commit(i);
+                    v.open_selected();
+                })
+            }),
+        );
     }
     let (pull, push) = (
         button(
@@ -298,7 +305,9 @@ pub fn last_commit(v: &View, id: PaneId, w: f32, h: f32) -> El {
         .px(12.0)
         .gap(8.0)
         .center_y()
+        .clip_rounded(0.0)
         .border_sides([0.0, 0.0, 1.0, 0.0], color(pal.line))
+        .children(back(v, id))
         .child(small_code(c.hash.clone(), pal.faint))
         .child(small_code("·", pal.faint))
         .child(
@@ -309,7 +318,7 @@ pub fn last_commit(v: &View, id: PaneId, w: f32, h: f32) -> El {
                 .shrink(),
         )
         .child(el().grow(1.0))
-        .child(label(meta, font::CAPTION, pal.faint));
+        .child(label(meta, font::CAPTION, pal.faint).shrink());
     let body_h = (h - 36.0).max(0.0);
     rune::col()
         .key("git-commit-panel")
@@ -343,6 +352,18 @@ pub fn keys(v: &View) -> Vec<(&'static str, &'static str)> {
         Mode::Prs if matches!(v.gh, Gh::Missing | Gh::SignedOut) => {
             vec![("1", crate::t!("git.key.changes")), ("2", crate::t!("git.key.history"))]
         }
+        Mode::History | Mode::Prs if v.single.get() && !v.shows_selected() => vec![
+            ("j k", crate::t!("git.key.move")),
+            ("↩", crate::t!("git.key.open")),
+            ("1", crate::t!("git.key.changes")),
+        ],
+        Mode::History if v.single.get() => vec![("esc", crate::t!("git.key.back")), ("j k", crate::t!("git.key.move"))],
+        Mode::Prs if v.single.get() => vec![
+            ("esc", crate::t!("git.key.back")),
+            ("c", crate::t!("git.key.check-out")),
+            ("o", crate::t!("git.key.open-in-browser")),
+            ("↩", crate::t!("git.key.show-diff")),
+        ],
         Mode::Prs => vec![
             ("j k", crate::t!("git.key.move")),
             ("↩", crate::t!("git.key.show-diff")),
@@ -371,6 +392,19 @@ pub fn keys(v: &View) -> Vec<(&'static str, &'static str)> {
                 ("c", crate::t!("git.key.commit")),
             ]
         }
+        Mode::Changes if v.single.get() && v.shows_selected() => vec![
+            ("esc", crate::t!("git.key.back")),
+            ("space", crate::t!("git.key.stage")),
+            ("v", crate::t!("git.key.select-lines")),
+            ("x", crate::t!("git.key.discard")),
+        ],
+        Mode::Changes if v.single.get() => vec![
+            ("j k", crate::t!("git.key.move")),
+            ("space", crate::t!("git.key.stage")),
+            ("↩", crate::t!("git.key.show-diff")),
+            ("c", crate::t!("git.key.commit")),
+            ("x", crate::t!("git.key.discard")),
+        ],
         Mode::Changes => vec![
             ("j k", crate::t!("git.key.move")),
             ("space", crate::t!("git.key.stage")),

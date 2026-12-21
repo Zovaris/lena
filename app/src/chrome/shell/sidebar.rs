@@ -34,7 +34,10 @@ const PAD: f32 = 8.0;
 #[derive(Clone, Copy, Debug)]
 pub struct TabDrag(pub crate::tab::TabId);
 
-pub fn view(s: &State) -> El {
+/// The sidebar. While `covered` in part by an overlay its rows are hidden, so no cut-off letters
+/// show beside the overlay.
+pub fn view(s: &State, covered: bool) -> El {
+    let shown = if covered { 0.0 } else { 1.0 };
     // The window buttons, then the sidebar's toggle where the tab bar has it; the rest moves the
     // window. Its hairline continues the one under the panes' top captions, closing one title
     // band across the window.
@@ -96,6 +99,7 @@ pub fn view(s: &State) -> El {
             // The tabs scroll with the wheel when the window is too short for all of them.
             rune::col()
                 .key("sidebar-tabs")
+                .opacity(shown)
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
@@ -109,7 +113,7 @@ pub fn view(s: &State) -> El {
                         .child(el().h(8.0)),
                 ),
         )
-        .child(footer())
+        .child(footer().opacity(shown))
 }
 
 /// The sidebar's foot: the palette, hosts and passwords on the left, the shortcuts and the

@@ -1,5 +1,6 @@
 //! One look for the selected, hovered and resting rows of every list: the palette, the hub,
-//! the settings' sections, the sidebar's tabs and the connect sheet. A selected row is filled
+//! the settings' sections, the sidebar's tabs, the connect sheet and the git, Docker and system
+//! panels. A selected row is filled
 //! with `picked` and carries the chrome's blue mark at its start, so it stands out by more than
 //! its fill; any other row lights up under the pointer.
 
@@ -20,6 +21,12 @@ pub fn row_state(row: El, selected: bool, h: f32) -> El {
     }
 }
 
+/// `row` as the choice of a list that does not have the keyboard, while the arrows move in the
+/// list beside it: a quieter fill and no mark, so one row at a time says where the keys go.
+pub fn held(row: El) -> El {
+    row.fill(color(p().raised))
+}
+
 /// The blue mark at the start of a selected row `h` points high: a pill a half of its height,
 /// centered, kept clear of the row's rounded corners.
 pub fn mark(h: f32) -> El {
@@ -36,4 +43,14 @@ pub fn mark(h: f32) -> El {
 /// and `rest` on any other.
 pub fn ink(selected: bool, rest: Rgb) -> Rgb {
     if selected { p().fg } else { rest }
+}
+
+/// A status color on a row: kept on a selected one while it reads there, else `fg`, so it can
+/// only repeat what a sign, a letter or a word already says.
+pub fn status_ink(selected: bool, status: Rgb) -> Rgb {
+    if selected {
+        crate::theme::readable(status, p().picked, 4.5)
+    } else {
+        status
+    }
 }
