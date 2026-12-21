@@ -24,7 +24,6 @@ pub fn view<S: Intents>(picker: &Picker, size: (f32, f32), left: f32) -> [El; 2]
         return super::connect::sheet::<S>(picker, size, left, scrim);
     }
     let (placeholder, glyph): (&'static str, &'static Icon) = match picker.kind {
-        Kind::Projects => (crate::t!("picker.projects"), &icons::FOLDER),
         Kind::Palette => (crate::t!("picker.palette"), &icons::SEARCH),
         Kind::Hosts => (crate::t!("picker.hosts"), &icons::SERVER),
         Kind::Passwords => (crate::t!("picker.passwords"), &icons::KEY_ROUND),
@@ -52,13 +51,11 @@ pub fn view<S: Intents>(picker: &Picker, size: (f32, f32), left: f32) -> [El; 2]
         list = list.child(
             row().h(ROW_H).px(10.0).center_y().child(
                 text(match picker.kind {
-                    _ if !picker.items.is_empty() => crate::t!("picker.no-matches").into(),
-                    Kind::Projects => crate::t!("picker.no-folders", dir = tilde(&codes_dir())),
-                    Kind::Hosts => crate::t!("picker.no-hosts").into(),
-                    Kind::Passwords => crate::t!("picker.no-passwords").into(),
-                    Kind::Sessions => crate::t!("picker.no-sessions").into(),
-                    Kind::Groups | Kind::Agents => crate::t!("picker.no-matches").into(),
-                    Kind::Palette => crate::t!("picker.no-matches").into(),
+                    _ if !picker.items.is_empty() => crate::t!("picker.no-matches"),
+                    Kind::Hosts => crate::t!("picker.no-hosts"),
+                    Kind::Passwords => crate::t!("picker.no-passwords"),
+                    Kind::Sessions => crate::t!("picker.no-sessions"),
+                    Kind::Groups | Kind::Agents | Kind::Palette => crate::t!("picker.no-matches"),
                 })
                 .font(ui(font::BODY, 400.0))
                 .color(color(p().faint)),
@@ -87,7 +84,7 @@ fn footer(kind: Kind) -> Option<El> {
         Kind::Hosts => crate::t!("picker.hosts-footer"),
         Kind::Passwords => crate::t!("picker.passwords-footer"),
         Kind::Agents => crate::t!("picker.agents-footer"),
-        Kind::Projects | Kind::Palette | Kind::Sessions | Kind::Groups => return None,
+        Kind::Palette | Kind::Sessions | Kind::Groups => return None,
     };
     Some(
         row()
@@ -121,13 +118,11 @@ fn line<S: Intents>(i: usize, item: &Item, selected: bool, kind: Kind, glyph: &'
         }
     });
     let detail = match kind {
-        Kind::Projects | Kind::Hosts | Kind::Passwords | Kind::Sessions | Kind::Groups | Kind::Agents => {
-            text(item.detail.as_str())
-                .font(ui(font::LABEL, 400.0))
-                .color(color(list::ink(selected, p().faint)))
-                .truncate_head()
-                .shrink()
-        }
+        Kind::Hosts | Kind::Passwords | Kind::Sessions | Kind::Groups | Kind::Agents => text(item.detail.as_str())
+            .font(ui(font::LABEL, 400.0))
+            .color(color(list::ink(selected, p().faint)))
+            .truncate_head()
+            .shrink(),
         // A command's shortcut, as a keycap like every other key the chrome shows.
         Kind::Palette if item.detail.is_empty() => el(),
         Kind::Palette => crate::chrome::controls::keycap(item.detail.as_str()),

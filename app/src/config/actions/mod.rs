@@ -63,7 +63,6 @@ pub enum Action {
     Tool(Tool),
     /// Shows the listening ports in the system monitor.
     Ports,
-    Projects,
     /// The hub's Projects page: recent folders to open in a new tab or a split.
     RecentProjects,
     Palette,
@@ -122,7 +121,6 @@ impl Entry {
     pub fn name(&self) -> &'static str {
         match self.id {
             "command_palette" => crate::t!("action.command_palette"),
-            "open_project" => crate::t!("action.open_project"),
             "recent_projects" => crate::t!("action.recent_projects"),
             "new_tab" => crate::t!("action.new_tab"),
             "new_tab_in_new_group" => crate::t!("action.new_tab_in_new_group"),
@@ -230,7 +228,6 @@ pub const ACTIONS: &[Entry] = &[
         "Command palette",
         Chord::primary(Char('p')).shift(),
     ),
-    entry(A::Projects, "open_project", "Open project", Chord::primary(Char('p'))),
     entry(
         A::RecentProjects,
         "recent_projects",
@@ -540,6 +537,23 @@ pub const ACTIONS: &[Entry] = &[
 ];
 
 /// The action a key press is the shortcut for, if any, with the config's bindings in effect.
+/// Default chords beyond each action's own in [`ACTIONS`]: they run the action, while the palette
+/// and the shortcut lists show its own chord. ⌘P opens the hub's Projects page, as ⌘O does.
+pub const MORE_CHORDS: &[(Chord, Action)] = &[(Chord::primary(Char('p')), A::RecentProjects)];
+
+/// Every default chord with its action: each action's own, then [`MORE_CHORDS`].
+pub fn default_chords() -> impl Iterator<Item = (Chord, Action)> {
+    ACTIONS
+        .iter()
+        .filter_map(|e| e.chord.map(|c| (c, e.action)))
+        .chain(MORE_CHORDS.iter().copied())
+}
+
+/// The action `chord` runs by default.
+pub fn default_action(chord: Chord) -> Option<Action> {
+    default_chords().find(|(c, _)| *c == chord).map(|(_, a)| a)
+}
+
 pub fn of(ev: &KeyEvent) -> Option<Action> {
     crate::keymap::action(Chord::of(ev)?)
 }

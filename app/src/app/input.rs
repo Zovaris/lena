@@ -134,11 +134,9 @@ fn window_shortcut(s: &mut State, c: char, tx: &mut Tx) -> Option<bool> {
     Some(true)
 }
 
-/// A key while a picker is open: ⌘P and ⌘⇧P switch or close it, any other key stays in it.
+/// A key while a picker is open: ⌘⇧P, ⌘⇧H and ⌘⇧K switch or close it, any other key stays in it.
 fn on_picker_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if let Some(action @ (Action::Projects | Action::Palette | Action::Connect | Action::PastePassword)) =
-        actions::of(ev)
-    {
+    if let Some(action @ (Action::Palette | Action::Connect | Action::PastePassword)) = actions::of(ev) {
         return perform(s, action, tx);
     }
     let Some(picker) = s.picker_mut() else { return false };
@@ -260,7 +258,6 @@ fn respond(s: &mut State, response: Response, tx: &mut Tx) {
         Response::Pick(pick) => {
             s.close_picker();
             match pick {
-                picker::Pick::Open(dir) => s.open_tab_in(Some(dir)),
                 picker::Pick::Attach(id) => s.attach_tab(id),
                 picker::Pick::Kill(_) => {}
                 picker::Pick::Run(action) => {

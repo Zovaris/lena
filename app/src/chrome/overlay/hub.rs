@@ -1,4 +1,4 @@
-//! The hub: a modal the size of the settings with four pages down the left. Projects (⌘O) lists
+//! The hub: a modal the size of the settings with four pages down the left. Projects (⌘O, ⌘P) lists
 //! recent folders to open in a new tab or a split; Help (⌘/) explains getting started, shell
 //! integration and custom shortcuts and links the docs; Shortcuts lists every keyboard shortcut,
 //! read from the actions table so it never disagrees with the keys or the palette; Updates is

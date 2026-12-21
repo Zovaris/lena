@@ -69,7 +69,11 @@ fn tab_and_window_shortcuts() {
     assert_eq!(cmd(Key::Command('.')), Some(A::FocusMode));
     assert_eq!(cmd(Key::Command('B')), Some(A::ContextPanel));
     assert_eq!(cmd(Key::Command('J')), Some(A::StatusBar));
-    assert_eq!(cmd(Key::Command('p')), Some(A::Projects));
+    assert_eq!(
+        cmd(Key::Command('p')),
+        Some(A::RecentProjects),
+        "⌘P opens the projects too"
+    );
     assert_eq!(cmd(Key::Command('P')), Some(A::Palette));
     assert_eq!(cmd(Key::Command('j')), Some(A::Drawer));
     assert_eq!(cmd(Key::Command('k')), Some(A::Clear));

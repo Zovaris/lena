@@ -1,12 +1,11 @@
-//! The pickers: a fuzzy list over the top of the window. ⌘P lists the project folders in
-//! `$CODES` and opens the chosen one in a new tab; ⌘⇧P, the command palette, lists every action
+//! The pickers: a fuzzy list over the top of the window. ⌘⇧P, the command palette, lists every action
 //! with its shortcut and runs the chosen one; ⌘⇧H lists the hosts and opens an `ssh` tab to the
 //! chosen one (⌘Return: a split) from the Connect sheet, which also searches by address, user
 //! and source, filters by source with chips (Tab and ⇧Tab move between them) and previews what
 //! Lena knows of the selected host; ⌘⇧K lists the saved passwords and pastes the chosen one.
 //! Typing filters, Up and Down move, Return picks and Escape closes.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use rune::{Key, KeyEvent};
 
@@ -14,7 +13,7 @@ use crate::actions::{ACTIONS, Action};
 use crate::chrome::icons;
 use crate::fuzzy;
 use crate::intent::Intents;
-use crate::paths::{home, tilde};
+use crate::paths::tilde;
 use crate::theme::{color, p};
 
 /// Width of the list.
@@ -26,7 +25,6 @@ const ROWS: usize = 10;
 /// What a picker lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    Projects,
     Palette,
     Hosts,
     Passwords,
@@ -41,8 +39,6 @@ pub enum Kind {
 /// What picking an item does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Pick {
-    /// Open a new tab in this folder.
-    Open(PathBuf),
     Run(Action),
     /// Run this `ssh` command in a new tab, or in a split beside the focused pane.
     Connect {
@@ -153,24 +149,6 @@ impl Picker {
             chip: Chip::All,
             items,
         }
-    }
-
-    /// The project folders in `$CODES`.
-    pub fn projects() -> Self {
-        let items = project_dirs(&codes_dir())
-            .into_iter()
-            .map(|dir| Item {
-                title: dir
-                    .file_name()
-                    .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
-                detail: tilde(&dir),
-                pick: Pick::Open(dir),
-                source: None,
-                online: None,
-                card: None,
-            })
-            .collect();
-        Picker::new(Kind::Projects, items)
     }
 
     /// Every action but the palette itself, with its shortcut.
@@ -388,50 +366,6 @@ fn facts(
     ));
     let open = tabs.get(&h.name).copied().unwrap_or(0);
     out.push((crate::t!("connect.fact.tabs"), open.to_string()));
-    out
-}
-
-/// The projects folder: `CODES` as `~/.zshenv.local` exports it (the app started from the Dock
-/// does not see shell variables), else the `CODES` the app was started with, else `~/Codes`.
-pub fn codes_dir() -> PathBuf {
-    let home = home().unwrap_or_else(|| PathBuf::from("/"));
-    std::fs::read_to_string(home.join(".zshenv.local"))
-        .ok()
-        .and_then(|zshenv| codes_from(&zshenv, &home))
-        .or_else(|| std::env::var_os("CODES").map(PathBuf::from))
-        .unwrap_or_else(|| home.join("Codes"))
-}
-
-/// The folder an `export CODES=...` line in `zshenv` names, with `~` and `$HOME` expanded.
-pub fn codes_from(zshenv: &str, home: &Path) -> Option<PathBuf> {
-    let value = zshenv
-        .lines()
-        .rev()
-        .find_map(|line| line.trim().strip_prefix("export CODES="))?;
-    let value = value.trim().trim_matches(|c| c == '"' || c == '\'');
-    if value.is_empty() {
-        return None;
-    }
-    let home = home.to_string_lossy();
-    let value = match value.strip_prefix('~') {
-        Some(rest) => format!("{home}{rest}"),
-        None => value.replace("${HOME}", &home).replace("$HOME", &home),
-    };
-    Some(PathBuf::from(value))
-}
-
-/// The folders in `dir` that are not hidden, by name.
-pub fn project_dirs(dir: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    let mut out: Vec<PathBuf> = entries
-        .flatten()
-        .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
-        .map(|e| e.path())
-        .filter(|p| p.is_dir())
-        .collect();
-    out.sort_by_key(|p| p.file_name().map(|n| n.to_string_lossy().to_lowercase()));
     out
 }
 

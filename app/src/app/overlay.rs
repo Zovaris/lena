@@ -14,7 +14,7 @@ pub(crate) enum Overlay {
     Settings,
     /// The projects picker, the command palette or another picker.
     Picker(Picker),
-    /// The hub: projects (⌘O), help (⌘/), shortcuts and updates.
+    /// The hub: projects (⌘O, ⌘P), help (⌘/), shortcuts and updates.
     Hub(Hub),
 }
 

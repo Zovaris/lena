@@ -62,7 +62,7 @@ impl Category {
 pub fn category(action: Action) -> Category {
     use Category as C;
     match action {
-        A::Palette | A::Projects | A::RecentProjects | A::Settings | A::Help | A::CheckUpdates => C::General,
+        A::Palette | A::RecentProjects | A::Settings | A::Help | A::CheckUpdates => C::General,
         A::NewTab
         | A::MoveTab(_)
         | A::NewGroup
