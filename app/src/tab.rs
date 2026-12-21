@@ -4,6 +4,7 @@
 use std::cell::Cell;
 use std::ops::{Deref, DerefMut};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use rune::Waker;
 
@@ -12,9 +13,26 @@ use crate::panes::{self, Layout, Pane, PaneId, PaneKind, Rect, Split, Tool};
 pub use crate::panes::rows::{LIGATURES, Shaped, style};
 pub use crate::paths::{home, tilde};
 
+/// A tab's identity, unique while the app runs. Whatever outlives the moment it was made (an open
+/// menu, a drag, an answer from another thread) keeps this rather than the tab's position, which
+/// changes as tabs close and move.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct TabId(u64);
+
+impl TabId {
+    pub fn next() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        TabId(NEXT.fetch_add(1, Ordering::Relaxed))
+    }
+}
+
+/// A pane of a tab, wherever the tab is now; pane ids alone are unique only in their tab.
+pub type PaneAt = (TabId, PaneId);
+
 /// A tab: its panes and how they are laid out. It reads as its focused pane, so code that works
 /// on "the terminal" of a tab works on the one with focus.
 pub struct Tab {
+    pub id: TabId,
     pub panes: Vec<Pane>,
     pub layout: Layout,
     /// The room the panes were last laid out in, which a new pane is sized from.
@@ -28,6 +46,7 @@ pub struct Tab {
 impl Tab {
     pub fn new(argv: Vec<String>, start_in: Option<PathBuf>, size: (u16, u16)) -> Self {
         Tab {
+            id: TabId::next(),
             panes: vec![Pane::new(0, PaneKind::Shell, argv, start_in, size)],
             layout: Layout::default(),
             area: Cell::new([0.0; 4]),
@@ -39,6 +58,7 @@ impl Tab {
     /// A tab put back together from a saved layout; its panes start with [`Self::start`].
     pub fn restored(panes: Vec<Pane>, layout: Layout, drawer: Option<(PaneId, PaneId)>) -> Self {
         Tab {
+            id: TabId::next(),
             panes,
             layout,
             area: Cell::new([0.0; 4]),

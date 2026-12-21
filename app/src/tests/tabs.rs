@@ -67,7 +67,8 @@ fn the_overflow_list_opens_and_picks_a_tab() {
     rt.pointer_down(x + w / 2.0, y + h / 2.0);
     rt.pointer_up(x + w / 2.0, y + h / 2.0);
     rt.frame(0.1);
-    rt.resolve_popup(Some("0")).expect("the list is open");
+    let first = format!("{:?}", rt.state.tabs[0].id);
+    rt.resolve_popup(Some(&first)).expect("the list is open");
     rt.frame(0.2);
     assert_eq!(rt.state.active, 0);
     assert!(rt.presented("tab-0").is_some(), "the picked tab scrolls into view");

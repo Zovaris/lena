@@ -292,6 +292,7 @@ pub(crate) fn track(s: &mut State) -> bool {
     let mut toasts = Vec::new();
     for (i, tab) in s.tabs.iter_mut().enumerate() {
         let focus = tab.layout.focus;
+        let tab_id = tab.id;
         let title = tab.title();
         let zoomed = tab.layout.zoomed;
         let hidden = tab.layout.hidden;
@@ -313,7 +314,7 @@ pub(crate) fn track(s: &mut State) -> bool {
                             &notice,
                             title.clone(),
                             pane.pid(),
-                            (i, pane.id),
+                            (tab_id, pane.id),
                         ));
                     }
                 }
@@ -334,7 +335,6 @@ pub(crate) fn track(s: &mut State) -> bool {
     changed | s.toasts.tick(now)
 }
 
-/// How long a notice stays.
 /// Lists the installed fonts once the Appearance settings show, and tells, once, that the
 /// configured font is missing (the bundled one stands in for it).
 fn poll_fonts(s: &mut State) -> bool {
@@ -359,4 +359,5 @@ fn poll_fonts(s: &mut State) -> bool {
     true
 }
 
-const NOTICE_FOR: Duration = Duration::from_secs(8);
+/// How long a notice stays.
+pub(super) const NOTICE_FOR: Duration = Duration::from_secs(8);

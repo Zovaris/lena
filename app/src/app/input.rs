@@ -268,10 +268,13 @@ fn respond(s: &mut State, response: Response, tx: &mut Tx) {
                     s.tabs[s.active].split_running(argv, Split::Right, s.wake.as_ref());
                     s.watch();
                 }
-                picker::Pick::Password(label) => passwords::paste(s, &label),
-                picker::Pick::Group(Some(id)) => s.move_tab(s.active, id, None),
-                picker::Pick::Group(None) => s.move_to_new_group(),
-                picker::Pick::SendTo { tab, pane, text } => crate::blocks::send::deliver(s, tab, pane, text),
+                picker::Pick::Password { label, to } => passwords::paste(s, &label, to),
+                picker::Pick::Group(tab, group) => match (s.tab_at(tab), group) {
+                    (Some(i), Some(id)) => s.move_tab(i, id, None),
+                    (Some(i), None) => s.move_to_new_group(i),
+                    (None, _) => s.say(crate::t!("notice.tab-gone")),
+                },
+                picker::Pick::SendTo { agent, text } => crate::blocks::send::deliver(s, &agent, text),
             }
         }
     }

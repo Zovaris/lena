@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::chrome::tokens::{font, radius};
+use crate::tab::TabId;
 
 /// A column header: its label, bold with an arrow while the table sorts by it.
 pub(super) fn header(key: &'static str, label: &'static str, on: bool, w: Option<f32>, right: bool) -> El {
@@ -26,9 +27,9 @@ pub(super) fn number(v: String, w: f32, ink: Rgb) -> El {
 }
 
 /// The tab that started a process: its icon and title.
-pub(super) fn tab_cell(s: &State, tab: Option<usize>, ink: Rgb) -> El {
+pub(super) fn tab_cell(s: &State, tab: Option<TabId>, ink: Rgb) -> El {
     let cell = row().grow(1.0).flex_basis(0.0).min_w(0.0).gap(6.0).center_y();
-    let Some(t) = tab.and_then(|i| s.tabs.get(i)) else {
+    let Some(t) = tab.and_then(|id| s.tabs.iter().find(|t| t.id == id)) else {
         return cell;
     };
     let glyph = match crate::chrome::kind(t.focused()) {

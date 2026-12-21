@@ -13,7 +13,8 @@ pub fn strip_scene(s: &mut State) {
     s.open_tool(Tool::System, Split::Right);
     s.tabs[s.active].layout.zoomed = true;
     s.sidebar = false;
-    s.monitor = fixture();
+    let tabs: Vec<_> = s.tabs.iter().map(|t| t.id).collect();
+    s.monitor = fixture(&tabs);
 }
 
 /// The strip scene with the readings in a rail.

@@ -14,7 +14,7 @@ use crate::State;
 use crate::activity::{Notice, Reason};
 use crate::chrome::layer::motion;
 use crate::chrome::{icons, mono, ui};
-use crate::panes::PaneId;
+use crate::tab::PaneAt;
 use crate::theme::{color, p};
 
 /// The most toasts that show at once; a new one pushes the oldest out.
@@ -51,8 +51,8 @@ pub struct Toast {
     pub tab: String,
     /// The shell pid of the pane it came from, to go back to it.
     pub pid: Option<u32>,
-    /// The tab's index and the pane's id when it posted, for a pane with no shell pid.
-    pub at: (usize, PaneId),
+    /// The pane that posted it, for one with no shell pid.
+    pub at: PaneAt,
     until: Instant,
 }
 
@@ -64,13 +64,13 @@ pub struct Draft {
     pub body: String,
     pub tab: String,
     pub pid: Option<u32>,
-    /// The tab's index and the pane's id when it posted, for a pane with no shell pid.
-    pub at: (usize, PaneId),
+    /// The pane that posted it, for one with no shell pid.
+    pub at: PaneAt,
 }
 
 impl Draft {
     /// The toast for `notice` from the tab named `tab`, whose pane's shell is `pid`, at `at`.
-    pub fn of(notice: &Notice, tab: String, pid: Option<u32>, at: (usize, PaneId)) -> Draft {
+    pub fn of(notice: &Notice, tab: String, pid: Option<u32>, at: PaneAt) -> Draft {
         let time = notice.took.map(crate::chrome::statusbar::duration).unwrap_or_default();
         let (kind, body) = match notice.reason {
             Reason::Finished(Some(code)) if code != 0 => {
@@ -211,8 +211,8 @@ impl Toasts {
     }
 }
 
-/// Goes to the pane that posted `toast`, if it is still open: by its shell's pid, or where it
-/// was for a pane without one.
+/// Goes to the pane that posted `toast`, if it is still open: by its shell's pid, or its id
+/// for a pane without one.
 pub fn go(s: &mut State, toast: &Toast) {
     let found = match toast.pid {
         Some(pid) => s
@@ -221,8 +221,8 @@ pub fn go(s: &mut State, toast: &Toast) {
             .enumerate()
             .find_map(|(i, t)| t.panes.iter().find(|p| p.pid() == Some(pid)).map(|p| (i, p.id))),
         None => {
-            let (i, id) = toast.at;
-            s.tabs.get(i).and_then(|t| t.pane(id)).map(|_| (i, id))
+            let (tab, id) = toast.at;
+            s.tab_at(tab).map(|i| (i, id))
         }
     };
     if let Some((i, id)) = found {

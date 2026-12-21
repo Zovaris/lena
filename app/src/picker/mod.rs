@@ -14,6 +14,7 @@ use crate::chrome::icons;
 use crate::fuzzy;
 use crate::intent::Intents;
 use crate::paths::tilde;
+use crate::tab::{PaneAt, TabId};
 use crate::theme::{color, p};
 
 /// Width of the list.
@@ -45,18 +46,20 @@ pub enum Pick {
         argv: Vec<String>,
         split: bool,
     },
-    /// Paste the password with this label.
-    Password(String),
+    /// Paste the password with this label into the pane the picker opened over.
+    Password {
+        label: String,
+        to: PaneAt,
+    },
     /// Open the server session in a new tab.
     Attach(u64),
     /// End the server session.
     Kill(u64),
-    /// Move the active tab to this group, or to a new one with `None`.
-    Group(Option<crate::groups::GroupId>),
-    /// Paste this text into the agent in this tab's pane.
+    /// Move this tab to this group, or to a new one with `None`.
+    Group(TabId, Option<crate::groups::GroupId>),
+    /// Paste this text into this agent.
     SendTo {
-        tab: usize,
-        pane: crate::panes::PaneId,
+        agent: crate::blocks::send::Agent,
         text: String,
     },
 }
@@ -209,15 +212,19 @@ impl Picker {
         self.items.iter().filter(|i| chip.holds(i)).count()
     }
 
-    /// The saved passwords' labels, those for `host` (the focused pane's) first.
-    pub fn passwords(vault: &crate::passwords::Vault, host: Option<&str>) -> Self {
+    /// The saved passwords' labels, those for `host` (the pane's at `to`) first, to paste
+    /// there.
+    pub fn passwords(vault: &crate::passwords::Vault, host: Option<&str>, to: PaneAt) -> Self {
         let items = vault
             .ordered(host)
             .into_iter()
             .map(|e| Item {
                 title: e.label.clone(),
                 detail: e.host.clone().unwrap_or_default(),
-                pick: Pick::Password(e.label.clone()),
+                pick: Pick::Password {
+                    label: e.label.clone(),
+                    to,
+                },
                 source: None,
                 online: None,
                 card: None,
@@ -245,8 +252,8 @@ impl Picker {
         Picker::new(Kind::Sessions, items)
     }
 
-    /// The groups to move the active tab to, all but `current`, then a new one.
-    pub fn groups(groups: &crate::groups::Groups, current: crate::groups::GroupId) -> Self {
+    /// The groups to move `tab` to, all but its own, then a new one.
+    pub fn groups(groups: &crate::groups::Groups, tab: &crate::tab::Tab) -> Self {
         use crate::groups::Origin;
         let item = |title: String, detail: String, pick| Item {
             title,
@@ -265,12 +272,12 @@ impl Picker {
         let items = groups
             .list()
             .iter()
-            .filter(|g| g.id != current)
-            .map(|g| item(g.shown_name().to_string(), detail(g), Pick::Group(Some(g.id))))
+            .filter(|g| g.id != tab.group.id)
+            .map(|g| item(g.shown_name().to_string(), detail(g), Pick::Group(tab.id, Some(g.id))))
             .chain([item(
                 crate::t!("picker.new-group").into(),
                 String::new(),
-                Pick::Group(None),
+                Pick::Group(tab.id, None),
             )])
             .collect();
         Picker::new(Kind::Groups, items)

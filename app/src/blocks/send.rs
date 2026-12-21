@@ -3,10 +3,12 @@
 //! does not press Return, so you can add a word before sending, and focus moves to that pane.
 //! With one agent it goes there; with more, a picker lists them.
 
+use std::time::Instant;
+
 use crate::State;
 use crate::chrome::agents;
-use crate::panes::PaneId;
 use crate::picker::{Item, Kind, Pick, Picker};
+use crate::tab::PaneAt;
 use crate::vt::BlockText;
 
 /// The most output lines sent: the last ones, where the error usually is.
@@ -40,11 +42,19 @@ pub fn payload(command: &str, output: &str) -> String {
     out
 }
 
+/// One run of an agent: its pane, and when it started, so a later program in the same pane is
+/// not taken for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Agent {
+    pub at: PaneAt,
+    pub name: String,
+    pub started: Instant,
+}
+
 /// An agent a block can go to: a live run in another pane than the focused one.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Target {
-    pub tab: usize,
-    pub pane: PaneId,
+    pub agent: Agent,
     pub title: String,
     pub detail: String,
 }
@@ -56,8 +66,11 @@ pub fn targets(s: &State) -> Vec<Target> {
         .into_iter()
         .filter(|e| !e.run.ended && (e.tab, e.pane) != focused)
         .map(|e| Target {
-            tab: e.tab,
-            pane: e.pane,
+            agent: Agent {
+                at: (s.tabs[e.tab].id, e.pane),
+                name: e.run.name.clone(),
+                started: e.run.started,
+            },
             title: e.run.name.clone(),
             detail: [e.run.task.clone(), Some(e.at)]
                 .into_iter()
@@ -83,7 +96,7 @@ pub fn start(s: &mut State) -> bool {
     match targets.as_slice() {
         [] => false,
         [one] => {
-            deliver(s, one.tab, one.pane, text);
+            deliver(s, &one.agent, text);
             true
         }
         _ => {
@@ -101,8 +114,7 @@ pub fn picker(targets: &[Target], text: &str) -> Picker {
             title: t.title.clone(),
             detail: t.detail.clone(),
             pick: Pick::SendTo {
-                tab: t.tab,
-                pane: t.pane,
+                agent: t.agent.clone(),
                 text: text.to_string(),
             },
             source: None,
@@ -114,14 +126,21 @@ pub fn picker(targets: &[Target], text: &str) -> Picker {
 }
 
 /// Focuses the agent's pane and pastes `text` into it, bracketed when the agent asked for it,
-/// without Return.
-pub fn deliver(s: &mut State, tab: usize, pane: PaneId, text: String) {
-    s.focus_pane(tab, pane);
-    if let Some(pane) = s.tabs.get_mut(tab).and_then(|t| t.pane_mut(pane)) {
-        pane.selection = None;
-        if let Some(term) = &pane.term {
-            term.paste(text);
-        }
+/// without Return. When that run is over, sends nothing and says so.
+pub fn deliver(s: &mut State, agent: &Agent, text: String) {
+    let live = s
+        .pane_at(agent.at)
+        .and_then(|p| p.activity().run.as_ref())
+        .is_some_and(|r| !r.ended && r.started == agent.started);
+    let Some(i) = s.tab_at(agent.at.0).filter(|_| live) else {
+        s.say(crate::t!("agents.gone", agent = agent.name));
+        return;
+    };
+    s.focus_pane(i, agent.at.1);
+    let pane = s.tabs[i].focused_mut();
+    pane.selection = None;
+    if let Some(term) = &pane.term {
+        term.paste(text);
     }
 }
 

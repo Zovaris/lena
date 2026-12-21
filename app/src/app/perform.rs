@@ -19,7 +19,8 @@ impl State {
             Action::NewTab => self.open_tab(),
             Action::NewGroup => self.open_tab_in_new_group(),
             Action::MoveToGroup => {
-                self.open(Overlay::Picker(Picker::groups(&self.groups, self.current_group())));
+                let picker = Picker::groups(&self.groups, tab);
+                self.open(Overlay::Picker(picker));
             }
             Action::RenameGroup => self.start_rename(self.current_group()),
             Action::CloseGroup => return Outcome::CloseGroup(self.current_group()),
@@ -128,7 +129,7 @@ impl State {
                             self.hosts.show(true);
                             Picker::hosts(&self.hosts, &self.ssh_tabs(), self.hosts.now())
                         }
-                        picker::Kind::Passwords => Picker::passwords(&self.vault, host.as_deref()),
+                        picker::Kind::Passwords => Picker::passwords(&self.vault, host.as_deref(), self.focused_at()),
                         picker::Kind::Palette
                         | picker::Kind::Sessions
                         | picker::Kind::Groups
@@ -234,8 +235,10 @@ pub(crate) fn perform(s: &mut State, action: Action, tx: &mut Tx) -> bool {
             true
         }
         Outcome::Paste => {
-            tx.read_clipboard(|s: &mut State, content, _| {
-                let tab = s.tabs[s.active].focused_mut();
+            // The answer comes later, when another pane may have the focus.
+            let at = s.focused_at();
+            tx.read_clipboard(move |s: &mut State, content, _| {
+                let Some(tab) = s.pane_at(at) else { return };
                 if tab.find.is_some() {
                     find::type_text(tab, content.text());
                 } else if let Some(git) = &mut tab.git {

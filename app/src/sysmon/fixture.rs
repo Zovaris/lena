@@ -6,9 +6,14 @@ use super::*;
 #[cfg(any(test, feature = "tooling"))]
 pub const FIXTURE_SHELLS: [(usize, u32); 5] = [(0, 4100), (1, 4130), (2, 4110), (3, 4180), (4, 4140)];
 
-/// A fixed minute of readings for the snapshot scene and tests, so they draw the same anywhere.
+/// A fixed minute of readings for the snapshot scene and tests, so they draw the same anywhere;
+/// `tabs` are the open ones, in order.
 #[cfg(any(test, feature = "tooling"))]
-pub fn fixture() -> Monitor {
+pub fn fixture(tabs: &[TabId]) -> Monitor {
+    let shells: Vec<(TabId, u32)> = FIXTURE_SHELLS
+        .iter()
+        .filter_map(|&(i, pid)| Some((*tabs.get(i)?, pid)))
+        .collect();
     let mut m = Monitor::default();
     let procs = vec![
         proc(1, 0, "launchd", 0.4, 40),
@@ -69,7 +74,7 @@ pub fn fixture() -> Monitor {
             }),
             procs: procs.clone(),
         };
-        m.push(sample, &FIXTURE_SHELLS);
+        m.push(sample, &shells);
     }
     m.selected = Some(4120);
     m.ports = Some(Ok(ports::fixture()));

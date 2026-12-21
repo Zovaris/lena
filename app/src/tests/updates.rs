@@ -29,7 +29,7 @@ fn release_notes_open_the_general_page() {
 fn the_banner_sits_under_the_toasts() {
     let mut s = init();
     banner_scene(&mut s, Status::Available(sample_release()));
-    let at = (s.active, s.tabs[s.active].panes[0].id);
+    let at = s.focused_at();
     s.toasts.push(
         chrome::toast::Draft {
             kind: chrome::toast::Kind::Done,

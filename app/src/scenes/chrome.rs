@@ -227,7 +227,7 @@ pub fn toasts_scene(s: &mut State) {
         };
         let id = s.tabs[tab].layout.focus;
         let name = s.tabs[tab].title();
-        s.toasts.push(Draft::of(&notice, name, None, (tab, id)), now);
+        s.toasts.push(Draft::of(&notice, name, None, (s.tabs[tab].id, id)), now);
     }
     s.toasts.hold(true, now);
 }

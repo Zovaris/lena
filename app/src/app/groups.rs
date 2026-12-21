@@ -54,13 +54,13 @@ impl State {
         self.move_tab(self.active, group, Some(before));
     }
 
-    /// Moves the active tab into a new group named after its folder, right after its old one,
+    /// Moves tab `i` into a new group named after its folder, right after its old one,
     /// and starts renaming it.
-    pub(crate) fn move_to_new_group(&mut self) {
-        let old = self.current_group();
-        let name = self.groups.fresh_name(&Origin::at(self.tabs[self.active].cwd()).name());
+    pub(crate) fn move_to_new_group(&mut self, i: usize) {
+        let old = self.tabs[i].group.id;
+        let name = self.groups.fresh_name(&Origin::at(self.tabs[i].cwd()).name());
         let id = self.groups.add(name, None, Some(old));
-        self.move_tab(self.active, id, None);
+        self.move_tab(i, id, None);
         self.start_rename(id);
     }
 

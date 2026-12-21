@@ -50,6 +50,10 @@ All notable changes to Lena are listed here. The format follows
   leaves an empty band at the window's foot: the terminal takes its height.
 - The git view's confirmation and keys cards dim the view behind them with the same scrim as
   Settings and Help, and a click outside a card closes it.
+- Send to agent delivers to the agent you picked even when tabs close or move while the picker
+  is open; if that agent is gone, nothing is sent and a notice says so. A saved password goes only
+  to the pane it was picked for, and the group picker, the top tabs' overflow list, a dragged
+  tab, a paste, toasts and the system monitor's "go to tab" keep to their tab the same way.
 
 ### Changed
 

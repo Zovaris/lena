@@ -7,7 +7,7 @@ fn draft(kind: Kind, pid: u32) -> Draft {
         body: String::new(),
         tab: "terminal".into(),
         pid: Some(pid),
-        at: (0, 0),
+        at: (crate::tab::TabId::next(), 0),
     }
 }
 
@@ -79,20 +79,30 @@ fn drafts_say_what_happened_and_cut_long_commands() {
         &notice(Reason::Finished(Some(0)), "cargo"),
         "api".into(),
         Some(7),
-        (0, 0),
+        (crate::tab::TabId::next(), 0),
     );
     assert_eq!((d.kind, d.body.as_str()), (Kind::Done, "Finished in 42s"));
     let d = Draft::of(
         &notice(Reason::Finished(Some(101)), "cargo"),
         "api".into(),
         None,
-        (0, 0),
+        (crate::tab::TabId::next(), 0),
     );
     assert_eq!((d.kind, d.body.as_str()), (Kind::Failed, "Exit 101 after 42s"));
-    let d = Draft::of(&notice(Reason::Waiting, "claude"), "api".into(), None, (0, 0));
+    let d = Draft::of(
+        &notice(Reason::Waiting, "claude"),
+        "api".into(),
+        None,
+        (crate::tab::TabId::next(), 0),
+    );
     assert_eq!((d.kind, d.body.as_str()), (Kind::Waiting, "Waiting for you"));
     let long = "x".repeat(80);
-    let d = Draft::of(&notice(Reason::Finished(None), &long), "api".into(), None, (0, 0));
+    let d = Draft::of(
+        &notice(Reason::Finished(None), &long),
+        "api".into(),
+        None,
+        (crate::tab::TabId::next(), 0),
+    );
     assert_eq!(d.title.chars().count(), TITLE_CHARS);
     assert!(d.title.ends_with('…'));
 }

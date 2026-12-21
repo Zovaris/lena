@@ -21,6 +21,8 @@ use std::time::{Duration, Instant};
 
 use rune::{Key, KeyEvent};
 
+use crate::tab::TabId;
+
 pub use sample::Sampler;
 
 use crate::State;
@@ -49,7 +51,7 @@ pub struct Monitor {
     /// quit.
     pub asked: Vec<(u32, String, Instant)>,
     /// The tab that started each process running in this terminal's panes.
-    pub owners: HashMap<u32, usize>,
+    pub owners: HashMap<u32, TabId>,
     /// The listening ports, once listed; an error says why they cannot be.
     pub ports: Option<ports::Listing>,
     pub port_sort: PortSort,
@@ -61,7 +63,7 @@ pub struct Monitor {
 
 impl Monitor {
     /// Takes in a new sample: the history, the rates and the panes' processes.
-    pub fn push(&mut self, sample: Sample, shells: &[(usize, u32)]) {
+    pub fn push(&mut self, sample: Sample, shells: &[(TabId, u32)]) {
         let ring = || Ring::new(HISTORY);
         if let Some(prev) = &self.sample {
             let secs = sample.at - prev.at;

@@ -70,6 +70,23 @@ impl Handle {
         }
     }
 
+    /// A handle on no terminal, and what is sent to it.
+    #[cfg(test)]
+    pub(crate) fn recorded() -> (Self, Receiver<ToVt>) {
+        let (control, sent) = channel();
+        let handle = Handle::from_parts(Parts {
+            batches: channel().1,
+            control,
+            exited: Arc::default(),
+            last_output: Arc::default(),
+            mouse_tracking: Arc::default(),
+            scrollable: Arc::default(),
+            pid: None,
+            session: 0,
+        });
+        (handle, sent)
+    }
+
     /// Leaves a server session running when this handle drops; no effect on a local terminal.
     pub fn detach(&self) {
         self.detached.store(true, Ordering::Release);

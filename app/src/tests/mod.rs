@@ -9,6 +9,7 @@ mod panels;
 mod settings_dialog;
 mod source_lints;
 mod splits;
+mod tab_moves;
 mod tabs;
 mod toasts;
 mod updates;
