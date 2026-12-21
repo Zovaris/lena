@@ -4,6 +4,7 @@
 
 use rune::{Align, El, Key, KeyEvent, Side, row, text};
 
+use crate::chrome::controls::keycap;
 use crate::chrome::{PAD_X, PAD_Y};
 use crate::panes::Pane;
 use crate::panes::rows::Lit;
@@ -126,7 +127,14 @@ pub fn view(tab: &Pane, origin: (f32, f32), width: f32) -> Option<El> {
                     .child(query)
                     .child(caret),
             )
-            .child(text(status).key("find-status").font(font()).color(color(ink))),
+            .child(text(status).key("find-status").font(font()).color(color(ink)))
+            .child(
+                row()
+                    .key("find-keys")
+                    .gap(4.0)
+                    .center_y()
+                    .children(["⏎", "⇧⏎", "esc"].map(keycap)),
+            ),
     )
 }
 
