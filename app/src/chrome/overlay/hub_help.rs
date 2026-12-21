@@ -17,11 +17,10 @@ use crate::theme::{color, p};
 const DOCS: &str = "https://github.com/Zovaris/lena/blob/main/docs/";
 
 /// The actions the getting-started topic lists.
-const START: [Action; 6] = [
+const START: [Action; 5] = [
     Action::NewTab,
     Action::Split(Split::Right),
     Action::RecentProjects,
-    Action::Projects,
     Action::Palette,
     Action::Settings,
 ];

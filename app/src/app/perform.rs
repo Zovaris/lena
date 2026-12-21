@@ -114,10 +114,9 @@ impl State {
             }
             Action::Tool(tool) => self.open_tool(tool, Split::Right),
             Action::Ports => sysmon::open_ports(self),
-            Action::Projects | Action::Palette | Action::Connect | Action::PastePassword => {
+            Action::Palette | Action::Connect | Action::PastePassword => {
                 let host = tab.place.ssh.clone();
                 let kind = match action {
-                    Action::Projects => picker::Kind::Projects,
                     Action::Connect => picker::Kind::Hosts,
                     Action::PastePassword => picker::Kind::Passwords,
                     _ => picker::Kind::Palette,
@@ -125,7 +124,6 @@ impl State {
                 self.overlay = match self.picker() {
                     Some(p) if p.kind == kind => Overlay::None,
                     _ => Overlay::Picker(match kind {
-                        picker::Kind::Projects => Picker::projects(),
                         picker::Kind::Hosts => {
                             self.hosts.show(true);
                             Picker::hosts(&self.hosts, &self.ssh_tabs(), self.hosts.now())
@@ -262,7 +260,6 @@ fn opens_overlay(action: Action) -> bool {
             | Action::CheckUpdates
             | Action::Help
             | Action::RecentProjects
-            | Action::Projects
             | Action::Palette
             | Action::Connect
             | Action::PastePassword

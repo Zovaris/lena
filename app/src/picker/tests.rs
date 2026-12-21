@@ -9,39 +9,6 @@ fn key(key: Key) -> KeyEvent {
 }
 
 #[test]
-fn codes_comes_from_the_export_line() {
-    let home = Path::new("/Users/me");
-    assert_eq!(
-        codes_from("export PATH=x\nexport CODES=\"$HOME/src\"\n", home),
-        Some(PathBuf::from("/Users/me/src"))
-    );
-    assert_eq!(
-        codes_from("export CODES=~/Work", home),
-        Some(PathBuf::from("/Users/me/Work"))
-    );
-    assert_eq!(
-        codes_from("export CODES='/opt/code'", home),
-        Some(PathBuf::from("/opt/code"))
-    );
-    assert_eq!(codes_from("# nothing here", home), None);
-}
-
-#[test]
-fn project_folders_skip_files_and_hidden_ones() {
-    let dir = std::env::temp_dir().join(format!("terminal-projects-{}", std::process::id()));
-    for d in ["beta", "Alpha", ".hidden"] {
-        std::fs::create_dir_all(dir.join(d)).unwrap();
-    }
-    std::fs::write(dir.join("notes.txt"), "").unwrap();
-    let names: Vec<String> = project_dirs(&dir)
-        .iter()
-        .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
-        .collect();
-    std::fs::remove_dir_all(&dir).unwrap();
-    assert_eq!(names, ["Alpha", "beta"]);
-}
-
-#[test]
 fn typing_filters_and_return_picks_the_selected_match() {
     let mut p = Picker::palette();
     assert!(p.matches().iter().all(|i| i.pick != Pick::Run(Action::Palette)));

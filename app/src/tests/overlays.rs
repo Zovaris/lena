@@ -137,7 +137,7 @@ fn only_one_modal_is_open_at_a_time() {
     assert_eq!(modals(&s), (true, false, false));
     s.run(Action::RecentProjects);
     assert_eq!(modals(&s), (false, true, false));
-    s.run(Action::Projects);
+    s.run(Action::PastePassword);
     assert_eq!(modals(&s), (false, false, true));
 }
 
@@ -146,9 +146,9 @@ fn the_palette_toggles_and_runs_what_is_picked() {
     let mut s = init();
     s.run(Action::Palette);
     assert_eq!(s.picker().map(|p| p.kind), Some(picker::Kind::Palette));
-    s.run(Action::Projects);
-    assert_eq!(s.picker().map(|p| p.kind), Some(picker::Kind::Projects));
-    s.run(Action::Projects);
+    s.run(Action::PastePassword);
+    assert_eq!(s.picker().map(|p| p.kind), Some(picker::Kind::Passwords));
+    s.run(Action::PastePassword);
     assert!(s.picker().is_none(), "the same shortcut closes it");
 
     s.run(Action::Palette);
