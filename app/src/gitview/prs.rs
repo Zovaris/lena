@@ -3,6 +3,7 @@
 //! one's detail: its title, one meta line, Check out, Open in browser and Merge (each dimmed
 //! with the reason when it cannot run), then Checks, Reviews, Changes and Description as rows.
 
+use crate::chrome::tokens::font;
 use rune::{El, el, row, text};
 
 use super::gh::{Gh, Item, Run};
@@ -53,7 +54,7 @@ fn item_row(v: &View, id: PaneId, it: &Item, i: usize, w: f32) -> El {
                 .gap(2.0)
                 .child(
                     text(it.title.clone())
-                        .font(ui(12.5, 400.0))
+                        .font(ui(font::LABEL, 400.0))
                         .color(color(pal.fg))
                         .max_lines(1),
                 )
@@ -87,10 +88,14 @@ pub fn list(v: &View, id: PaneId, w: f32, h: f32) -> El {
         return col;
     }
     let Some(lists) = &v.prs else {
-        return col.child(label(crate::t!("git.pr.asking"), 12.0, pal.faint).px(12.0).pt(8.0));
+        return col.child(
+            label(crate::t!("git.pr.asking"), font::LABEL, pal.faint)
+                .px(12.0)
+                .pt(8.0),
+        );
     };
     if lists.len() == 0 {
-        return col.child(label(crate::t!("git.pr.none"), 12.0, pal.faint).px(12.0).pt(8.0));
+        return col.child(label(crate::t!("git.pr.none"), font::LABEL, pal.faint).px(12.0).pt(8.0));
     }
     let all = lists.all();
     let mut shown = std::collections::HashSet::new();
@@ -110,8 +115,8 @@ pub fn list(v: &View, id: PaneId, w: f32, h: f32) -> El {
                 .px(6.0)
                 .gap(6.0)
                 .center_y()
-                .child(strong(title, 12.0, pal.fg))
-                .child(label(items.len().to_string(), 11.5, pal.faint)),
+                .child(strong(title, font::LABEL, pal.fg))
+                .child(label(items.len().to_string(), font::CAPTION, pal.faint)),
         );
         for it in items {
             let i = all.iter().position(|a| a.number == it.number).unwrap_or(0);
@@ -128,8 +133,8 @@ fn section(title: &str, aside: String) -> El {
         .pb(4.0)
         .gap(8.0)
         .center_y()
-        .child(strong(title, 12.5, p().fg))
-        .child(label(aside, 11.5, p().faint))
+        .child(strong(title, font::LABEL, p().fg))
+        .child(label(aside, font::CAPTION, p().faint))
 }
 
 /// The detail of the selected pull request.
@@ -150,7 +155,7 @@ pub fn detail(v: &View, id: PaneId, w: f32, h: f32) -> El {
             Some(l) if l.len() == 0 => "",
             _ => crate::t!("git.loading"),
         };
-        return base.child(label(what, 12.0, pal.faint));
+        return base.child(label(what, font::LABEL, pal.faint));
     };
     let now = v.now();
     let state = match d.state {
@@ -167,7 +172,7 @@ pub fn detail(v: &View, id: PaneId, w: f32, h: f32) -> El {
             pal.dim,
         ))
         .child(small_code(d.head.clone(), pal.fg))
-        .child(label(crate::t!("git.pr.into"), 12.0, pal.dim))
+        .child(label(crate::t!("git.pr.into"), font::LABEL, pal.dim))
         .child(small_code(d.base.clone(), pal.fg))
         .child(label(
             crate::t!(
@@ -222,10 +227,10 @@ pub fn detail(v: &View, id: PaneId, w: f32, h: f32) -> El {
                 .radius(RADIUS)
                 .fill(color(pal.attn_bg))
                 .border(1.0, color(pal.warn).alpha(0.5))
-                .child(label(why, 12.0, pal.warn))
+                .child(label(why, font::LABEL, pal.warn))
         }));
     let mut col = base
-        .child(strong(d.title.clone(), 15.0, pal.fg))
+        .child(strong(d.title.clone(), font::TITLE, pal.fg))
         .child(meta.pt(4.0))
         .child(actions);
     // Checks.
@@ -253,12 +258,16 @@ pub fn detail(v: &View, id: PaneId, w: f32, h: f32) -> El {
                 .child(glyph(g, 13.0, ink))
                 .child(
                     text(c.name.clone())
-                        .font(mono(12.5, 400.0))
+                        .font(mono(font::LABEL, 400.0))
                         .color(color(pal.fg))
                         .max_lines(1)
                         .w(150.0),
                 )
-                .child(label(word, 12.0, if c.run == Run::Passed { pal.dim } else { ink }))
+                .child(label(
+                    word,
+                    font::LABEL,
+                    if c.run == Run::Passed { pal.dim } else { ink },
+                ))
                 .child(el().grow(1.0))
                 .children(c.secs.map(|s| small_code(super::gh::duration(s), pal.faint))),
         );
@@ -291,12 +300,12 @@ pub fn detail(v: &View, id: PaneId, w: f32, h: f32) -> El {
                 ))
                 .child(
                     text(r.author.clone())
-                        .font(mono(12.5, 400.0))
+                        .font(mono(font::LABEL, 400.0))
                         .color(color(pal.fg))
                         .max_lines(1)
                         .w(150.0),
                 )
-                .child(label(verdict(&r.verdict), 12.0, pal.dim))
+                .child(label(verdict(&r.verdict), font::LABEL, pal.dim))
                 .child(el().grow(1.0))
                 .child(small_code(super::gh::age(now - r.at), pal.faint)),
         );
@@ -313,14 +322,14 @@ pub fn detail(v: &View, id: PaneId, w: f32, h: f32) -> El {
                 .gap(8.0)
                 .center_y()
                 .child(counts(d.added, d.removed).w(158.0))
-                .child(label(crate::tn!("git.pr.commits", d.commits), 12.0, pal.dim)),
+                .child(label(crate::tn!("git.pr.commits", d.commits), font::LABEL, pal.dim)),
         );
     if !d.body.trim().is_empty() {
         col = col
             .child(section(crate::t!("git.commit.description"), String::new()))
             .child(
                 text(d.body.trim().to_string())
-                    .font(ui(12.5, 400.0))
+                    .font(ui(font::LABEL, 400.0))
                     .color(color(pal.dim))
                     .max_lines(14)
                     .max_w(720.0),

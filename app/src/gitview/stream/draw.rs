@@ -1,5 +1,6 @@
 //! Drawing the stream: the file headers over their hunks, and a commit's files read only.
 
+use crate::chrome::tokens::font;
 use std::collections::HashSet;
 
 use rune::{El, Tx, WheelEvent, el, row};
@@ -94,21 +95,21 @@ pub fn file_head(
                 .shrink()
                 .child(
                     rune::text(dir)
-                        .font(mono(12.5, 400.0))
+                        .font(mono(font::LABEL, 400.0))
                         .color(color(pal.faint))
                         .truncate_head()
                         .shrink(),
                 )
                 .child(
                     rune::text(name)
-                        .font(mono(12.5, 500.0))
+                        .font(mono(font::LABEL, 500.0))
                         .color(color(pal.fg))
                         .max_lines(1),
                 ),
         )
         .children(lines.map(|(a, r)| counts(a, r)))
         .child(el().grow(1.0))
-        .children(note.map(|n| label(n, 11.5, pal.faint)))
+        .children(note.map(|n| label(n, font::CAPTION, pal.faint)))
 }
 
 /// The stream of Changes in `w` × `h`.
@@ -221,7 +222,7 @@ pub fn view(v: &View, id: PaneId, w: f32, h: f32) -> El {
                     .px(40.0)
                     .center_y()
                     .on_press(press)
-                    .child(label(what, 11.5, p().faint))
+                    .child(label(what, font::CAPTION, p().faint))
             }
             SRow::Hunk(_, hi) => {
                 let Some(d) = v.diffs.get(&key_of(f)) else { continue };

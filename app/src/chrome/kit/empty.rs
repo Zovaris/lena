@@ -4,6 +4,7 @@
 //! its action). The panel's key row does not repeat the state's buttons. While the panel still
 //! reads what it shows, [`loading`] takes the head's place.
 
+use crate::chrome::tokens::font;
 use rune::{El, Icon, ScrollSpec, icon, row, text};
 
 use crate::chrome::{icons, ui};
@@ -21,13 +22,13 @@ pub fn head(key: &'static str, glyph: &'static Icon, title: &str, body: &str) ->
         .child(icon(glyph, 20.0).color(color(p().dim)).icon_stroke_scale(0.875))
         .child(
             text(title.to_string())
-                .font(ui(15.0, 600.0))
+                .font(ui(font::TITLE, 600.0))
                 .color(color(p().fg))
                 .pt(6.0),
         )
         .child(
             text(body.to_string())
-                .font(ui(12.5, 400.0))
+                .font(ui(font::LABEL, 400.0))
                 .color(color(p().dim))
                 .wrap()
                 .w_full()
@@ -62,7 +63,7 @@ pub fn loading(key: &'static str, what: &str) -> El {
         )
         .child(
             text(what.to_string())
-                .font(ui(12.5, 400.0))
+                .font(ui(font::LABEL, 400.0))
                 .color(color(p().faint))
                 .max_lines(1),
         )

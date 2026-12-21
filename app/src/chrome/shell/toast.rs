@@ -5,6 +5,7 @@
 //! pointer over them holds them, and while it is there Return goes to the newest one's tab and
 //! Escape dismisses it. A press on one goes to its tab.
 
+use crate::chrome::tokens::{font, radius};
 use std::time::{Duration, Instant};
 
 use rune::{El, Tx, icon, row, text};
@@ -280,7 +281,7 @@ fn card(toast: &Toast) -> El {
         .h(H)
         .px(12.0)
         .gap(10.0)
-        .radius(8.0)
+        .radius(radius::MD)
         .center_y()
         .fill(color(pal.raised))
         .border(1.0, color(pal.line2))
@@ -307,7 +308,7 @@ fn card(toast: &Toast) -> El {
                         .center_y()
                         .child(
                             text(toast.title.clone())
-                                .font(ui(13.0, 600.0))
+                                .font(ui(font::BODY, 600.0))
                                 .color(color(pal.fg))
                                 .max_lines(1)
                                 .grow(1.0)
@@ -315,7 +316,7 @@ fn card(toast: &Toast) -> El {
                         )
                         .child(
                             text(toast.tab.clone())
-                                .font(mono(11.0, 400.0))
+                                .font(mono(font::CAPTION, 400.0))
                                 .color(color(pal.faint))
                                 .max_lines(1)
                                 .shrink(),
@@ -323,7 +324,7 @@ fn card(toast: &Toast) -> El {
                 )
                 .child(
                     text(toast.body.clone())
-                        .font(ui(12.0, 400.0))
+                        .font(ui(font::LABEL, 400.0))
                         .color(color(pal.dim))
                         .max_lines(1),
                 ),

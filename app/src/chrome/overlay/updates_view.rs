@@ -2,6 +2,7 @@
 //! Updates…" button and what the check found; for a newer release its notes and the "Install
 //! and Restart" button, then the install's progress or why it failed.
 
+use crate::chrome::tokens::font;
 use rune::{El, Tx, row, text};
 
 use crate::State;
@@ -106,20 +107,20 @@ fn version_row(s: &State) -> El {
                 .gap(2.0)
                 .child(
                     text(crate::t!("settings.updates.version", version = update::VERSION))
-                        .font(ui(13.0, 400.0))
+                        .font(ui(font::BODY, 400.0))
                         .color(color(p().fg)),
                 )
                 .child(
                     text(line)
                         .key("update-status")
-                        .font(ui(11.5, 400.0))
+                        .font(ui(font::CAPTION, 400.0))
                         .color(color(ink))
                         .max_lines(3),
                 )
                 .children(log.into_iter().enumerate().map(|(i, l)| {
                     text(l)
                         .key(format!("update-log-{i}"))
-                        .font(mono(10.5, 400.0))
+                        .font(mono(font::CAPTION, 400.0))
                         .color(color(p().faint))
                         .max_lines(1)
                 })),
@@ -146,9 +147,9 @@ pub fn notes(release: &update::Release) -> El {
         .gap(3.0)
         .children(lines.into_iter().enumerate().map(|(i, l)| {
             let (font, ink) = if l.heading {
-                (ui(12.0, 600.0), p().fg)
+                (ui(font::LABEL, 600.0), p().fg)
             } else {
-                (ui(12.0, 400.0), p().dim)
+                (ui(font::LABEL, 400.0), p().dim)
             };
             text(l.text)
                 .key(format!("update-note-{i}"))
@@ -163,7 +164,7 @@ pub fn notes(release: &update::Release) -> El {
         .gap(6.0)
         .child(
             text(crate::t!("update.notes.title", tag = release.tag))
-                .font(ui(12.0, 600.0))
+                .font(ui(font::LABEL, 600.0))
                 .color(color(p().fg)),
         )
         .child(

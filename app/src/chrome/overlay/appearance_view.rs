@@ -4,6 +4,7 @@
 //! ligatures with a live sample), and the window (its opacity, the blur behind it and the
 //! translucent bars).
 
+use crate::chrome::tokens::{font, radius};
 use rune::{El, el, icon, row, text};
 
 use crate::State;
@@ -92,7 +93,7 @@ fn mini_window(pal: &Palette, w: f32, h: f32) -> El {
     row()
         .w(w)
         .h(h)
-        .radius(6.0)
+        .radius(radius::MD)
         .clip_rounded(6.0)
         .fill(color(pal.bg))
         .border(1.0, color(pal.line2))
@@ -122,7 +123,7 @@ fn modes(s: &State) -> El {
                 row()
                     .w(TILE_W)
                     .h(TILE_H)
-                    .radius(6.0)
+                    .radius(radius::MD)
                     .clip_rounded(6.0)
                     .child(half(light, false))
                     .child(half(dark, true))
@@ -139,7 +140,7 @@ fn modes(s: &State) -> El {
             .child(ringed(preview, on, 6.0))
             .child(
                 text(a.label())
-                    .font(ui(11.5, if on { 600.0 } else { 400.0 }))
+                    .font(ui(font::CAPTION, if on { 600.0 } else { 400.0 }))
                     .color(color(if on { p().fg } else { p().dim })),
             )
     };
@@ -156,14 +157,14 @@ fn themes(s: &State) -> El {
     let card = |t: Theme| {
         let on = s.settings.theme == t;
         let pal = t.palette(light);
-        let mono = || crate::chrome::mono(11.0, 400.0);
+        let mono = || crate::chrome::mono(font::CAPTION, 400.0);
         let span = |t: &'static str, c| text(t).font(mono()).color(color(c)).max_lines(1);
         let line = |parts: Vec<El>| row().children(parts);
         let swatches = |range: std::ops::Range<usize>| {
             row()
                 .w_full()
                 .gap(3.0)
-                .children(range.map(|i| el().grow(1.0).w(0.0).h(7.0).radius(2.0).fill(color(pal.ansi[i]))))
+                .children(range.map(|i| el().grow(1.0).w(0.0).h(7.0).radius(radius::SM).fill(color(pal.ansi[i]))))
         };
         let preview = rune::col()
             .w_full()
@@ -188,10 +189,10 @@ fn themes(s: &State) -> El {
             .center_y()
             .fill(color(pal.bar))
             .border_sides([1.0, 0.0, 0.0, 0.0], color(pal.line))
-            .child(el().w(10.0).h(10.0).radius(5.0).fill(color(pal.accent)))
+            .child(el().w(10.0).h(10.0).radius(radius::pill(10.0)).fill(color(pal.accent)))
             .child(
                 text(t.label())
-                    .font(ui(12.5, 600.0))
+                    .font(ui(font::LABEL, 600.0))
                     .color(color(pal.fg))
                     .max_lines(1)
                     .grow(1.0)
@@ -200,7 +201,7 @@ fn themes(s: &State) -> El {
             .children(on.then(|| icon(&icons::CIRCLE_CHECK, 15.0).color(color(crate::theme::chrome().brand))));
         let body = rune::col()
             .w_full()
-            .radius(8.0)
+            .radius(radius::MD)
             .clip_rounded(8.0)
             .border(1.0, color(pal.line2))
             .child(preview)
@@ -313,7 +314,7 @@ fn fonts(s: &State) -> El {
         .h(CONTROL_H)
         .px(10.0)
         .center()
-        .radius(6.0)
+        .radius(radius::MD)
         .fill(color(p().bg))
         .border(1.0, color(p().line))
         .child(
@@ -361,7 +362,7 @@ fn window(s: &State) -> El {
     );
     let value = text(crate::t!("settings.opacity.value", percent = percent))
         .key("opacity-value")
-        .font(crate::chrome::mono(12.0, 400.0))
+        .font(crate::chrome::mono(font::LABEL, 400.0))
         .color(color(p().dim))
         .max_lines(1);
     let opacity = setting(

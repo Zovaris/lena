@@ -1,6 +1,7 @@
 //! The pieces the git view's layouts share: text in the UI and diff fonts, icons, line numbers,
 //! a diff line with its changed words marked, and a hunk's header with what Space does there.
 
+use crate::chrome::tokens::{font, radius};
 use rune::{El, Icon, el, icon, row, text};
 
 use super::git::{Kind, Line};
@@ -9,7 +10,7 @@ use crate::chrome::{mono, ui};
 use crate::theme::{Rgb, color, p};
 
 /// The diff's font size and line height: the terminal's, as the design asks.
-pub const CODE: f32 = 12.5;
+pub const CODE: f32 = crate::chrome::tokens::font::LABEL;
 pub const LINE: f32 = 19.0;
 /// Width of one character of the diff's monospace text.
 pub const CHAR_W: f32 = CODE * 0.6;
@@ -37,7 +38,10 @@ pub fn code(s: impl Into<String>, ink: Rgb) -> El {
 }
 
 pub fn small_code(s: impl Into<String>, ink: Rgb) -> El {
-    text(s.into()).font(mono(11.5, 400.0)).color(color(ink)).max_lines(1)
+    text(s.into())
+        .font(mono(font::CAPTION, 400.0))
+        .color(color(ink))
+        .max_lines(1)
 }
 
 pub fn glyph(g: &'static Icon, size: f32, ink: Rgb) -> El {
@@ -110,7 +114,11 @@ pub fn content(line: &Line, ink: Rgb, mark: Option<Rgb>) -> El {
             if a > 0 {
                 r = r.child(code(shown(&t[..a]), ink));
             }
-            r = r.child(code(shown(&t[a..b]), ink).fill(color(mark).alpha(0.30)).radius(2.0));
+            r = r.child(
+                code(shown(&t[a..b]), ink)
+                    .fill(color(mark).alpha(0.30))
+                    .radius(radius::SM),
+            );
             if b < t.len() {
                 r = r.child(code(shown(&t[b..]), ink));
             }
@@ -210,7 +218,7 @@ pub fn hunk_header(base: El, header: &str, lit: bool, offer: Offer) -> El {
                 row()
                     .gap(10.0)
                     .center_y()
-                    .child(strong(crate::tn!("git.hunk.lines-selected", n), 11.5, p().fg))
+                    .child(strong(crate::tn!("git.hunk.lines-selected", n), font::CAPTION, p().fg))
                     .child(hint(
                         "space",
                         if staged {

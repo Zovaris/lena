@@ -1,5 +1,6 @@
 //! The parts of the pane's caption the git view fills in.
 
+use crate::chrome::tokens::{font, radius};
 use rune::{El, el, row, text};
 
 use crate::State;
@@ -26,7 +27,7 @@ pub fn caption(v: &View, id: PaneId, focused: bool) -> Option<(Vec<El>, Vec<El>)
         .branch
         .clone()
         .unwrap_or_else(|| crate::t!("git.caption.detached", oid = st.oid));
-    let mono12 = |s: String, ink: Rgb| text(s).font(mono(12.0, 400.0)).color(color(ink)).max_lines(1);
+    let mono12 = |s: String, ink: Rgb| text(s).font(mono(font::LABEL, 400.0)).color(color(ink)).max_lines(1);
     let mut left = vec![mono12(branch, if focused { pal.fg } else { pal.dim }).key(format!("caption-branch-{id}"))];
     if st.ahead > 0 {
         left.push(
@@ -49,7 +50,7 @@ pub fn caption(v: &View, id: PaneId, focused: bool) -> Option<(Vec<El>, Vec<El>)
     match &st.upstream {
         Some(up) => left.push(
             text(up.clone())
-                .font(mono(12.0, 400.0))
+                .font(mono(font::LABEL, 400.0))
                 .color(color(pal.faint))
                 .truncate_head()
                 .shrink(),
@@ -108,7 +109,7 @@ pub fn caption(v: &View, id: PaneId, focused: bool) -> Option<(Vec<El>, Vec<El>)
                         .color(color(pal.faint))
                         .looping(rune::LoopSpec::rotation(1.0)),
                 )
-                .child(label(super::busy_word(busy), 11.5, soft)),
+                .child(label(super::busy_word(busy), font::CAPTION, soft)),
         );
     }
     if v.mode == Mode::Changes {
@@ -120,7 +121,7 @@ pub fn caption(v: &View, id: PaneId, focused: bool) -> Option<(Vec<El>, Vec<El>)
             el().key(format!("git-layout-{id}"))
                 .size(20.0, 18.0)
                 .center()
-                .radius(4.0)
+                .radius(radius::SM)
                 .hover(color(pal.raised))
                 .role("button")
                 .label(name)

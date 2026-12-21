@@ -1,11 +1,12 @@
 //! The processes and the listening ports: the table's header, rows and empty states.
 
 use super::*;
+use crate::chrome::tokens::{font, radius};
 
 /// A column header: its label, bold with an arrow while the table sorts by it.
 pub(super) fn header(key: &'static str, label: &'static str, on: bool, w: Option<f32>, right: bool) -> El {
     let label_el = text(if on { format!("{label} ↓") } else { label.to_string() })
-        .font(ui(12.0, if on { 600.0 } else { 400.0 }))
+        .font(ui(font::LABEL, if on { 600.0 } else { 400.0 }))
         .color(color(if on { p().fg } else { p().dim }))
         .max_lines(1);
     let cell = row().key(key).h(28.0).center_y().child(label_el);
@@ -21,7 +22,7 @@ pub(super) fn number(v: String, w: f32, ink: Rgb) -> El {
     row()
         .w(w)
         .justify_end()
-        .child(text(v).font(mono(12.0, 400.0)).color(color(ink)).max_lines(1))
+        .child(text(v).font(mono(font::LABEL, 400.0)).color(color(ink)).max_lines(1))
 }
 
 /// The tab that started a process: its icon and title.
@@ -42,7 +43,7 @@ pub(super) fn tab_cell(s: &State, tab: Option<usize>, ink: Rgb) -> El {
     cell.child(icon(glyph, 13.0).color(color(p().faint)).icon_stroke_scale(0.875))
         .child(
             text(crate::chrome::label(t))
-                .font(ui(12.5, 400.0))
+                .font(ui(font::LABEL, 400.0))
                 .color(color(ink))
                 .truncate()
                 .shrink(),
@@ -57,7 +58,7 @@ pub(super) fn empty(key: &'static str, says: String) -> El {
         .h(40.0)
         .px(14.0)
         .center_y()
-        .child(text(says).font(ui(12.5, 400.0)).color(color(p().dim)))
+        .child(text(says).font(ui(font::LABEL, 400.0)).color(color(p().dim)))
 }
 
 pub(super) fn processes(s: &State, id: PaneId, w: f32) -> El {
@@ -143,7 +144,7 @@ pub(super) fn processes(s: &State, id: PaneId, w: f32) -> El {
                 .child(
                     row().grow(1.2).flex_basis(0.0).min_w(0.0).child(
                         text(proc.name.clone())
-                            .font(mono(12.5, 400.0))
+                            .font(mono(font::LABEL, 400.0))
                             .color(color(strong))
                             .truncate()
                             .shrink(),
@@ -153,7 +154,7 @@ pub(super) fn processes(s: &State, id: PaneId, w: f32) -> El {
                 .children(wide.then(|| {
                     row().w(84.0).child(
                         text(proc.user.clone())
-                            .font(mono(12.0, 400.0))
+                            .font(mono(font::LABEL, 400.0))
                             .color(color(soft))
                             .truncate()
                             .shrink(),
@@ -301,7 +302,7 @@ pub(super) fn port_row(s: &State, id: PaneId, port: &Port, wide: bool) -> El {
     let number_el = {
         let n = row().w(60.0).justify_end().child(
             text(port.port.to_string())
-                .font(mono(12.5, 600.0))
+                .font(mono(font::LABEL, 600.0))
                 .color(color(strong))
                 .max_lines(1),
         );
@@ -321,7 +322,7 @@ pub(super) fn port_row(s: &State, id: PaneId, port: &Port, wide: bool) -> El {
         el().key(format!("port-open-{}-{}", port.pid, port.port))
             .w(26.0)
             .h(22.0)
-            .radius(6.0)
+            .radius(radius::MD)
             .center()
             .hover(color(p().hover))
             .label(crate::t!("sysmon.open-url", url = url))
@@ -348,14 +349,16 @@ pub(super) fn port_row(s: &State, id: PaneId, port: &Port, wide: bool) -> El {
         })
         .child(number_el)
         .child(
-            row()
-                .w(32.0)
-                .child(text(port.proto.label()).font(mono(11.5, 400.0)).color(color(faint))),
+            row().w(32.0).child(
+                text(port.proto.label())
+                    .font(mono(font::CAPTION, 400.0))
+                    .color(color(faint)),
+            ),
         )
         .children(wide.then(|| {
             row().w(120.0).child(
                 text(port.addr.clone())
-                    .font(mono(12.0, 400.0))
+                    .font(mono(font::LABEL, 400.0))
                     .color(color(soft))
                     .truncate()
                     .shrink(),
@@ -370,12 +373,16 @@ pub(super) fn port_row(s: &State, id: PaneId, port: &Port, wide: bool) -> El {
                 .center_y()
                 .child(
                     text(port.name.clone())
-                        .font(mono(12.5, 400.0))
+                        .font(mono(font::LABEL, 400.0))
                         .color(color(strong))
                         .truncate()
                         .shrink(),
                 )
-                .child(text(port.pid.to_string()).font(mono(12.0, 400.0)).color(color(faint))),
+                .child(
+                    text(port.pid.to_string())
+                        .font(mono(font::LABEL, 400.0))
+                        .color(color(faint)),
+                ),
         )
         .child(tab_cell(s, owner, soft))
         .child(number(

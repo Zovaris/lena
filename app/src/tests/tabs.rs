@@ -128,23 +128,27 @@ fn a_crowded_top_tab_shows_its_title_once_in_the_preview_card() {
 #[test]
 fn the_top_tabs_fit_the_room_they_have() {
     use chrome::tabbar::{TAB_MIN, fit};
-    assert_eq!(fit(&[120.0; 3], 1, 1000.0), (0, 3, None), "all fit at their own width");
-    let (first, shown, widths) = fit(&[150.0; 20], 0, 800.0);
+    assert_eq!(
+        fit(&[120.0; 3], &[], 1, 1000.0),
+        (0, 3, None),
+        "all fit at their own width"
+    );
+    let (first, shown, widths) = fit(&[150.0; 20], &[], 0, 800.0);
     assert_eq!(first, 0);
     assert!(shown > 1 && shown < 20);
     assert!(widths.unwrap().iter().all(|&w| w >= TAB_MIN));
-    let (first, shown, _) = fit(&[150.0; 20], 15, 800.0);
+    let (first, shown, _) = fit(&[150.0; 20], &[], 15, 800.0);
     assert!(first <= 15 && 15 < first + shown, "the active tab is shown");
-    let (first, shown, _) = fit(&[150.0; 20], 19, 800.0);
+    let (first, shown, _) = fit(&[150.0; 20], &[], 19, 800.0);
     assert_eq!(first + shown, 20, "the run ends at the last tab");
-    assert_eq!(fit(&[150.0; 5], 3, 10.0).1, 1, "at least the active tab");
+    assert_eq!(fit(&[150.0; 5], &[], 3, 10.0).1, 1, "at least the active tab");
 }
 
 #[test]
 fn the_active_tab_keeps_its_title_while_the_others_shrink() {
     use chrome::tabbar::{TAB_MAX, TAB_MIN, fit};
     // Six tabs that would each take 180 points share 800.
-    let (first, shown, widths) = fit(&[180.0; 6], 2, 800.0);
+    let (first, shown, widths) = fit(&[180.0; 6], &[], 2, 800.0);
     let widths = widths.unwrap();
     assert_eq!((first, shown), (0, 6));
     assert_eq!(widths[2], 180.0, "the active tab is not cut");
@@ -152,15 +156,36 @@ fn the_active_tab_keeps_its_title_while_the_others_shrink() {
         assert!(*w < 180.0 && *w >= TAB_MIN, "tab {i} shrinks first: {w}");
     }
     // A short title takes no more than it needs, and leaves the rest to the long ones.
-    let (_, _, widths) = fit(&[260.0, 100.0, 260.0, 260.0, 260.0], 0, 800.0);
+    let (_, _, widths) = fit(&[260.0, 100.0, 260.0, 260.0, 260.0], &[], 0, 800.0);
     let widths = widths.unwrap();
     assert_eq!(widths[0], TAB_MAX, "the active tab up to the most a tab takes");
     assert_eq!(widths[1], TAB_MIN);
     assert!(widths[2] > TAB_MIN && widths[2] == widths[4]);
     // Crowded past the overflow button, the active tab still keeps its width.
-    let (first, shown, widths) = fit(&[190.0; 20], 12, 800.0);
+    let (first, shown, widths) = fit(&[190.0; 20], &[], 12, 800.0);
     assert!(first <= 12 && 12 < first + shown && shown < 20);
     assert_eq!(widths.unwrap()[12 - first], 190.0);
+}
+
+#[test]
+fn an_agent_tab_keeps_its_title_before_the_active_tab_does() {
+    use chrome::tabbar::{TAB_MIN, fit};
+    // Four tabs, two of them agents that need 150 points to show their name beside their time.
+    let natural = [180.0, 200.0, 200.0, 180.0];
+    let mins = [TAB_MIN, 150.0, 150.0, TAB_MIN];
+    let (first, shown, widths) = fit(&natural, &mins, 0, 560.0);
+    let widths = widths.unwrap();
+    assert_eq!((first, shown), (0, 4), "they all still fit");
+    assert!(
+        widths[1] >= 150.0 && widths[2] >= 150.0,
+        "the agents keep their names: {widths:?}"
+    );
+    assert!(
+        widths[0] < 180.0 && widths[0] >= TAB_MIN,
+        "the active tab gave up its width: {widths:?}"
+    );
+    let total: f32 = widths.iter().sum::<f32>() + 3.0 * 2.0;
+    assert!(total <= 560.0 + 0.01, "{total}");
 }
 
 #[test]

@@ -3,6 +3,7 @@
 //! by characters and V by lines (Shift with an arrow starts one too), y or Return copies it and
 //! Escape leaves. The selection is the pane's own, drawn as a mouse selection is.
 
+use crate::chrome::tokens::radius;
 use rune::{Align, El, Key, KeyEvent, Side, row, text};
 
 use crate::chrome::{PAD_X, PAD_Y};
@@ -183,7 +184,7 @@ pub fn view(pane: &Pane, origin: (f32, f32), width: f32) -> Option<El> {
             .h(22.0)
             .px(8.0)
             .center_y()
-            .radius(6.0)
+            .radius(radius::MD)
             .fill(color(p().bar))
             .border(1.0, color(p().line))
             .child(text(hint).font(crate::tab::style()).color(color(p().dim))),

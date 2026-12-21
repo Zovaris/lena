@@ -13,6 +13,7 @@ mod files;
 mod history;
 mod overlay;
 
+use crate::chrome::tokens::font;
 pub use caption::caption;
 use commit::*;
 use diff::*;
@@ -203,7 +204,7 @@ fn stream_layout(v: &View, id: PaneId, w: f32, h: f32) -> El {
             } else {
                 message.lines().next().unwrap_or("").to_string()
             })
-            .font(ui(12.5, 400.0))
+            .font(ui(font::LABEL, 400.0))
             .color(color(if message.is_empty() { p().faint } else { p().fg }))
             .max_lines(1),
         )

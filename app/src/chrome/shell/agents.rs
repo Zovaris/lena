@@ -3,6 +3,7 @@
 //! agent with a click that goes to its pane. All of it reads the activity tracker's runs (see
 //! `activity`), so it draws nothing while no agent has run.
 
+use crate::chrome::tokens::{font, radius};
 use std::time::Instant;
 
 use rune::{El, el, icon, row, text};
@@ -65,7 +66,13 @@ pub fn line_text(run: &Run, folder: Option<&str>, now: Instant) -> String {
 /// The mark after a run: a spinner while it works, an amber dot while it waits, a green or red
 /// dot for an end not yet seen.
 pub fn mark(run: &Run, key: String) -> Option<El> {
-    let dot = |c| el().key(key.clone()).w(7.0).h(7.0).radius(3.5).fill(color(c));
+    let dot = |c| {
+        el().key(key.clone())
+            .w(7.0)
+            .h(7.0)
+            .radius(radius::pill(7.0))
+            .fill(color(c))
+    };
     match run.state {
         AgentState::Working => Some(
             icon(&icons::LOADER_CIRCLE, 12.0)
@@ -143,14 +150,14 @@ pub fn section(s: &State) -> Option<El> {
         )
         .child(
             text(crate::t!("agents.title"))
-                .font(ui(13.0, 600.0))
+                .font(ui(font::BODY, 600.0))
                 .color(color(p().fg))
                 .max_lines(1),
         )
         .child(el().grow(1.0))
         .child(
             text(entries.len().to_string())
-                .font(ui(12.0, 400.0))
+                .font(ui(font::LABEL, 400.0))
                 .color(color(p().faint)),
         );
     let rows = entries.into_iter().map(|e| {
@@ -164,21 +171,24 @@ pub fn section(s: &State) -> Option<El> {
             .child(el().w(12.0).center().child(lead))
             .child(
                 text(run.name.clone())
-                    .font(ui(13.0, 500.0))
+                    .font(ui(font::BODY, 500.0))
                     .color(color(p().fg))
                     .max_lines(1),
             )
             .child(
                 text(state_text(&run, now))
-                    .font(ui(12.0, 400.0))
+                    .font(ui(font::LABEL, 400.0))
                     .color(color(ink(&run)))
                     .max_lines(1)
                     .shrink(),
             )
             .child(el().grow(1.0))
-            .children(
-                time_text(&run, now).map(|t| text(t).font(mono(12.0, 400.0)).color(color(p().faint)).max_lines(1)),
-            );
+            .children(time_text(&run, now).map(|t| {
+                text(t)
+                    .font(mono(font::LABEL, 400.0))
+                    .color(color(p().faint))
+                    .max_lines(1)
+            }));
         let second = [run.task.clone(), Some(at)]
             .into_iter()
             .flatten()
@@ -191,14 +201,14 @@ pub fn section(s: &State) -> Option<El> {
             .px(6.0)
             .py(5.0)
             .gap(2.0)
-            .radius(6.0)
+            .radius(radius::MD)
             .hover(color(p().hover))
             .label(crate::t!("agents.go-to", agent = run.name))
             .on_press(crate::chrome::ask(Intent::FocusPane(tab, pane)))
             .child(first)
             .child(
                 text(second)
-                    .font(mono(11.5, 400.0))
+                    .font(mono(font::CAPTION, 400.0))
                     .color(color(p().faint))
                     .max_lines(1)
                     .ml(20.0),

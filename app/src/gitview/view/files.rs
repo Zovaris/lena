@@ -1,5 +1,6 @@
 //! The file column of the list layout: the staged and changed files, in folders when wide.
 
+use crate::chrome::tokens::{font, radius};
 use rune::{El, Tx, WheelEvent, el, row, text};
 
 use crate::State;
@@ -92,7 +93,11 @@ pub(super) fn files(v: &View, id: PaneId, w: f32, h: f32) -> El {
             true
         });
     if !v.loaded {
-        col = col.child(label(crate::t!("git.state.reading"), 12.0, p().faint).px(12.0).pt(12.0));
+        col = col.child(
+            label(crate::t!("git.state.reading"), font::LABEL, p().faint)
+                .px(12.0)
+                .pt(12.0),
+        );
     }
     let inner = w - 8.0;
     for entry in list.iter().skip(top).take(fit) {
@@ -118,15 +123,15 @@ pub(super) fn files(v: &View, id: PaneId, w: f32, h: f32) -> El {
                     .px(6.0)
                     .gap(6.0)
                     .center_y()
-                    .child(strong(title, 12.0, p().fg))
-                    .child(label(n.to_string(), 11.5, p().faint))
+                    .child(strong(title, font::LABEL, p().fg))
+                    .child(label(n.to_string(), font::CAPTION, p().faint))
                     .child(el().grow(1.0))
                     .child(
-                        label(action, 11.5, p().dim)
+                        label(action, font::CAPTION, p().dim)
                             .key(format!("{key}-all"))
                             .px(4.0)
                             .h(20.0)
-                            .radius(4.0)
+                            .radius(radius::SM)
                             .hover(color(p().hover))
                             .role("button")
                             .on_press(move |s: &mut State| with(s, id, |v| v.stage_all(!staged))),
@@ -159,14 +164,14 @@ pub(super) fn file_row(v: &View, id: PaneId, i: usize, w: f32, focused: bool, fo
         .child(code(shown_letter(f.letter).to_string(), letter_ink(f.letter)).w(CHAR_W * 1.4))
         .child(
             text(name.to_string())
-                .font(ui(12.5, 400.0))
+                .font(ui(font::LABEL, 400.0))
                 .color(color(p().fg))
                 .max_lines(1)
                 .shrink(),
         )
         .children(dir.filter(|_| folders).map(|d| {
             text(d.to_string())
-                .font(ui(11.5, 400.0))
+                .font(ui(font::CAPTION, 400.0))
                 .color(color(p().faint))
                 .truncate_head()
                 .shrink()

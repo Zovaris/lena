@@ -2,7 +2,7 @@
 
 use rune::{Family, TextStyle};
 
-const UI_FAMILY: &str = "System Font, .SF NS, Helvetica Neue";
+use super::tokens::UI_FAMILY;
 
 /// The system UI face at `size` and `weight`.
 pub fn ui(size: f32, weight: f32) -> TextStyle {

@@ -2,6 +2,7 @@
 //! same height, radius and label placement wherever it is drawn: a label is centered on both
 //! axes, a keycap sits on the label's middle, and a field is as tall as a button beside it.
 
+use crate::chrome::tokens::{font, radius};
 use rune::{El, Icon, el, icon, row, text};
 
 use crate::chrome::{mono, ui};
@@ -11,12 +12,12 @@ use crate::theme::{color, p};
 pub const CONTROL_H: f32 = 26.0;
 /// The corner radius they share; a segment inside a segmented control is inset by
 /// [`SEGMENT_INSET`] and rounded by the difference, so the two curves stay parallel.
-pub const RADIUS: f32 = 6.0;
+pub const RADIUS: f32 = crate::chrome::tokens::radius::MD;
 pub const SEGMENT_INSET: f32 = 2.0;
 /// A keycap's height inside a control.
 pub const KEYCAP_H: f32 = 16.0;
 /// The label's size in a control.
-pub const LABEL: f32 = 12.0;
+pub const LABEL: f32 = crate::chrome::tokens::font::LABEL;
 
 /// How a button stands out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -143,9 +144,9 @@ fn keycap_on(k: String, on_primary: bool) -> El {
         .min_w(KEYCAP_H)
         .h(KEYCAP_H)
         .center()
-        .radius(4.0)
+        .radius(radius::SM)
         .border(1.0, color(line).alpha(if on_primary { 0.5 } else { 1.0 }))
-        .child(text(k).font(mono(10.5, 400.0)).color(color(ink)).max_lines(1));
+        .child(text(k).font(mono(font::CAPTION, 400.0)).color(color(ink)).max_lines(1));
     if on_primary { cap } else { cap.fill(color(pal.hover)) }
 }
 
@@ -153,7 +154,7 @@ fn keycap_on(k: String, on_primary: bool) -> El {
 pub fn hint(k: impl Into<String>, what: impl Into<String>) -> El {
     row().gap(6.0).center_y().child(keycap(k)).child(
         text(what.into())
-            .font(ui(11.5, 400.0))
+            .font(ui(font::CAPTION, 400.0))
             .color(color(p().dim))
             .max_lines(1),
     )
@@ -208,10 +209,11 @@ pub fn segmented(key: impl Into<String>, segments: Vec<Segment>) -> El {
                     .color(color(ink))
                     .max_lines(1),
             )
-            .children(
-                s.count
-                    .map(|n| text(n.to_string()).font(ui(11.0, 400.0)).color(color(pal.faint))),
-            );
+            .children(s.count.map(|n| {
+                text(n.to_string())
+                    .font(ui(font::CAPTION, 400.0))
+                    .color(color(pal.faint))
+            }));
         seg = if s.on {
             seg.fill(color(pal.raised))
         } else {
@@ -251,10 +253,10 @@ pub fn command(key: impl Into<String>, cmd: &str, copy: El) -> El {
         .radius(RADIUS)
         .fill(color(pal.bg))
         .border(1.0, color(pal.line2))
-        .child(text("$").font(mono(12.5, 400.0)).color(color(pal.faint)))
+        .child(text("$").font(mono(font::LABEL, 400.0)).color(color(pal.faint)))
         .child(
             text(cmd.to_string())
-                .font(mono(12.5, 400.0))
+                .font(mono(font::LABEL, 400.0))
                 .color(color(pal.fg))
                 .max_lines(1)
                 .shrink()
@@ -268,7 +270,7 @@ pub fn icon_button(key: &'static str, label: &'static str, glyph: &'static Icon)
     el().key(key)
         .w(28.0)
         .h(28.0)
-        .radius(6.0)
+        .radius(radius::MD)
         .center()
         .hover(color(p().hover))
         .no_window_drag()
@@ -287,16 +289,17 @@ pub fn icon_box(glyph: El) -> El {
 pub fn switch(on: bool) -> El {
     let pal = p();
     let chrome = crate::theme::chrome();
-    let knob = el().w(14.0).h(14.0).radius(7.0).fill(color(chrome.knob)).shadow(
-        1.0,
-        2.0,
-        rune::Color::srgb_u8(0, 0, 0).alpha(0.3),
-    );
+    let knob = el()
+        .w(14.0)
+        .h(14.0)
+        .radius(radius::pill(14.0))
+        .fill(color(chrome.knob))
+        .shadow(1.0, 2.0, rune::Color::srgb_u8(0, 0, 0).alpha(0.3));
     row()
         .w(32.0)
         .h(18.0)
         .padding(1.0)
-        .radius(9.0)
+        .radius(radius::LG)
         .motion(crate::chrome::layer::motion::SWITCH)
         .fill(color(if on { chrome.track } else { pal.raised }))
         .border(1.0, color(if on { chrome.track } else { pal.line2 }))
@@ -323,7 +326,7 @@ pub fn slider(
     let chrome = crate::theme::chrome();
     let value = value.clamp(0.0, 1.0);
     let room = SLIDER_W - KNOB;
-    let rail = |w: f32, c| el().w(w).h(4.0).radius(2.0).fill(color(c));
+    let rail = |w: f32, c| el().w(w).h(4.0).radius(radius::pill(4.0)).fill(color(c));
     let knob = el()
         .absolute(room * value, 0.0)
         .w(KNOB)

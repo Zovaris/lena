@@ -6,6 +6,7 @@
 //! pane and a double press zooms it. The setting "Pane captions" hides them; then the panes that do
 //! not have focus dim instead.
 
+use crate::chrome::tokens::{font, radius};
 use rune::{El, el, icon, row, text};
 
 use crate::State;
@@ -54,10 +55,10 @@ fn row_view(pane: &Pane, rect: Rect, at: usize, of: usize, focused: bool, extra:
                 .key(format!("caption-waiting-{}", pane.id))
                 .gap(6.0)
                 .center_y()
-                .child(el().w(7.0).h(7.0).radius(3.5).fill(color(pal.warn)))
+                .child(el().w(7.0).h(7.0).radius(radius::pill(7.0)).fill(color(pal.warn)))
                 .child(
                     text(crate::t!("caption.waiting-for-you"))
-                        .font(mono(12.0, 400.0))
+                        .font(mono(font::LABEL, 400.0))
                         .color(color(pal.warn))
                         .max_lines(1),
                 ),
@@ -90,12 +91,17 @@ fn row_view(pane: &Pane, rect: Rect, at: usize, of: usize, focused: bool, extra:
         .clip_rounded(0.0)
         .label(crate::t!("chrome.focus-named", name = program))
         .child(icon(glyph(k), 13.0).color(color(glyph_ink)).icon_stroke_scale(0.875))
-        .child(text(program).font(mono(12.0, 700.0)).color(color(strong)).max_lines(1))
+        .child(
+            text(program)
+                .font(mono(font::LABEL, 700.0))
+                .color(color(strong))
+                .max_lines(1),
+        )
         .children(context.map(|c| {
             let ink: Rgb = if ssh { pal.ssh } else { soft };
             text(c)
                 .key(format!("caption-context-{id}"))
-                .font(mono(12.0, 400.0))
+                .font(mono(font::LABEL, 400.0))
                 .color(color(ink))
                 .truncate_head()
                 .shrink()
@@ -107,7 +113,7 @@ fn row_view(pane: &Pane, rect: Rect, at: usize, of: usize, focused: bool, extra:
         .child(
             text(format!("{at}/{of}"))
                 .key(format!("caption-position-{id}"))
-                .font(mono(12.0, 400.0))
+                .font(mono(font::LABEL, 400.0))
                 .color(color(soft))
                 .max_lines(1),
         )

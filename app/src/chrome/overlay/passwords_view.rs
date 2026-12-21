@@ -2,6 +2,7 @@
 //! optional host), and the saved labels with a button to forget each. A secret is typed into a
 //! masked field and never shown again. Also the hint offered at a password prompt.
 
+use crate::chrome::tokens::{font, radius};
 use rune::{Align, El, Side, el, icon, row, secret_input, text};
 
 use crate::State;
@@ -19,7 +20,7 @@ pub fn section(s: &State) -> El {
     let d = &s.vault.draft;
     let secret = boxed(
         "password-secret",
-        secret_input(&d.secret, ui(12.5, 400.0))
+        secret_input(&d.secret, ui(font::LABEL, 400.0))
             .key("password-secret-input")
             .grow(1.0)
             .color(color(p().fg))
@@ -58,7 +59,7 @@ pub fn section(s: &State) -> El {
         .center_y()
         .child(match &d.error {
             Some(why) => text(why.clone())
-                .font(ui(11.5, 400.0))
+                .font(ui(font::CAPTION, 400.0))
                 .color(color(p().warn))
                 .grow(1.0)
                 .shrink(),
@@ -128,19 +129,19 @@ fn line(i: usize, e: &Entry) -> El {
         )
         .child(
             text(e.label.clone())
-                .font(ui(12.5, 500.0))
+                .font(ui(font::LABEL, 500.0))
                 .color(color(p().fg))
                 .max_lines(1),
         )
         .child(
             text(e.host.clone().unwrap_or_default())
-                .font(ui(11.5, 400.0))
+                .font(ui(font::CAPTION, 400.0))
                 .color(color(p().faint))
                 .max_lines(1)
                 .shrink(),
         )
         .child(el().grow(1.0))
-        .child(text("••••••••").font(ui(11.0, 400.0)).color(color(p().faint)))
+        .child(text("••••••••").font(ui(font::CAPTION, 400.0)).color(color(p().faint)))
         .child(
             row_button(
                 format!("password-{i}-remove"),
@@ -162,7 +163,7 @@ pub fn hint_view(origin: (f32, f32), cursor: (u16, u16)) -> El {
         .h(22.0)
         .px(8.0)
         .gap(6.0)
-        .radius(11.0)
+        .radius(radius::LG)
         .center_y()
         .fill(color(p().bar))
         .border(1.0, color(p().line))
@@ -173,7 +174,7 @@ pub fn hint_view(origin: (f32, f32), cursor: (u16, u16)) -> El {
         .child(icon(&icons::KEY_ROUND, 11.0).color(color(p().faint)))
         .child(
             text(crate::t!("passwords.paste-saved"))
-                .font(ui(11.5, 400.0))
+                .font(ui(font::CAPTION, 400.0))
                 .color(color(p().dim)),
         )
         .child(keycap("⇧⌘K"))

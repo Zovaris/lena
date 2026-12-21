@@ -5,6 +5,7 @@
 //! tab or header to move there. The top strip holds the window buttons and moves the window.
 
 use crate::chrome::Surface;
+use crate::chrome::tokens::{font, radius};
 use rune::{El, el, icon, row, text, text_input};
 
 use crate::State;
@@ -23,6 +24,11 @@ const ROW_H: f32 = 30.0;
 const AGENT_ROW_H: f32 = 46.0;
 const PANE_H: f32 = 26.0;
 const GROUP_H: f32 = 26.0;
+/// Side of a row's close button.
+const CLOSE: f32 = 18.0;
+/// The sidebar's one horizontal step: the list's inset from its edges, and each row's padding
+/// inside that, so every row's trailing content ends `2 × PAD` in from the sidebar's edge.
+const PAD: f32 = 8.0;
 
 /// What a tab row carries while it is dragged: the tab's index.
 #[derive(Clone, Copy, Debug)]
@@ -54,7 +60,7 @@ pub fn view(s: &State) -> El {
         vec![
             rune::col()
                 .w_full()
-                .px(8.0)
+                .px(PAD)
                 .pt(2.0)
                 .children((0..s.tabs.len()).flat_map(|i| tab_rows(s, i, None))),
         ]
@@ -62,10 +68,10 @@ pub fn view(s: &State) -> El {
     let new_tab = row()
         .key("new-tab")
         .h(ROW_H)
-        .mx(8.0)
-        .px(8.0)
+        .mx(PAD)
+        .px(PAD)
         .gap(8.0)
-        .radius(6.0)
+        .radius(radius::MD)
         .center_y()
         .hover(color(p().hover))
         .label(crate::t!("sidebar.new-tab"))
@@ -73,7 +79,7 @@ pub fn view(s: &State) -> El {
         .child(icon_box(icon(&icons::PLUS, 14.0).color(color(p().faint))))
         .child(
             text(crate::t!("sidebar.new-tab"))
-                .font(ui(13.0, 400.0))
+                .font(ui(font::BODY, 400.0))
                 .color(color(p().faint))
                 .grow(1.0),
         )
@@ -116,7 +122,7 @@ fn footer() -> El {
         .key("sidebar-foot")
         .w_full()
         .h(40.0)
-        .px(8.0)
+        .px(PAD)
         .gap(2.0)
         .center_y()
         .child(run(
@@ -196,7 +202,7 @@ pub fn hint(pane: &Pane, origin: Option<&Origin>, grouped: bool) -> Option<Strin
 /// spinner while a command runs.
 fn group_marks(s: &State, id: GroupId, tabs: &[usize]) -> Vec<El> {
     let panes = || tabs.iter().flat_map(|&i| s.tabs[i].panes.iter());
-    let dot = |c, key: String| el().key(key).w(7.0).h(7.0).radius(3.5).fill(color(c));
+    let dot = |c, key: String| el().key(key).w(7.0).h(7.0).radius(radius::pill(7.0)).fill(color(c));
     let mut marks = Vec::new();
     if panes().any(|p| p.activity().waiting) {
         marks.push(dot(p().warn, format!("group-waiting-{id}")));
@@ -229,7 +235,7 @@ fn group_view(s: &State, at: usize, id: GroupId, tabs: &[usize]) -> El {
         .key(format!("group-toggle-{id}"))
         .w(16.0)
         .h(16.0)
-        .radius(4.0)
+        .radius(radius::SM)
         .center()
         .hover(color(p().hover))
         .group_opacity(if collapsed { 1.0 } else { 0.0 }, 1.0)
@@ -251,13 +257,13 @@ fn group_view(s: &State, at: usize, id: GroupId, tabs: &[usize]) -> El {
             .color(color(p().faint)),
         );
     let title = match renaming {
-        Some(r) => text_input(&r.edit, ui(12.0, 600.0))
+        Some(r) => text_input(&r.edit, ui(font::LABEL, 600.0))
             .key("group-rename")
             .single_line()
             .grow(1.0)
             .shrink()
             .px(4.0)
-            .radius(4.0)
+            .radius(radius::SM)
             .border(1.0, color(p().line2))
             .color(color(p().fg))
             .label(crate::t!("sidebar.group-name"))
@@ -265,7 +271,7 @@ fn group_view(s: &State, at: usize, id: GroupId, tabs: &[usize]) -> El {
             .on_submit(ask(Intent::FinishRename)),
         None => text(name.clone())
             .key(format!("group-name-{id}"))
-            .font(ui(12.0, 600.0))
+            .font(ui(font::LABEL, 600.0))
             .color(color(p().dim))
             .max_lines(1)
             .on_double_press(ask(Intent::StartRename(id))),
@@ -278,7 +284,7 @@ fn group_view(s: &State, at: usize, id: GroupId, tabs: &[usize]) -> El {
             .children(glyph.map(|g| icon(g, 12.0).color(color(ink))))
             .child(
                 text(label)
-                    .font(mono(12.0, 400.0))
+                    .font(mono(font::LABEL, 400.0))
                     .color(color(ink))
                     .max_lines(1)
                     .shrink(),
@@ -297,20 +303,20 @@ fn group_view(s: &State, at: usize, id: GroupId, tabs: &[usize]) -> El {
     };
     let close = (id != 0).then(|| {
         el().key(format!("group-close-{id}"))
-            .w(16.0)
-            .h(16.0)
-            .radius(4.0)
+            .w(CLOSE)
+            .h(CLOSE)
+            .radius(radius::SM)
             .center()
             .hover(color(p().line2))
-            .group_opacity(0.0, 1.0)
             .label(crate::t!("chrome.close-named", name = name))
             .on_press(ask(Intent::CloseGroup(id)))
             .child(icon(&icons::X, 12.0).color(color(p().dim)))
     });
+    let close = close.map(|c| trailing(c, GROUP_H, p().bar));
     let header = row()
         .key(format!("group-{at}"))
         .h(GROUP_H)
-        .px(8.0)
+        .px(PAD)
         .gap(6.0)
         .center_y()
         .hover_group()
@@ -338,10 +344,22 @@ fn group_view(s: &State, at: usize, id: GroupId, tabs: &[usize]) -> El {
         .flat_map(|i| tab_rows(s, i, Some(origin)));
     rune::col()
         .w_full()
-        .px(8.0)
+        .px(PAD)
         .pt(if at == 0 { 2.0 } else { 14.0 })
         .child(header)
         .children(shown)
+}
+
+/// `button` over the end of a row `h` high, on a plate of the row's `under` fill, shown while
+/// the pointer is on the row: it takes no room at rest, so every row's trailing marks, labels
+/// and keycaps end on one edge, `2 × PAD` in from the sidebar's.
+fn trailing(button: El, h: f32, under: crate::theme::Rgb) -> El {
+    el().absolute_frac(1.0, 0.0)
+        .offset(-(CLOSE + 4.0), (h - CLOSE) / 2.0)
+        .radius(radius::SM)
+        .fill(color(under))
+        .group_opacity(0.0, 1.0)
+        .child(button)
 }
 
 /// Whether the sidebar lists tab `i`'s panes under it.
@@ -379,7 +397,7 @@ fn tab_rows(s: &State, i: usize, group: Option<Option<&Origin>>) -> Vec<El> {
 /// A hint's text after a title: mono, faint, cut before the title is.
 fn hint_text(h: String, ink: crate::theme::Rgb) -> El {
     text(h)
-        .font(mono(12.0, 400.0))
+        .font(mono(font::LABEL, 400.0))
         .color(color(ink))
         .max_lines(1)
         .max_w(96.0)
@@ -394,16 +412,16 @@ fn pane_row(s: &State, i: usize, tab: &Tab, id: crate::panes::PaneId, group: Opt
     row()
         .key(format!("pane-{i}-{id}"))
         .h(PANE_H)
-        .px(8.0)
+        .px(PAD)
         .gap(8.0)
-        .radius(6.0)
+        .radius(radius::MD)
         .center_y()
         .hover(color(p().hover))
         .label(crate::t!("chrome.focus-named", name = title))
         .on_press(ask(Intent::FocusPane(i, id)))
         .child(
             text(title)
-                .font(ui(12.5, 400.0))
+                .font(ui(font::LABEL, 400.0))
                 .color(color(if focused { p().fg } else { p().faint }))
                 .max_lines(1)
                 .shrink(),
@@ -429,19 +447,23 @@ fn tab_row(s: &State, i: usize, group: Option<Option<&Origin>>) -> El {
             .h(18.0)
             .px(3.0)
             .gap(3.0)
-            .radius(4.0)
+            .radius(radius::SM)
             .center_y()
             .hover(color(p().line2))
             .label(crate::t!("sidebar.show-panes"))
             .on_press(ask(Intent::ShowPanes(i, true)))
-            .child(text(panes.to_string()).font(mono(12.0, 400.0)).color(color(p().faint)))
+            .child(
+                text(panes.to_string())
+                    .font(mono(font::LABEL, 400.0))
+                    .color(color(p().faint)),
+            )
             .child(icon(&icons::PANEL_LEFT, 12.0).color(color(p().faint)))
     });
     let fold = (panes > 1 && open).then(|| {
         el().key(format!("panes-{i}"))
             .w(18.0)
             .h(18.0)
-            .radius(4.0)
+            .radius(radius::SM)
             .center()
             .hover(color(p().line2))
             .group_opacity(0.0, 1.0)
@@ -451,21 +473,20 @@ fn tab_row(s: &State, i: usize, group: Option<Option<&Origin>>) -> El {
     });
     let close = el()
         .key(format!("close-{i}"))
-        .w(18.0)
-        .h(18.0)
-        .radius(4.0)
+        .w(CLOSE)
+        .h(CLOSE)
+        .radius(radius::SM)
         .center()
         .hover(color(p().line2))
-        .group_opacity(0.0, 1.0)
         .label(crate::t!("chrome.close-named", name = title))
         .on_press(ask(Intent::CloseTab(i)))
         .child(icon(&icons::X, 12.0).color(color(p().dim)));
     let mut tab_row = row()
         .key(format!("tab-{i}"))
         .h(ROW_H)
-        .px(8.0)
+        .px(PAD)
         .gap(8.0)
-        .radius(6.0)
+        .radius(radius::MD)
         .center_y()
         .hover_group()
         .label(title.clone())
@@ -490,7 +511,7 @@ fn tab_row(s: &State, i: usize, group: Option<Option<&Origin>>) -> El {
         })
         .child(kind_icon(tab, active));
     let name = text(title)
-        .font(ui(13.0, if active { 500.0 } else { 400.0 }))
+        .font(ui(font::BODY, if active { 500.0 } else { 400.0 }))
         .color(color(if active { p().fg } else { p().dim }))
         .max_lines(1)
         .shrink();
@@ -515,14 +536,14 @@ fn tab_row(s: &State, i: usize, group: Option<Option<&Origin>>) -> El {
                 .child(el().grow(1.0))
                 .children(agents::time_text(run, now).map(|t| {
                     text(t)
-                        .font(mono(11.5, 400.0))
+                        .font(mono(font::CAPTION, 400.0))
                         .color(color(if waiting { p().warn } else { p().faint }))
                         .max_lines(1)
                 }))
                 .children(agents::mark(run, format!("agent-mark-{i}")));
             let line = text(agents::line_text(run, folder.as_deref(), now))
                 .key(format!("agent-line-{i}"))
-                .font(mono(11.5, 400.0))
+                .font(mono(font::CAPTION, 400.0))
                 .color(color(ink))
                 .max_lines(1);
             tab_row
@@ -538,8 +559,18 @@ fn tab_row(s: &State, i: usize, group: Option<Option<&Origin>>) -> El {
             .children(split)
             .children(fold)
             .children(activity_mark(tab)),
-    }
-    .child(close);
+    };
+    // The close button shows over the row's end while the pointer is on it, so the marks at
+    // rest end on the same edge as the group labels and the keycaps.
+    let under = if waiting {
+        p().attn_bg
+    } else if active {
+        p().raised
+    } else {
+        p().hover
+    };
+    let h = if run.is_some() { AGENT_ROW_H } else { ROW_H };
+    tab_row = tab_row.child(trailing(close, h, under));
     tab_row = hover_preview(tab_row, i);
     if waiting {
         tab_row.fill(color(p().attn_bg))

@@ -5,6 +5,7 @@
 //! the updater of Settings ▸ General. Typing filters the page, ↑↓ pick a project, Tab and ⇧Tab
 //! change page, Escape clears the search and then closes.
 
+use crate::chrome::tokens::{font, radius};
 use rune::{El, Icon, Key, KeyEvent, Tx, el, icon, row, text};
 
 use crate::State;
@@ -220,7 +221,7 @@ pub fn view(s: &State) -> Option<El> {
     } else {
         content = content.child(
             text(hub.page.label())
-                .font(ui(17.0, 600.0))
+                .font(ui(font::TITLE, 600.0))
                 .color(color(p().fg))
                 .h(32.0),
         );
@@ -246,7 +247,7 @@ pub fn view(s: &State) -> Option<El> {
         .h(crate::chrome::settings_view::H)
         .max_w_frac(1.0)
         .max_h_frac(1.0)
-        .radius(12.0)
+        .radius(radius::LG)
         .clip_rounded(12.0)
         .fill(color(p().bg))
         .role("dialog")
@@ -273,7 +274,7 @@ fn nav(s: &State, on: Page) -> El {
             .h(32.0)
             .px(10.0)
             .gap(10.0)
-            .radius(6.0)
+            .radius(radius::MD)
             .center_y()
             .role("tab")
             .label(page.label())
@@ -286,7 +287,7 @@ fn nav(s: &State, on: Page) -> El {
             )
             .child(
                 text(page.label())
-                    .font(ui(13.0, if here { 500.0 } else { 400.0 }))
+                    .font(ui(font::BODY, if here { 500.0 } else { 400.0 }))
                     .color(color(if here { p().fg } else { p().dim }))
                     .grow(1.0),
             );
@@ -301,7 +302,7 @@ fn nav(s: &State, on: Page) -> El {
             item = item.child(
                 el().key("hub-update-dot")
                     .size(6.0, 6.0)
-                    .radius(3.0)
+                    .radius(radius::SM)
                     .fill(color(crate::theme::chrome().brand)),
             );
         }
@@ -326,7 +327,7 @@ fn nav(s: &State, on: Page) -> El {
         .child(
             text(format!("Lena {}", update::VERSION)) // i18n: verbatim
                 .key("hub-version")
-                .font(mono(11.0, 400.0))
+                .font(mono(font::CAPTION, 400.0))
                 .color(color(p().faint))
                 .px(10.0),
         )
@@ -335,9 +336,9 @@ fn nav(s: &State, on: Page) -> El {
 /// The search field, focused while the hub is open: its ring shows where typing goes.
 fn search_field(query: &str, hint: &'static str) -> El {
     let shown = if query.is_empty() {
-        text(hint).font(ui(13.0, 400.0)).color(color(p().faint))
+        text(hint).font(ui(font::BODY, 400.0)).color(color(p().faint))
     } else {
-        text(query.to_string()).font(ui(13.0, 400.0)).color(color(p().fg))
+        text(query.to_string()).font(ui(font::BODY, 400.0)).color(color(p().fg))
     };
     row()
         .key("hub-query")
@@ -345,7 +346,7 @@ fn search_field(query: &str, hint: &'static str) -> El {
         .h(34.0)
         .px(10.0)
         .gap(8.0)
-        .radius(7.0)
+        .radius(radius::MD)
         .center_y()
         .fill(color(p().raised))
         .border(1.0, color(crate::theme::chrome().brand))
@@ -385,7 +386,7 @@ pub(super) fn empty_line(key: &'static str, what: &str) -> El {
         .key(key)
         .wrap()
         .w_full()
-        .font(ui(12.5, 400.0))
+        .font(ui(font::LABEL, 400.0))
         .color(color(p().faint))
         .pt(8.0)
 }
@@ -399,7 +400,7 @@ pub(super) fn shortcut_row(prefix: &str, e: &'static Entry) -> El {
         .border_sides([0.0, 0.0, 1.0, 0.0], color(p().line))
         .child(
             text(e.name())
-                .font(ui(12.0, 400.0))
+                .font(ui(font::LABEL, 400.0))
                 .color(color(p().fg))
                 .max_lines(1)
                 .grow(1.0)
@@ -409,7 +410,7 @@ pub(super) fn shortcut_row(prefix: &str, e: &'static Entry) -> El {
             || {
                 text(crate::t!("help.no-shortcut"))
                     .key(format!("{prefix}-no-shortcut-{}", e.id.replace('_', "-")))
-                    .font(ui(11.0, 400.0))
+                    .font(ui(font::CAPTION, 400.0))
                     .color(color(p().faint))
             },
             |c| keycap(c.label()),
@@ -422,7 +423,12 @@ pub(super) fn group(prefix: &str, c: Category, rows: Vec<&'static Entry>) -> El 
     rune::col()
         .key(format!("{prefix}-{}", c.key()))
         .w_full()
-        .child(text(c.title()).font(ui(11.0, 600.0)).color(color(p().faint)).pb(4.0))
+        .child(
+            text(c.title())
+                .font(ui(font::CAPTION, 600.0))
+                .color(color(p().faint))
+                .pb(4.0),
+        )
         .children(rows.into_iter().map(|e| shortcut_row(prefix, e)))
 }
 
