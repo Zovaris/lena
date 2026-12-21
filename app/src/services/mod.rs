@@ -7,6 +7,7 @@ pub mod frames;
 pub mod notify;
 pub mod pr;
 pub mod probe;
+pub mod process;
 pub mod shell;
 pub mod sound;
 pub mod startup;

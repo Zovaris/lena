@@ -22,6 +22,27 @@ fn agents_are_found_by_name_path_or_wrapper_args() {
 }
 
 #[test]
+fn the_same_agent_started_again_is_another_run() {
+    let at = |pid| Place {
+        process: Some(Process { pid, started: 7 }),
+        ..place(Some("claude"))
+    };
+    let mut t = Tracker::default();
+    let start = Instant::now();
+    t.update(&at(10), false, start);
+    let first = t.activity().run.clone().unwrap();
+    assert_eq!(first.process.map(|p| p.pid), Some(10));
+    let mut moved = at(10);
+    moved.cwd = None;
+    t.update(&moved, false, start + Duration::from_secs(2));
+    assert_eq!(t.activity().run.as_ref().unwrap().started, first.started);
+    t.update(&at(11), false, start + Duration::from_secs(4));
+    let second = t.activity().run.as_ref().unwrap();
+    assert_eq!(second.process.map(|p| p.pid), Some(11));
+    assert_ne!(second.started, first.started);
+}
+
+#[test]
 fn task_titles_drop_the_glyph_and_skip_names_and_paths() {
     assert_eq!(
         task_title("✳ Fix login bug", "claude").as_deref(),

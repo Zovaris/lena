@@ -11,6 +11,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use crate::probe::Place;
+use crate::process::Process;
 
 /// Coding agents, by the name their binary or script goes by.
 pub const AGENTS: &[&str] = &[
@@ -77,6 +78,8 @@ pub enum AgentState {
 pub struct Run {
     /// The agent's name, one of [`AGENTS`].
     pub name: String,
+    /// The foreground process it runs in or was started by, when the probe saw it.
+    pub process: Option<Process>,
     /// The task it set as the terminal title, when it set one.
     pub task: Option<String>,
     pub state: AgentState,
@@ -95,6 +98,7 @@ impl Run {
     pub fn new(name: &str, task: Option<String>, at: Instant) -> Self {
         Run {
             name: name.to_string(),
+            process: None,
             task,
             state: AgentState::Working,
             started: at,
@@ -288,19 +292,24 @@ impl Tracker {
     }
 
     fn place(&mut self, place: &Place, active: bool, now: Instant) -> Option<Notice> {
+        // The same agent started again between two looks of the probe is another run.
+        let again = place.process.is_some() && self.place.process.is_some() && place.process != self.place.process;
         self.place = place.clone();
         self.activity.ssh_host = place.ssh.clone();
         let agent = place.command.as_deref().and_then(agent_of);
         let mut done = None;
         match (&mut self.activity.agent, agent) {
-            (Some(a), Some(name)) if a.name == name => {}
+            (Some(a), Some(name)) if a.name == name && !again => {}
             (slot, Some(name)) => {
                 let title = self.title.as_deref().and_then(|t| task_title(t, name));
                 *slot = Some(Agent {
                     name: name.to_string(),
                     title: title.clone(),
                 });
-                self.activity.run = Some(Run::new(name, title, now));
+                self.activity.run = Some(Run {
+                    process: place.process,
+                    ..Run::new(name, title, now)
+                });
                 self.told = false;
             }
             (slot, None) => {
