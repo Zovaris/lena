@@ -249,6 +249,22 @@ fn the_scanner_reads_marks_and_kitty_notifications_across_reads() {
     );
 }
 
+#[test]
+fn the_scanner_reads_the_same_byte_by_byte_and_skips_oversized_payloads() {
+    let mut stream = b"\x1b[1mbold\x1b[0m \x1b\x1b]133;A\x07".to_vec();
+    stream.extend(b"\x1b]133;");
+    stream.extend(std::iter::repeat_n(b'x', 5000));
+    stream.extend(b"\x07\x1b]133;C\x1b\\out\x1b]133;D;0\x07");
+    let mut whole = Vec::new();
+    OscScanner::default().feed(&stream, &mut whole);
+    let (mut s, mut split) = (OscScanner::default(), Vec::new());
+    for b in &stream {
+        s.feed(std::slice::from_ref(b), &mut split);
+    }
+    let want = vec![Signal::Prompt, Signal::CommandStart, Signal::CommandEnd(Some(0))];
+    assert_eq!((whole, split), (want.clone(), want));
+}
+
 fn state(t: &Tracker) -> Option<(AgentState, bool, bool)> {
     t.activity().run.as_ref().map(|r| (r.state, r.ended, r.unseen))
 }

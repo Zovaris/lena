@@ -1427,6 +1427,7 @@ dependencies = [
  "chrono",
  "ghostty-vt",
  "libproc",
+ "memchr",
  "nix 0.32.0",
  "notify",
  "portable-pty",
