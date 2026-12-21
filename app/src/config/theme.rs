@@ -24,12 +24,18 @@ pub struct Palette {
     pub bar: Rgb,
     /// `bg2`: a hovered row or button, the focused caption, key caps.
     pub hover: Rgb,
-    /// `bg3`: the active tab, a selected row, tracks and switches that are off.
+    /// `bg3`: the active tab, a pressed segment, tracks and switches that are off.
     pub raised: Rgb,
+    /// A selected row in a list (the palette, the hub, the settings, the sidebar): about 1.5:1
+    /// on `bar`, with an accent mark at its start. Only `fg` text reads on it.
+    pub picked: Rgb,
     /// `line`: hairlines between regions and under captions.
     pub line: Rgb,
-    /// `line2`: the divider between panes, control and modal borders.
+    /// `line2`: the divider between panes and the modal's border.
     pub line2: Rgb,
+    /// The boundary of a control (a field, a secondary button, a segmented control, a switch
+    /// that is off): 3:1 on `bg`, `bar` and `hover`.
+    pub edge: Rgb,
     /// `fg2`: secondary text, inactive tabs, status values.
     pub dim: Rgb,
     /// `fg3`: tertiary text and idle icons; never on `raised`.
@@ -202,8 +208,10 @@ pub const GRAPHITE: Palette = Palette {
     bar: hex(0x111315),
     hover: hex(0x1f2225),
     raised: hex(0x2a2e32),
+    picked: hex(0x33373a),
     line: hex(0x272b2e),
     line2: hex(0x3a4045),
+    edge: hex(0x6a6d6f),
     dim: hex(0xa4acb1),
     faint: hex(0x868f95),
     focus: hex(0x66717a),
@@ -248,8 +256,10 @@ pub const GRAPHITE_LIGHT: Palette = Palette {
     bar: hex(0xe8eaec),
     hover: hex(0xdfe2e5),
     raised: hex(0xd3d7db),
+    picked: hex(0xbdc1c6),
     line: hex(0xd6dade),
     line2: hex(0xbac0c6),
+    edge: hex(0x7d8084),
     dim: hex(0x4b535b),
     faint: hex(0x5b636b),
     focus: hex(0x7c868f),
@@ -291,8 +301,10 @@ pub const ROSE_PINE: Palette = Palette {
     bar: hex(0x13111d),
     hover: hex(0x211f2e),
     raised: hex(0x2a2739),
+    picked: hex(0x373547),
     line: hex(0x26233a),
     line2: hex(0x393552),
+    edge: hex(0x6c6a7a),
     dim: hex(0xb8b4d0),
     faint: hex(0x9590ae),
     focus: hex(0x6e6a86),
@@ -335,8 +347,10 @@ pub const AYU: Palette = Palette {
     bar: hex(0x1a1f29),
     hover: hex(0x252b38),
     raised: hex(0x2f3646),
+    picked: hex(0x383f4d),
     line: hex(0x2b3140),
     line2: hex(0x3d4556),
+    edge: hex(0x737576),
     dim: hex(0xaeb3ba),
     faint: hex(0x8e959d),
     focus: hex(0x64707d),
@@ -379,8 +393,10 @@ pub const ROSE_PINE_DAWN: Palette = Palette {
     bar: hex(0xf2e9e1),
     hover: hex(0xebe2da),
     raised: hex(0xdfd8d3),
+    picked: hex(0xc6bfc1),
     line: hex(0xe6ddd5),
     line2: hex(0xcecacd),
+    edge: hex(0x847e92),
     dim: hex(0x5f5a80),
     faint: hex(0x646078),
     focus: hex(0x888297),
@@ -423,8 +439,10 @@ pub const AYU_LIGHT: Palette = Palette {
     bar: hex(0xf3f4f5),
     hover: hex(0xeaecee),
     raised: hex(0xdfe2e5),
+    picked: hex(0xc6c9cd),
     line: hex(0xe4e6e9),
     line2: hex(0xcdd1d5),
+    edge: hex(0x83878c),
     dim: hex(0x5c6166),
     faint: hex(0x656a70),
     focus: hex(0x8a9199),
