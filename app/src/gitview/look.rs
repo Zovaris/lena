@@ -6,7 +6,7 @@ use rune::{El, Icon, el, icon, row, text};
 
 use super::git::{Kind, Line};
 use crate::chrome::controls::hint;
-use crate::chrome::{mono, ui};
+use crate::chrome::{list, mono, ui};
 use crate::theme::{Rgb, color, p};
 
 /// The diff's font size and line height: the terminal's, as the design asks.
@@ -50,11 +50,17 @@ pub fn glyph(g: &'static Icon, size: f32, ink: Rgb) -> El {
 
 /// `+6 −2` in green and red, either left out when zero.
 pub fn counts(added: u32, removed: u32) -> El {
+    counts_on(false, added, removed)
+}
+
+/// [`counts`] on a list's row, `selected` or not.
+pub fn counts_on(selected: bool, added: u32, removed: u32) -> El {
+    let ink = |c| list::status_ink(selected, c);
     row()
         .gap(5.0)
         .center_y()
-        .children((added > 0).then(|| small_code(format!("+{added}"), green())))
-        .children((removed > 0).then(|| small_code(format!("−{removed}"), red())))
+        .children((added > 0).then(|| small_code(format!("+{added}"), ink(green()))))
+        .children((removed > 0).then(|| small_code(format!("−{removed}"), ink(red()))))
 }
 
 /// The color of a status letter.

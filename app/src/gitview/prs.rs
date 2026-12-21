@@ -12,7 +12,7 @@ use super::view::{column_top, with, with_tx};
 use super::{View, glyphs, states};
 use crate::State;
 use crate::chrome::controls::{CONTROL_H, RADIUS, button};
-use crate::chrome::{icons, mono, ui};
+use crate::chrome::{icons, list, mono, ui};
 use crate::panes::PaneId;
 use crate::pr::{Checks, State as PrState};
 use crate::theme::{Rgb, color, p};
@@ -36,14 +36,15 @@ fn mark(checks: Checks, state: PrState) -> (&'static rune::Icon, Rgb) {
 fn item_row(v: &View, id: PaneId, it: &Item, i: usize, w: f32) -> El {
     let pal = p();
     let (g, ink) = mark(it.checks, it.state);
-    let mut r = row()
+    let on = i == v.pr_sel;
+    let ink = list::status_ink(on, ink);
+    let r = row()
         .key(format!("git-pr-{}", it.number))
         .w(w)
         .h(ITEM_H)
         .px(8.0)
         .gap(8.0)
         .radius(RADIUS)
-        .hover(color(pal.hover))
         .label(format!("#{} {}", it.number, it.title))
         .on_press(move |s: &mut State| with(s, id, |v| v.select_pr(i)))
         .child(rune::col().pt(8.0).child(glyph(g, 13.0, ink)))
@@ -65,14 +66,11 @@ fn item_row(v: &View, id: PaneId, it: &Item, i: usize, w: f32) -> El {
                         it.branch,
                         super::gh::age(v.now() - it.updated)
                     ),
-                    pal.faint,
+                    list::ink(on, pal.faint),
                 )),
         )
         .pt(6.0);
-    if i == v.pr_sel {
-        r = r.fill(color(pal.raised));
-    }
-    r
+    list::row_state(r, on, ITEM_H)
 }
 
 /// The list column.
