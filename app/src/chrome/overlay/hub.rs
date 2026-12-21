@@ -306,11 +306,7 @@ fn nav(s: &State, on: Page) -> El {
                     .fill(color(crate::theme::chrome().brand)),
             );
         }
-        if here {
-            item.fill(color(p().raised))
-        } else {
-            item.hover(color(p().hover))
-        }
+        crate::chrome::list::row_state(item, here, 32.0)
     });
     rune::col()
         .key("hub-nav")

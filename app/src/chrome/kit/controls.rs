@@ -120,7 +120,7 @@ impl Button {
         if primary {
             b.fill(color(crate::theme::chrome().track))
         } else {
-            b.border(1.0, color(pal.line2)).hover(color(pal.hover))
+            b.border(1.0, color(pal.edge)).hover(color(pal.hover))
         }
     }
 }
@@ -183,7 +183,7 @@ pub fn segmented(key: impl Into<String>, segments: Vec<Segment>) -> El {
         .center_y()
         .radius(RADIUS)
         .fill(color(pal.bg))
-        .border(1.0, color(pal.line))
+        .border(1.0, color(pal.edge))
         .role("tablist");
     for s in segments {
         let ink = match () {
@@ -234,7 +234,7 @@ pub fn field(key: impl Into<String>, focused: bool) -> El {
         .px(8.0)
         .radius(RADIUS)
         .fill(color(pal.bg))
-        .border(1.0, color(if focused { pal.focus } else { pal.line2 }))
+        .border(1.0, color(if focused { pal.focus } else { pal.edge }))
         .role("textbox")
 }
 
@@ -302,7 +302,7 @@ pub fn switch(on: bool) -> El {
         .radius(radius::LG)
         .motion(crate::chrome::layer::motion::SWITCH)
         .fill(color(if on { chrome.track } else { pal.raised }))
-        .border(1.0, color(if on { chrome.track } else { pal.line2 }))
+        .border(1.0, color(if on { chrome.track } else { pal.edge }))
         .center_y()
         .children(on.then(|| el().grow(1.0)))
         .child(knob)
@@ -333,7 +333,7 @@ pub fn slider(
         .h(KNOB)
         .radius(KNOB / 2.0)
         .fill(color(chrome.knob))
-        .border(1.0, color(pal.line2))
+        .border(1.0, color(pal.edge))
         .shadow(1.0, 2.0, rune::Color::srgb_u8(0, 0, 0).alpha(0.3));
     row()
         .key(key.into())
@@ -374,7 +374,7 @@ pub fn choice(key: impl Into<String>, items: Vec<(String, &'static str, bool, cr
         .center_y()
         .radius(RADIUS)
         .fill(color(pal.bg))
-        .border(1.0, color(pal.line2))
+        .border(1.0, color(pal.edge))
         .role("radiogroup")
         .children(items.into_iter().map(|(key, label, on, intent)| {
             let seg = row()

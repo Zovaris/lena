@@ -12,7 +12,7 @@ use crate::State;
 use crate::activity::AgentState;
 use crate::chrome::controls::{icon_box, icon_button, keycap};
 use crate::chrome::{SIDEBAR_W, TOP, activity_mark, hover_preview, icons, kind_icon, label, mono, ui};
-use crate::chrome::{agents, ask};
+use crate::chrome::{agents, ask, list};
 use crate::groups::{GroupId, Origin};
 use crate::intent::{Intent, Intents};
 use crate::panes::Pane;
@@ -524,7 +524,7 @@ fn tab_row(s: &State, i: usize, group: Option<Option<&Origin>>) -> El {
             let now = std::time::Instant::now();
             let folder = agents::folder(tab.focused());
             let ink = if run.state == AgentState::Working {
-                if active { p().dim } else { p().faint }
+                list::ink(active, p().faint)
             } else {
                 agents::ink(run)
             };
@@ -537,7 +537,11 @@ fn tab_row(s: &State, i: usize, group: Option<Option<&Origin>>) -> El {
                 .children(agents::time_text(run, now).map(|t| {
                     text(t)
                         .font(mono(font::CAPTION, 400.0))
-                        .color(color(if waiting { p().warn } else { p().faint }))
+                        .color(color(if waiting {
+                            p().warn
+                        } else {
+                            list::ink(active, p().faint)
+                        }))
                         .max_lines(1)
                 }))
                 .children(agents::mark(run, format!("agent-mark-{i}")));
@@ -554,7 +558,7 @@ fn tab_row(s: &State, i: usize, group: Option<Option<&Origin>>) -> El {
         }
         None => tab_row
             .child(name)
-            .children(hint.map(|h| hint_text(h, if active { p().dim } else { p().faint })))
+            .children(hint.map(|h| hint_text(h, list::ink(active, p().faint))))
             .child(el().grow(1.0))
             .children(split)
             .children(fold)
@@ -565,7 +569,7 @@ fn tab_row(s: &State, i: usize, group: Option<Option<&Origin>>) -> El {
     let under = if waiting {
         p().attn_bg
     } else if active {
-        p().raised
+        p().picked
     } else {
         p().hover
     };
@@ -573,10 +577,9 @@ fn tab_row(s: &State, i: usize, group: Option<Option<&Origin>>) -> El {
     tab_row = tab_row.child(trailing(close, h, under));
     tab_row = hover_preview(tab_row, i);
     if waiting {
-        tab_row.fill(color(p().attn_bg))
-    } else if active {
-        tab_row.fill(color(p().raised))
+        let row = tab_row.fill(color(p().attn_bg));
+        if active { row.child(list::mark(h)) } else { row }
     } else {
-        tab_row.hover(color(p().hover))
+        list::row_state(tab_row, active, h)
     }
 }

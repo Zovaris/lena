@@ -4,7 +4,7 @@ use crate::chrome::tokens::{font, radius};
 use rune::{Align, El, Icon, Side, col, el, icon, row, text};
 
 use super::*;
-use crate::chrome::ui;
+use crate::chrome::{list, ui};
 
 /// The picker over a window `size` points big, centred over the terminal right of `left`, with a clear layer under the top row behind it
 /// that closes it when pressed (the window buttons stay clear).
@@ -124,7 +124,7 @@ fn line<S: Intents>(i: usize, item: &Item, selected: bool, kind: Kind, glyph: &'
     let ink = if selected { p().fg } else { p().dim };
     let lead = (kind != Kind::Palette).then(|| {
         icon(item.source.map_or(glyph, icons::host), 14.0)
-            .color(color(p().faint))
+            .color(color(list::ink(selected, p().faint)))
             .icon_stroke_scale(0.875)
     });
     let online = item.online.map(|on| {
@@ -142,22 +142,21 @@ fn line<S: Intents>(i: usize, item: &Item, selected: bool, kind: Kind, glyph: &'
         Kind::Projects | Kind::Hosts | Kind::Passwords | Kind::Sessions | Kind::Groups | Kind::Agents => {
             text(item.detail.as_str())
                 .font(ui(font::LABEL, 400.0))
-                .color(color(p().faint))
+                .color(color(list::ink(selected, p().faint)))
                 .truncate_head()
                 .shrink()
         }
         Kind::Palette => text(item.detail.as_str())
             .font(ui(font::LABEL, 400.0))
-            .color(color(p().faint)),
+            .color(color(list::ink(selected, p().faint))),
     };
-    let mut line = row()
+    let line = row()
         .key(format!("picker-item-{i}"))
         .h(ROW_H)
         .px(10.0)
         .gap(10.0)
         .center_y()
         .radius(radius::MD)
-        .hover(color(p().hover))
         .children(lead)
         .child(
             text(item.title.as_str())
@@ -179,8 +178,5 @@ fn line<S: Intents>(i: usize, item: &Item, selected: bool, kind: Kind, glyph: &'
                 s.respond(response, tx);
             }
         });
-    if selected {
-        line = line.fill(color(p().hover));
-    }
-    line
+    list::row_state(line, selected, ROW_H)
 }

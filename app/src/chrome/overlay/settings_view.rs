@@ -125,11 +125,7 @@ pub fn view(s: &State) -> Option<El> {
                     .font(ui(font::BODY, if on { 500.0 } else { 400.0 }))
                     .color(color(ink)),
             );
-        if on {
-            item.fill(color(p().raised))
-        } else {
-            item.hover(color(p().hover))
-        }
+        crate::chrome::list::row_state(item, on, 32.0)
     });
     let saved = rune::col()
         .px(10.0)
