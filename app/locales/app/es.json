@@ -840,6 +840,7 @@
   "update.error.brew": "Homebrew no pudo actualizar Lena: {{tail}}",
   "update.error.checksum": "La descarga no coincide con su checksum; no se instaló",
   "update.error.download": "La descarga falló: {{why}}",
+  "update.error.gone": "Lena ya no está en {{path}}, así que no puede reiniciarse. Vuelve a instalarla desde una terminal:",
   "update.error.missing": "La versión no incluye {{name}}; no se instaló",
   "update.error.not-bundle": "Lena no se ejecuta desde un paquete .app, así que no hay nada que reemplazar",
   "update.error.permission": "Lena no puede escribir en {{dir}}. Instala la actualización desde una terminal:",

@@ -72,6 +72,28 @@ fn cask_owns(prefix: &Path, bundle: &Path) -> bool {
         .any(|v| v.join("Lena.app").canonicalize().is_ok_and(|app| app == bundle))
 }
 
+/// Whether the Homebrew at `prefix` counts `release`, or a later one, as installed already.
+fn cask_records(prefix: &Path, release: &Release) -> bool {
+    cask_versions(prefix)
+        .iter()
+        .filter_map(|v| v.file_name()?.to_str())
+        .any(|v| v.starts_with(|c: char| c.is_ascii_digit()) && !super::newer(&release.tag, v))
+}
+
+/// The value of `key` in `bundle`'s `Info.plist`.
+fn plist_value(bundle: &Path, key: &str) -> Option<String> {
+    let out = run(Command::new("/usr/bin/plutil")
+        .args(["-extract", key, "raw", "-o", "-"])
+        .arg(bundle.join("Contents/Info.plist")))
+    .ok()?;
+    Some(out.trim().to_string())
+}
+
+/// Whether the app at `bundle` is newer than the one running.
+fn upgraded(bundle: &Path) -> bool {
+    plist_value(bundle, "CFBundleShortVersionString").is_some_and(|v| super::newer(&v, super::VERSION))
+}
+
 /// The `.app` bundle that holds `exe`.
 pub fn bundle_of(exe: &Path) -> Option<PathBuf> {
     exe.ancestors()
@@ -127,6 +149,8 @@ pub enum Error {
     Behind,
     /// `brew` failed, with the end of its output.
     Brew(String),
+    /// There is no app any more where this one was started from.
+    Gone(PathBuf),
 }
 
 impl Error {
@@ -142,6 +166,7 @@ impl Error {
             Error::Untrusted => crate::t!("update.error.untrusted").into(),
             Error::Behind => crate::t!("update.error.behind").into(),
             Error::Brew(tail) => crate::t!("update.error.brew", tail = tail),
+            Error::Gone(path) => crate::t!("update.error.gone", path = path.display()),
         }
     }
 
@@ -149,12 +174,15 @@ impl Error {
     pub fn command(&self) -> Option<&'static str> {
         match self {
             Error::Untrusted => Some(TRUST),
-            Error::Permission(_) | Error::NotBundle => Some(super::SCRIPT_UPGRADE),
+            Error::Permission(_) | Error::NotBundle | Error::Gone(_) => Some(super::SCRIPT_UPGRADE),
             Error::Behind | Error::Brew(_) => Some(super::BREW_UPGRADE),
             _ => None,
         }
     }
 }
+
+/// The tap the cask lives in.
+const TAP: &str = "sthbryan/tap";
 
 /// What newer Homebrew asks before it installs from a third-party tap.
 pub const TRUST: &str = "brew trust sthbryan/tap";
@@ -180,7 +208,14 @@ impl Install {
         std::thread::spawn(move || {
             let report = Reporter { tx, wake };
             let result = match method {
-                Method::Brew { prefix, .. } => brew_upgrade(&prefix, &report),
+                Method::Brew { prefix, bundle } => match brew_upgrade(&prefix, &bundle, &report) {
+                    // The app was put back to an older one behind Homebrew's back: it would say
+                    // "already installed" for ever, so the release goes in without it.
+                    Err(Error::Behind) if cask_records(&prefix, &release) => {
+                        replace_from_release(&release, &bundle, &report)
+                    }
+                    result => result,
+                },
                 Method::Bundle(bundle) => replace_from_release(&release, &bundle, &report),
             };
             report.send(Event::Done(result));
@@ -208,8 +243,9 @@ impl Reporter {
     }
 }
 
-/// Runs `brew upgrade --cask lena` of the Homebrew at `prefix`, passing its output on line by line.
-fn brew_upgrade(prefix: &Path, report: &Reporter) -> Result<(), Error> {
+/// Upgrades `bundle` with `brew upgrade --cask lena` of the Homebrew at `prefix`, passing its
+/// output on line by line.
+fn brew_upgrade(prefix: &Path, bundle: &Path, report: &Reporter) -> Result<(), Error> {
     report.send(Event::Step(Step::Brew));
     let dir = prefix.join("bin");
     let path = format!(
@@ -254,22 +290,27 @@ fn brew_upgrade(prefix: &Path, report: &Reporter) -> Result<(), Error> {
         let _ = r.join();
     }
     let ok = child.wait().is_ok_and(|s| s.success());
-    brew_outcome(ok, &log)
+    if ok && !bundle.exists() {
+        return Err(Error::Gone(bundle.to_path_buf()));
+    }
+    brew_outcome(ok, upgraded(bundle), &log)
 }
 
-/// What `brew upgrade` did, from whether it succeeded and what it printed.
-pub fn brew_outcome(ok: bool, log: &str) -> Result<(), Error> {
-    let lower = log.to_lowercase();
-    if lower.contains("brew trust") || lower.contains("untrusted") || lower.contains("not trusted") {
-        return Err(Error::Untrusted);
+/// What `brew upgrade` did: `ok` when it succeeded, `upgraded` when the app on disk is now newer
+/// than the running one. What it printed only explains a failure.
+pub fn brew_outcome(ok: bool, upgraded: bool, log: &str) -> Result<(), Error> {
+    if ok {
+        return if upgraded { Ok(()) } else { Err(Error::Behind) };
     }
-    if !ok {
-        return Err(Error::Brew(tail(log, 3)));
-    }
-    if lower.contains("already installed") || lower.contains("not upgrading lena") {
-        return Err(Error::Behind);
-    }
-    Ok(())
+    let refused = log
+        .lines()
+        .map(str::to_lowercase)
+        .any(|l| l.contains(TAP) && ["untrusted", "not trusted", "brew trust"].iter().any(|w| l.contains(w)));
+    Err(if refused {
+        Error::Untrusted
+    } else {
+        Error::Brew(tail(log, 3))
+    })
 }
 
 /// The last `n` non-empty lines of `log`.

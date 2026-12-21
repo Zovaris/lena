@@ -56,6 +56,21 @@ fn homebrew(dir: &Path, version: &str, app: &Path, script: &str) -> PathBuf {
     prefix
 }
 
+/// Writes `app`'s `Info.plist` with `version`.
+fn plist(app: &Path, version: &str) {
+    let text = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>\
+         <key>CFBundleShortVersionString</key><string>{version}</string></dict></plist>\n"
+    );
+    fs::write(app.join("Contents/Info.plist"), text).unwrap();
+}
+
+/// What upgrading `app` with the Homebrew at `prefix` comes to.
+fn upgrade(prefix: &Path, app: &Path) -> Result<(), Error> {
+    let (tx, _rx) = channel();
+    brew_upgrade(prefix, app, &Reporter { tx, wake: None })
+}
+
 #[test]
 fn only_the_copy_the_cask_installed_goes_through_brew() {
     let dir = Dir::new("method");
@@ -160,28 +175,96 @@ fn a_folder_without_write_permission_says_so() {
 }
 
 #[test]
-fn brew_output_tells_untrusted_taps_and_no_newer_version_apart() {
+fn a_brew_upgrade_is_judged_by_its_result() {
+    for log in [
+        "==> Upgrading lena\n🍺 lena was successfully upgraded!",
+        "Warning: tap other/tap is not trusted; run `brew trust other/tap`\n🍺 lena was successfully upgraded!",
+        "==> New Formulae\nsandboxed: Run untrusted code\n🍺 lena was successfully upgraded!",
+        "Warning: other 1.0 is already installed\n🍺 lena was successfully upgraded!",
+    ] {
+        assert_eq!(brew_outcome(true, true, log), Ok(()), "{log}");
+    }
     assert_eq!(
-        brew_outcome(true, "==> Upgrading lena\n🍺 lena was successfully upgraded!"),
-        Ok(())
+        brew_outcome(
+            true,
+            false,
+            "Warning: Not upgrading lena, the latest version is already installed"
+        ),
+        Err(Error::Behind)
     );
+}
+
+#[test]
+fn a_failed_brew_upgrade_is_explained_by_its_output() {
     assert_eq!(
         brew_outcome(
             false,
-            "Error: Refusing to install from untrusted tap sthbryan/tap.\nRun `brew trust sthbryan/tap` first."
+            false,
+            "Error: Refusing to load cask sthbryan/tap/lena from untrusted tap sthbryan/tap.\n\
+             Run `brew trust --cask sthbryan/tap/lena` or `brew trust sthbryan/tap` to trust it."
         ),
         Err(Error::Untrusted)
     );
     assert_eq!(
         brew_outcome(
-            true,
-            "Warning: Not upgrading lena, the latest version is already installed"
+            false,
+            false,
+            "==> Downloading\n\nError: one\nError: two\nError: three\n"
         ),
-        Err(Error::Behind)
-    );
-    assert_eq!(
-        brew_outcome(false, "==> Downloading\n\nError: one\nError: two\nError: three\n"),
         Err(Error::Brew("Error: one\nError: two\nError: three".into()))
     );
+    assert!(
+        matches!(
+            brew_outcome(
+                false,
+                false,
+                "Warning: tap other/tap is not trusted\nError: no space left"
+            ),
+            Err(Error::Brew(_))
+        ),
+        "another tap's warning is not why it failed"
+    );
     assert_eq!(Error::Untrusted.command(), Some(TRUST));
+}
+
+#[test]
+fn brew_upgrades_by_the_version_left_on_disk() {
+    let dir = Dir::new("brew");
+    let app = dir.0.join("Applications/Lena.app");
+    bundle(&app, "old");
+    plist(&app, "0.0.1");
+    let info = app.join("Contents/Info.plist");
+    let swap = format!(
+        "echo 'Warning: untrusted tap other/tap'; /usr/bin/sed -i '' 's/0\\.0\\.1/99.0.0/' '{}'",
+        info.display()
+    );
+    let prefix = homebrew(&dir.0, "0.0.1", &app, &swap);
+    assert_eq!(upgrade(&prefix, &app), Ok(()));
+    // A second try, or an upgrade run by hand in a terminal: brew has nothing left to do, and
+    // the newer app is there all the same.
+    fs::write(
+        prefix.join("bin/brew"),
+        "#!/bin/sh\necho 'lena 99.0.0 is already installed'\n",
+    )
+    .unwrap();
+    assert_eq!(upgrade(&prefix, &app), Ok(()));
+    plist(&app, "0.0.1");
+    assert_eq!(upgrade(&prefix, &app), Err(Error::Behind), "brew left the old one");
+    fs::remove_dir_all(&app).unwrap();
+    assert_eq!(upgrade(&prefix, &app), Err(Error::Gone(app)));
+}
+
+#[test]
+fn a_release_the_cask_already_records_does_not_wait_for_brew() {
+    let dir = Dir::new("records");
+    let app = dir.0.join("Lena.app");
+    bundle(&app, "0.2.0");
+    let prefix = homebrew(&dir.0, "0.4.0", &app, "exit 0");
+    let release = |tag: &str| Release {
+        tag: tag.into(),
+        ..Release::default()
+    };
+    assert!(cask_records(&prefix, &release("v0.4.0")));
+    assert!(cask_records(&prefix, &release("v0.3.0")));
+    assert!(!cask_records(&prefix, &release("v0.5.0")), "the tap is behind");
 }
