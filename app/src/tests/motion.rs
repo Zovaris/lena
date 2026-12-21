@@ -9,6 +9,18 @@ fn opacity(rt: &Runtime<State>, key: &str) -> Option<f32> {
 }
 
 #[test]
+fn a_git_card_opened_with_a_click_fades_in_over_the_instant_view() {
+    let mut rt = git_frame("git-a");
+    let active = rt.state.active;
+    rt.update(move |s, _| s.tabs[active].focused_mut().git.as_mut().unwrap().help = true);
+    rt.frame(1.0 / 120.0);
+    let first = opacity(&rt, "git-help").expect("the card shows");
+    assert!(first < 0.99, "the card starts faded, not whole: {first}");
+    rt.frame(0.3);
+    assert_eq!(opacity(&rt, "git-help"), Some(1.0));
+}
+
+#[test]
 fn the_last_toast_fades_out_instead_of_vanishing_with_its_stack() {
     let mut s = init();
     chrome_scene(&mut s);
