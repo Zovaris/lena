@@ -11,6 +11,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use crate::probe::Place;
+use crate::process::Process;
 
 /// Coding agents, by the name their binary or script goes by.
 pub const AGENTS: &[&str] = &[
@@ -77,6 +78,8 @@ pub enum AgentState {
 pub struct Run {
     /// The agent's name, one of [`AGENTS`].
     pub name: String,
+    /// The foreground process it runs in or was started by, when the probe saw it.
+    pub process: Option<Process>,
     /// The task it set as the terminal title, when it set one.
     pub task: Option<String>,
     pub state: AgentState,
@@ -95,6 +98,7 @@ impl Run {
     pub fn new(name: &str, task: Option<String>, at: Instant) -> Self {
         Run {
             name: name.to_string(),
+            process: None,
             task,
             state: AgentState::Working,
             started: at,
@@ -288,19 +292,24 @@ impl Tracker {
     }
 
     fn place(&mut self, place: &Place, active: bool, now: Instant) -> Option<Notice> {
+        // The same agent started again between two looks of the probe is another run.
+        let again = place.process.is_some() && self.place.process.is_some() && place.process != self.place.process;
         self.place = place.clone();
         self.activity.ssh_host = place.ssh.clone();
         let agent = place.command.as_deref().and_then(agent_of);
         let mut done = None;
         match (&mut self.activity.agent, agent) {
-            (Some(a), Some(name)) if a.name == name => {}
+            (Some(a), Some(name)) if a.name == name && !again => {}
             (slot, Some(name)) => {
                 let title = self.title.as_deref().and_then(|t| task_title(t, name));
                 *slot = Some(Agent {
                     name: name.to_string(),
                     title: title.clone(),
                 });
-                self.activity.run = Some(Run::new(name, title, now));
+                self.activity.run = Some(Run {
+                    process: place.process,
+                    ..Run::new(name, title, now)
+                });
                 self.told = false;
             }
             (slot, None) => {
@@ -534,25 +543,52 @@ fn folder(cwd: &Path) -> Option<String> {
 /// The coding agent a command line runs: by the program's name, or, for native installs named
 /// after their version and for node/bun/python wrappers, by the executable path and first args.
 pub fn agent_of(command: &str) -> Option<&'static str> {
-    for (i, word) in command.split_whitespace().take(4).enumerate() {
-        let base = word.rsplit('/').next().unwrap_or(word);
-        let base = if i == 0 { base.trim_start_matches('-') } else { base };
-        let base = [".mjs", ".cjs", ".js", ".exe"]
-            .iter()
-            .find_map(|ext| base.strip_suffix(ext))
-            .unwrap_or(base);
-        if let Some(agent) = AGENTS.iter().find(|a| **a == base) {
-            return Some(agent);
-        }
-        if let Some(agent) = AGENTS.iter().find(|a| {
+    command
+        .split_whitespace()
+        .take(4)
+        .enumerate()
+        .find_map(|(i, word)| agent_named(if i == 0 { word.trim_start_matches('-') } else { word }))
+}
+
+/// The coding agent a program or script goes by: its own name, or the folder it is installed in.
+fn agent_named(path: &str) -> Option<&'static str> {
+    let base = script_name(path);
+    AGENTS.iter().copied().find(|a| *a == base).or_else(|| {
+        AGENTS.iter().copied().find(|a| {
             [format!("/{a}/"), format!("/{a}-"), format!("/.{a}/")]
                 .iter()
-                .any(|p| word.contains(p.as_str()))
-        }) {
-            return Some(agent);
-        }
+                .any(|p| path.contains(p.as_str()))
+        })
+    })
+}
+
+/// A path's last part, without a script's extension.
+fn script_name(path: &str) -> &str {
+    let base = path.rsplit('/').next().unwrap_or(path);
+    [".mjs", ".cjs", ".js", ".exe"]
+        .iter()
+        .find_map(|ext| base.strip_suffix(ext))
+        .unwrap_or(base)
+}
+
+/// The coding agent a process is, from its arguments: the program itself, or the script a
+/// language runtime or a shell runs. Stricter than [`agent_of`], which also takes an agent's name
+/// among any program's arguments.
+pub fn agent_itself(argv: &[impl AsRef<str>]) -> Option<&'static str> {
+    const SHELLS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "fish"];
+    const RUNTIMES: &[&str] = &["node", "bun", "deno", "python", "ruby"];
+    let (program, args) = argv.split_first()?;
+    let program = program.as_ref().trim_start_matches('-');
+    let name = script_name(program).to_lowercase();
+    if SHELLS.contains(&name.as_str()) {
+        // A script by its own name only: a shell started in an agent's folder is still a shell.
+        let script = args.iter().map(AsRef::as_ref).find(|a| !a.starts_with('-'))?;
+        return AGENTS.iter().copied().find(|a| *a == script_name(script));
     }
-    None
+    if RUNTIMES.iter().any(|r| name.starts_with(r)) {
+        return args.iter().take(4).find_map(|a| agent_named(a.as_ref()));
+    }
+    agent_named(program)
 }
 
 /// The task an agent named in the terminal title, without the status glyph in front

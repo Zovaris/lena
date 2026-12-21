@@ -10,6 +10,8 @@ use std::time::Duration;
 
 use rune::Waker;
 
+use crate::process::Process;
+
 mod command;
 mod date;
 mod docker;
@@ -108,6 +110,8 @@ pub struct Place {
     pub program: Option<String>,
     /// The foreground program's whole command line, when it isn't the shell itself.
     pub command: Option<String>,
+    /// The foreground program's process, when it isn't the shell itself.
+    pub process: Option<Process>,
     /// The host the foreground `ssh` connects to.
     pub ssh: Option<String>,
     pub git: Option<Git>,

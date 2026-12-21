@@ -5,7 +5,8 @@ use std::sync::mpsc::Receiver;
 use super::*;
 use crate::blocks::send;
 use crate::picker::Picker;
-use crate::vt::{Handle, ToVt};
+use crate::process::Process;
+use crate::vt::{Handle, Sent, ToVt};
 
 fn press(rt: &mut Runtime<State>, key: Key) {
     let ev = KeyEvent {
@@ -22,6 +23,7 @@ fn pasted(sent: &Receiver<ToVt>) -> Vec<String> {
     sent.try_iter()
         .filter_map(|m| match m {
             ToVt::Paste(text) => Some(text),
+            ToVt::Deliver(to) => Some(to.text),
             _ => None,
         })
         .collect()
@@ -42,6 +44,13 @@ fn sending() -> (Runtime<State>, Vec<Receiver<ToVt>>) {
             sent
         })
         .collect();
+    for tab in &mut s.tabs {
+        let mut activity = tab.activity().clone();
+        if let Some(run) = &mut activity.run {
+            run.process = Some(Process { pid: 1, started: 1 });
+        }
+        tab.set_activity(activity);
+    }
     let targets = send::targets(&s);
     assert_eq!(targets.len(), 2, "two agents run");
     s.open(Overlay::Picker(send::picker(&targets, "the block")));
@@ -89,6 +98,71 @@ fn a_block_goes_nowhere_when_the_chosen_agent_is_gone() {
         let (notice, _) = rt.state.notice.as_ref().expect("it says so");
         assert_eq!(notice, "claude is no longer running there, so nothing was sent");
     }
+}
+
+#[test]
+fn text_that_did_not_reach_the_agent_is_told() {
+    // In English or Spanish: the language is one for the whole test run, and a scene changes it.
+    let gone = ["is no longer running there", "ya no se está ejecutando ahí"];
+    let cases = [
+        (Some(Sent::Done), None),
+        (Some(Sent::Gone), Some(gone)),
+        (None, Some(gone)),
+        (Some(Sent::Partly), Some(["was dropped", "se descartó"])),
+        (
+            Some(Sent::Unconfirmed),
+            Some(["could not confirm", "no pudo confirmar"]),
+        ),
+        (
+            Some(Sent::NoPaste),
+            Some(["is not taking pasted text", "no acepta texto pegado"]),
+        ),
+        (
+            Some(Sent::OldServer),
+            Some(["from an earlier Lena", "versión anterior de Lena"]),
+        ),
+    ];
+    for (answer, notice) in cases {
+        let (mut rt, sent) = sending();
+        press(&mut rt, Key::Enter);
+        assert!(!send::poll(&mut rt.state), "no answer yet");
+        let to = sent[2]
+            .try_iter()
+            .find_map(|m| match m {
+                ToVt::Deliver(to) => Some(to),
+                _ => None,
+            })
+            .expect("it is on its way");
+        assert_eq!(to.agent, "claude");
+        if let Some(answer) = answer {
+            to.reply.send(answer).unwrap();
+        }
+        drop(to);
+        assert_eq!(send::poll(&mut rt.state), notice.is_some());
+        let said = rt.state.notice.as_ref().map(|(m, _)| m.as_str());
+        match notice {
+            Some(want) => {
+                let said = said.expect("it says so");
+                assert!(
+                    said.contains("claude") && want.iter().any(|w| said.contains(w)),
+                    "{said}"
+                );
+            }
+            None => assert_eq!(said, None),
+        }
+        assert!(!send::poll(&mut rt.state), "told once");
+    }
+}
+
+#[test]
+fn an_agent_whose_process_is_not_known_gets_nothing() {
+    let (mut rt, sent) = sending();
+    let targets = send::targets(&rt.state);
+    let mut agent = targets[0].agent.clone();
+    agent.process = None;
+    send::deliver(&mut rt.state, &agent, "the block".into());
+    assert!(sent.iter().all(|s| pasted(s).is_empty()));
+    assert!(rt.state.notice.as_ref().unwrap().0.contains("claude"));
 }
 
 #[test]

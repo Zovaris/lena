@@ -10,9 +10,11 @@ use std::time::{Duration, Instant};
 use ghostty_vt::key::Encoder;
 use ghostty_vt::mouse;
 use ghostty_vt::screen::Screen as Buffer;
+use ghostty_vt::terminal::Mode;
 use portable_pty::MasterPty;
 use rune::Waker;
 
+use super::deliver::{Sent, deliver};
 use super::encode::{encode, paste, report, wheel};
 use super::pty::{DEFAULT_SCALE, cell_px, pty_size};
 use super::resize::Resizes;
@@ -92,6 +94,19 @@ pub(super) fn run(
                 ToVt::Paste(text) => {
                     dirty |= screen.jump_to_bottom();
                     writer.write_all(&paste(&screen.term, text)?)?;
+                }
+                ToVt::Deliver(to) => {
+                    dirty |= screen.jump_to_bottom();
+                    let sent = if std::time::SystemTime::now() > to.until {
+                        Sent::Unconfirmed
+                    } else {
+                        let bracketed = screen.term.mode(Mode::BRACKETED_PASTE)?;
+                        let paste = paste(&screen.term, to.text)?;
+                        deliver(&*master, &mut writer, &paste, bracketed, to.leader, &to.agent)
+                    };
+                    let _ = to.reply.send(sent);
+                    // The answer is not part of any batch.
+                    (shared.wake)();
                 }
                 ToVt::Scroll(scroll) => {
                     screen.scroll(scroll)?;

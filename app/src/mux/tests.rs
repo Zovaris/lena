@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use super::proto::{self, ClientMsg, ServerMsg, Size};
 use super::{client, server};
+use crate::term::deliver_tests::{self as deliver, Bench};
 use crate::term::{self, Handle, Scroll};
 
 const SIZE: Size = Size {
@@ -356,4 +357,92 @@ fn a_server_with_a_client_does_not_leave() {
     leaves
         .recv_timeout(Duration::from_secs(10))
         .expect("it leaves once alone");
+}
+
+/// A shell to start agents in, held by the server at `path`.
+fn bench(path: &Path) -> Bench {
+    Bench::on(client::spawn(path, &Bench::argv(), None, SIZE, 100, waker().0).unwrap())
+}
+
+#[test]
+fn whole_text_through_the_server() {
+    deliver::whole_text_reaches_the_agent(bench(&start_server("deliver-whole")));
+}
+
+#[test]
+fn ended_agent_through_the_server() {
+    deliver::an_ended_agent_gets_nothing(bench(&start_server("deliver-ended")));
+}
+
+#[test]
+fn ends_midway_through_the_server() {
+    deliver::an_agent_that_ends_midway_leaves_the_shell_nothing(bench(&start_server("deliver-midway")));
+}
+
+#[test]
+fn killed_around_the_write_through_the_server() {
+    deliver::an_agent_killed_around_the_write_leaves_the_shell_nothing(bench(&start_server("deliver-race")), 25);
+}
+
+/// Stands between clients and the server at `path` as a server from before deliveries: it hangs
+/// up at a request it does not know.
+fn before_deliveries(path: &Path, name: &str) -> PathBuf {
+    let old = client::test_socket(name);
+    let listener = server::bind(&old).unwrap();
+    let path = path.to_path_buf();
+    std::thread::spawn(move || {
+        for client in listener.incoming() {
+            let (mut client, mut server) = (client.unwrap(), UnixStream::connect(&path).unwrap());
+            let (mut replies, mut out) = (server.try_clone().unwrap(), client.try_clone().unwrap());
+            std::thread::spawn(move || {
+                let _ = std::io::copy(&mut replies, &mut out);
+                let _ = out.shutdown(std::net::Shutdown::Both);
+            });
+            std::thread::spawn(move || {
+                while let Ok(frame) = proto::read_frame(&mut client) {
+                    let known = !matches!(ClientMsg::decode(&frame), Ok(ClientMsg::Deliver { .. }));
+                    if !known || proto::write_frame(&mut server, &frame).is_err() {
+                        break;
+                    }
+                }
+                let _ = server.shutdown(std::net::Shutdown::Both);
+                let _ = client.shutdown(std::net::Shutdown::Both);
+            });
+        }
+    });
+    old
+}
+
+#[test]
+fn a_server_from_before_deliveries_pastes_nothing_and_keeps_its_shell() {
+    let path = before_deliveries(&start_server("deliver-new"), "deliver-old");
+    deliver::an_old_server_is_told_apart(bench(&path));
+    let gone = client::test_socket("deliver-none");
+    let to = term::Delivery {
+        text: "a\n".into(),
+        agent: "claude".into(),
+        leader: crate::process::Process { pid: 1, started: 1 },
+        until: std::time::SystemTime::now(),
+        reply: channel().0,
+    };
+    assert_eq!(client::deliver(&gone, 1, &to), term::Sent::Unconfirmed);
+}
+
+/// Text the server could only take up after its sender gave up is not pasted.
+#[test]
+fn a_delivery_taken_up_too_late_is_dropped() {
+    let path = start_server("deliver-late");
+    let mut b = bench(&path);
+    let leader = b.start("claude", "cat > got");
+    let to = term::Delivery {
+        text: "a\n".into(),
+        agent: "claude".into(),
+        leader,
+        until: std::time::SystemTime::now() - Duration::from_secs(1),
+        reply: channel().0,
+    };
+    let id = b.term.session.unwrap();
+    assert_eq!(client::deliver(&path, id, &to), term::Sent::Unconfirmed);
+    assert_eq!(b.read("got"), "");
+    assert_eq!(client::deliver(&path, id + 99, &to), term::Sent::Gone);
 }

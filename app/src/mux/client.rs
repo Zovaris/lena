@@ -9,13 +9,13 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use rune::Waker;
 
 use super::proto::{self, ClientMsg, Info, ServerMsg, Size, Style};
 use crate::lock::LockExt;
-use crate::term::{Handle, Parts, ToVt};
+use crate::term::{Delivery, Handle, LONGEST, Parts, START, Sent, ToVt};
 
 /// How long to wait for a server just started to answer.
 const START_WAIT: Duration = Duration::from_secs(3);
@@ -26,7 +26,11 @@ fn other(msg: impl Into<String>) -> io::Error {
 
 /// Connects to the server at `path` and shakes hands; fails when it speaks another protocol.
 pub fn connect(path: &Path) -> io::Result<UnixStream> {
-    let mut stream = UnixStream::connect(path)?;
+    greet(UnixStream::connect(path)?)
+}
+
+/// Shakes hands on `stream`.
+fn greet(mut stream: UnixStream) -> io::Result<UnixStream> {
     proto::send_client(
         &mut stream,
         &ClientMsg::Hello {
@@ -101,6 +105,41 @@ pub fn kill(path: &Path, id: u64) -> io::Result<()> {
     proto::recv_server(&mut stream).map(drop)
 }
 
+/// Has the server paste into the agent of session `id`, on a connection of its own. A server
+/// from before this could be asked closes that connection at a request it does not know and
+/// leaves the session alone; there is then no safe way to paste, and nothing else is tried.
+pub(super) fn deliver(path: &Path, id: u64, to: &Delivery) -> Sent {
+    let ask = || -> io::Result<UnixStream> {
+        let stream = UnixStream::connect(path)?;
+        stream.set_read_timeout(Some(START + LONGEST + Duration::from_secs(3)))?;
+        stream.set_write_timeout(Some(START))?;
+        greet(stream)
+    };
+    let Ok(mut stream) = ask() else {
+        return Sent::Unconfirmed;
+    };
+    let until = to.until.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default();
+    let msg = ClientMsg::Deliver {
+        id,
+        text: to.text.clone(),
+        agent: to.agent.clone(),
+        leader: to.leader,
+        until: until.as_millis() as u64,
+    };
+    match proto::send_client(&mut stream, &msg).and_then(|()| proto::recv_server(&mut stream)) {
+        Ok(ServerMsg::Delivered(sent)) => sent,
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::UnexpectedEof | io::ErrorKind::ConnectionReset | io::ErrorKind::BrokenPipe
+            ) =>
+        {
+            Sent::OldServer
+        }
+        _ => Sent::Unconfirmed,
+    }
+}
+
 /// The theme and font size in use, which the server colors and sizes rows with.
 pub fn style() -> Style {
     Style {
@@ -151,7 +190,7 @@ fn open(path: &Path, msg: &ClientMsg, wake: Waker) -> io::Result<Handle> {
         ServerMsg::Error(e) => return Err(other(e)),
         m => return Err(other(format!("unexpected answer {m:?}"))),
     };
-    Ok(stream_handle(stream, session, pid, wake))
+    Ok(stream_handle(path, stream, session, pid, wake))
 }
 
 /// Requests waiting for their answer, by number.
@@ -159,7 +198,7 @@ type Pending = Arc<Mutex<HashMap<u32, Sender<Option<String>>>>>;
 
 /// A handle whose requests go out on `stream` from a writer thread and whose batches come in
 /// on a reader thread.
-fn stream_handle(stream: UnixStream, session: u64, pid: Option<u32>, wake: Waker) -> Handle {
+fn stream_handle(path: &Path, stream: UnixStream, session: u64, pid: Option<u32>, wake: Waker) -> Handle {
     let (batch_tx, batches) = channel();
     let (control, control_rx) = channel();
     let exited = Arc::new(AtomicBool::new(false));
@@ -181,10 +220,11 @@ fn stream_handle(stream: UnixStream, session: u64, pid: Option<u32>, wake: Waker
         exited.store(true, Ordering::Release);
         return handle;
     };
-    let writer_pending = pending.clone();
+    let server = path.to_path_buf();
+    let (writer_pending, writer_wake) = (pending.clone(), wake.clone());
     let _ = std::thread::Builder::new()
         .name("mux-writer".into())
-        .spawn(move || write_loop(stream, &control_rx, &writer_pending));
+        .spawn(move || write_loop(&server, session, stream, &control_rx, &writer_pending, &writer_wake));
     let _ = std::thread::Builder::new().name("mux-reader".into()).spawn(move || {
         while let Ok(msg) = proto::recv_server(&mut reader) {
             match msg {
@@ -219,7 +259,14 @@ fn stream_handle(stream: UnixStream, session: u64, pid: Option<u32>, wake: Waker
 
 /// Sends the handle's requests until it is dropped (closing the stream: a detach) or asks for
 /// a kill.
-fn write_loop(mut stream: UnixStream, control: &Receiver<ToVt>, pending: &Pending) {
+fn write_loop(
+    path: &Path,
+    session: u64,
+    mut stream: UnixStream,
+    control: &Receiver<ToVt>,
+    pending: &Pending,
+    wake: &Waker,
+) {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     while let Ok(msg) = control.recv() {
         let out = match msg {
@@ -227,6 +274,11 @@ fn write_loop(mut stream: UnixStream, control: &Receiver<ToVt>, pending: &Pendin
             ToVt::Key(k) => ClientMsg::Key(k),
             ToVt::Text(t) => ClientMsg::Text(t),
             ToVt::Paste(t) => ClientMsg::Paste(t),
+            ToVt::Deliver(to) => {
+                let _ = to.reply.send(deliver(path, session, &to));
+                wake();
+                continue;
+            }
             ToVt::Mouse(m) => ClientMsg::Mouse(m),
             ToVt::Wheel(w) => ClientMsg::Wheel(w),
             ToVt::Scroll(s) => ClientMsg::Scroll(s),

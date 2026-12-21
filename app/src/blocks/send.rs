@@ -3,13 +3,15 @@
 //! does not press Return, so you can add a word before sending, and focus moves to that pane.
 //! With one agent it goes there; with more, a picker lists them.
 
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Instant;
 
 use crate::State;
 use crate::chrome::agents;
 use crate::picker::{Item, Kind, Pick, Picker};
+use crate::process::Process;
 use crate::tab::PaneAt;
-use crate::vt::BlockText;
+use crate::vt::{BlockText, Sent};
 
 /// The most output lines sent: the last ones, where the error usually is.
 pub const MAX_LINES: usize = 200;
@@ -49,6 +51,14 @@ pub struct Agent {
     pub at: PaneAt,
     pub name: String,
     pub started: Instant,
+    /// The process that led the pane's foreground when the run was seen.
+    pub process: Option<Process>,
+}
+
+/// Text on its way to an agent.
+pub struct Sending {
+    agent: String,
+    sent: Receiver<Sent>,
 }
 
 /// An agent a block can go to: a live run in another pane than the focused one.
@@ -70,6 +80,7 @@ pub fn targets(s: &State) -> Vec<Target> {
                 at: (s.tabs[e.tab].id, e.pane),
                 name: e.run.name.clone(),
                 started: e.run.started,
+                process: e.run.process,
             },
             title: e.run.name.clone(),
             detail: [e.run.task.clone(), Some(e.at)]
@@ -125,8 +136,9 @@ pub fn picker(targets: &[Target], text: &str) -> Picker {
     Picker::new(Kind::Agents, items)
 }
 
-/// Focuses the agent's pane and pastes `text` into it, bracketed when the agent asked for it,
-/// without Return. When that run is over, sends nothing and says so.
+/// Focuses the agent's pane and pastes `text` into it, without Return, only while that run holds
+/// the terminal: whoever owns the PTY looks again as it writes, since the agent may have ended
+/// after anything known here. [`poll`] tells when the text did not get there.
 pub fn deliver(s: &mut State, agent: &Agent, text: String) {
     let live = s
         .pane_at(agent.at)
@@ -139,9 +151,42 @@ pub fn deliver(s: &mut State, agent: &Agent, text: String) {
     s.focus_pane(i, agent.at.1);
     let pane = s.tabs[i].focused_mut();
     pane.selection = None;
-    if let Some(term) = &pane.term {
-        term.paste(text);
+    let sent = pane
+        .term
+        .as_ref()
+        .zip(agent.process)
+        .map(|(term, leader)| term.deliver(text, agent.name.clone(), leader));
+    match sent {
+        Some(sent) => s.sending.push(Sending {
+            agent: agent.name.clone(),
+            sent,
+        }),
+        None => s.say(crate::t!("agents.unconfirmed", agent = agent.name)),
     }
+}
+
+/// Takes the answers about text on its way to agents, and says when it did not get there; true
+/// when it said something.
+pub fn poll(s: &mut State) -> bool {
+    let mut problem = None;
+    s.sending.retain(|on| {
+        let agent = &on.agent;
+        let message = match on.sent.try_recv() {
+            Err(TryRecvError::Empty) => return true,
+            Ok(Sent::Done) => return false,
+            // The terminal ended before it answered.
+            Ok(Sent::Gone) | Err(TryRecvError::Disconnected) => crate::t!("agents.gone", agent = agent),
+            Ok(Sent::Partly) => crate::t!("agents.partly", agent = agent),
+            Ok(Sent::Unconfirmed) => crate::t!("agents.unconfirmed", agent = agent),
+            Ok(Sent::NoPaste) => crate::t!("agents.no-paste", agent = agent),
+            Ok(Sent::OldServer) => crate::t!("agents.old-server", agent = agent),
+        };
+        problem = Some(message.to_string());
+        false
+    });
+    let Some(problem) = problem else { return false };
+    s.say(problem);
+    true
 }
 
 #[cfg(test)]

@@ -5,6 +5,7 @@ use std::sync::mpsc::Sender;
 
 use ghostty_vt::{key, mouse};
 
+use super::deliver::Delivery;
 use crate::activity::Signal;
 use crate::blocks::Shown;
 use crate::theme::Rgb;
@@ -166,6 +167,8 @@ pub(crate) enum ToVt {
     Key(KeyInput),
     Text(String),
     Paste(String),
+    /// Paste into one run of an agent, or nowhere.
+    Deliver(Delivery),
     Mouse(MouseInput),
     Wheel(WheelInput),
     Scroll(Scroll),

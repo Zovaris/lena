@@ -9,12 +9,12 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, sync_channel};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use super::proto::{self, ClientMsg, Info, ServerMsg, Size, Style};
 use crate::activity::Signal;
 use crate::lock::LockExt;
-use crate::term::{self, Handle, ToVt};
+use crate::term::{self, Delivery, Handle, Sent, ToVt};
 
 /// How long the server stays up with no session and no client.
 const IDLE: Duration = Duration::from_secs(5);
@@ -217,6 +217,30 @@ fn connection(shared: &Arc<Shared>, mut stream: UnixStream) -> io::Result<()> {
                 restyle(&style);
                 s.handle.lock_or_recover().resize(size.cols, size.rows, size.scale);
                 s
+            }
+            ClientMsg::Deliver {
+                id,
+                text,
+                agent,
+                leader,
+                until,
+            } => {
+                let session = shared.sessions.lock_or_recover().get(&id).cloned();
+                // The terminal answers in the end, or is gone and drops its side.
+                let sent = session.and_then(|s| {
+                    let (reply, sent) = channel();
+                    s.handle.lock_or_recover().send(ToVt::Deliver(Delivery {
+                        text,
+                        agent,
+                        leader,
+                        until: SystemTime::UNIX_EPOCH + Duration::from_millis(until),
+                        reply,
+                    }));
+                    sent.recv().ok()
+                });
+                let sent = sent.unwrap_or(Sent::Gone);
+                proto::send_server(&mut stream, &ServerMsg::Delivered(sent))?;
+                continue;
             }
             ClientMsg::Ping(n) => {
                 proto::send_server(&mut stream, &ServerMsg::Pong(n))?;

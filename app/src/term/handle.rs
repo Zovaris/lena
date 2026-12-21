@@ -6,7 +6,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::lock::LockExt;
+use crate::process::Process;
 
+use super::deliver::{Delivery, START, Sent};
 use super::types::{Batch, BlockText, Find, KeyInput, MouseInput, Scroll, ToVt, WheelInput};
 
 /// The UI side of a running terminal.
@@ -121,6 +123,22 @@ impl Handle {
     pub fn paste(&self, text: String) {
         *self.last_output.lock_or_recover() = Some(Instant::now());
         let _ = self.control.send(ToVt::Paste(text));
+    }
+
+    /// Pastes `text` into the run of `agent` that `leader` leads, only while it holds the
+    /// terminal. What became of it comes on the channel, and the UI is woken for it; the channel
+    /// closes with no answer when the terminal ended first.
+    pub fn deliver(&self, text: String, agent: String, leader: Process) -> Receiver<Sent> {
+        *self.last_output.lock_or_recover() = Some(Instant::now());
+        let (reply, sent) = channel();
+        let _ = self.control.send(ToVt::Deliver(Delivery {
+            text,
+            agent,
+            leader,
+            until: std::time::SystemTime::now() + START,
+            reply,
+        }));
+        sent
     }
 
     /// Reports a mouse event to the app on the screen.

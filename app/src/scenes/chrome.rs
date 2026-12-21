@@ -28,6 +28,7 @@ pub fn chrome_scene(s: &mut State) {
         cwd: Some(PathBuf::from(cwd)),
         program: command.and_then(|c| c.split_whitespace().next()).map(Into::into),
         command: command.map(Into::into),
+        process: None,
         ssh: None,
         git,
     };
@@ -64,6 +65,7 @@ pub fn chrome_scene(s: &mut State) {
                 cwd: Some(home.clone()),
                 program: Some("ssh".into()),
                 command: Some("ssh mini".into()),
+                process: None,
                 ssh: Some("mini".into()),
                 git: None,
             },

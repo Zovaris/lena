@@ -208,6 +208,9 @@ impl Sampler {
                     cwd,
                     program: command.and_then(|c| program(c)),
                     command: command.cloned(),
+                    process: command
+                        .and_then(|_| foreground.get(pid))
+                        .and_then(|fg| Process::of(*fg)),
                     ssh: command.and_then(|c| ssh_host(c)),
                 };
                 (*pid, place)

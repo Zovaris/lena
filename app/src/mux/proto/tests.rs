@@ -80,6 +80,13 @@ fn every_request_survives_the_wire() {
         ClientMsg::SetStyle(style()),
         ClientMsg::Ping(u64::MAX),
         ClientMsg::Kill,
+        ClientMsg::Deliver {
+            id: 3,
+            text: "a\nb".into(),
+            agent: "claude".into(),
+            leader: Process { pid: 7, started: 8 },
+            until: 9,
+        },
     ];
     for msg in msgs {
         assert_eq!(ClientMsg::decode(&msg.encode()).unwrap(), msg);
@@ -171,6 +178,12 @@ fn every_reply_survives_the_wire() {
         },
         ServerMsg::Pong(3),
         ServerMsg::Exited,
+        ServerMsg::Delivered(Sent::Done),
+        ServerMsg::Delivered(Sent::Partly),
+        ServerMsg::Delivered(Sent::Gone),
+        ServerMsg::Delivered(Sent::Unconfirmed),
+        ServerMsg::Delivered(Sent::NoPaste),
+        ServerMsg::Delivered(Sent::OldServer),
     ];
     for msg in msgs {
         assert_eq!(ServerMsg::decode(&msg.encode()).unwrap(), msg);

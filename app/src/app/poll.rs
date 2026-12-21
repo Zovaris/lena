@@ -220,6 +220,7 @@ pub(crate) fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
         }
     }
     changed |= super::restart::refresh(s);
+    changed |= crate::blocks::send::poll(s);
     changed |= poll_fonts(s);
     changed |= sysmon::poll(s);
     changed |= docker::poll(s);
