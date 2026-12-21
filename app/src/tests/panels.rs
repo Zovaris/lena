@@ -32,18 +32,79 @@ fn the_docker_caption_names_the_context_and_counts_the_containers() {
     assert!(rt.presented("docker-counts").is_some());
 }
 
+fn press(rt: &mut Runtime<State>, key: Key) {
+    let ev = KeyEvent {
+        key,
+        mods: rune::Mods::default(),
+    };
+    rt.update(|s, tx| {
+        on_key(s, &ev, tx);
+    });
+    rt.frame(0.1);
+}
+
+fn panes(rt: &Runtime<State>) -> usize {
+    rt.state.tabs[rt.state.active].panes()
+}
+
 #[test]
-fn docker_missing_offers_one_primary_install_and_check_again() {
-    let rt = frame(scene_named("docker-missing"));
-    assert!(rt.presented("docker-install-run").is_some());
-    assert!(rt.presented("docker-check").is_some());
-    for r in crate::docker::Runtime::INSTALL {
-        assert!(rt.presented(&format!("docker-install-{}-command", r.name())).is_some());
+fn return_installs_no_engine_until_one_is_picked() {
+    let none_known = |s: &mut State| {
+        let engine = crate::docker::Engine::Stopped {
+            runtime: None,
+            host: String::new(),
+        };
+        docker_scene(s, crate::docker::state(engine));
+    };
+    for scene in [scene_named("docker-missing"), none_known] {
+        let mut rt = frame(scene);
+        let before = panes(&rt);
+        press(&mut rt, Key::Enter);
+        rt.click("docker-get-engine");
+        rt.frame(0.2);
+        assert_eq!(panes(&rt), before, "nothing runs");
+        assert!(rt.take_url_requests().is_empty());
+
+        press(&mut rt, Key::Down);
+        press(&mut rt, Key::Down);
+        press(&mut rt, Key::Down);
+        assert!(rt.presented("docker-install-OrbStack-command").is_some());
+        press(&mut rt, Key::Enter);
+        assert_eq!(panes(&rt), before + 1);
+        let run = rt.state.tabs[rt.state.active].focused().argv.join(" ");
         assert!(
-            rt.presented(&format!("docker-install-{}-run", r.name())).is_none(),
-            "one run button only"
+            run.contains("'/opt/homebrew/bin/brew' install --cask orbstack"),
+            "the picked one: {run}"
         );
+        assert_eq!(rt.state.docker.choice, None, "a second Return installs nothing");
     }
+}
+
+#[test]
+fn a_click_picks_an_engine_and_return_gets_it() {
+    let mut rt = frame(scene_named("docker-missing"));
+    let before = panes(&rt);
+    rt.click("docker-runtime-Kiri");
+    rt.frame(0.1);
+    assert_eq!(rt.state.docker.choice, Some(crate::docker::Runtime::Kiri));
+    assert_eq!(panes(&rt), before, "picking runs nothing");
+    press(&mut rt, Key::Enter);
+    rt.frame(0.2);
+    assert_eq!(panes(&rt), before + 1);
+}
+
+#[test]
+fn without_homebrew_an_engine_leads_to_its_website() {
+    let mut rt = frame(scene_named("docker-missing-nobrew"));
+    let before = panes(&rt);
+    assert!(rt.presented("docker-no-brew").is_some());
+    assert!(
+        rt.presented("docker-install-OrbStack-command").is_none(),
+        "no brew command to copy"
+    );
+    press(&mut rt, Key::Enter);
+    assert_eq!(panes(&rt), before, "nothing runs");
+    assert_eq!(rt.take_url_requests(), ["https://orbstack.dev"]);
 }
 
 #[test]

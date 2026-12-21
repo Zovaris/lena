@@ -17,6 +17,8 @@ use super::{Container, Detail, Engine, Op, Probe, Runtime, Stats, engine, parse_
 
 /// What the thread found.
 pub enum News {
+    /// Where `brew` is, asked while there is no engine.
+    Brew(Option<PathBuf>),
     Engine(Engine),
     Containers(Vec<Container>),
     Stats(HashMap<String, Stats>),
@@ -84,6 +86,16 @@ pub fn docker() -> Option<&'static Path> {
                 .find(|p| p.is_file())
         })
         .as_deref()
+}
+
+/// The `brew` program: on `PATH`, else where Homebrew installs it. An app opened from the Dock has
+/// neither folder in its `PATH`.
+fn brew() -> Option<PathBuf> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path)
+        .chain(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from))
+        .map(|d| d.join("brew"))
+        .find(|p| p.is_file())
 }
 
 /// Runs `docker args`, giving up after `limit`: its output, or what it said went wrong.
@@ -187,6 +199,9 @@ fn run(asks: Receiver<Ask>, tx: Sender<News>, wake: Waker) {
     loop {
         let e = engine(&probe());
         let ready = matches!(e, Engine::Ready { .. });
+        if !ready && tx.send(News::Brew(brew())).is_err() {
+            return;
+        }
         if !send(News::Engine(e)) {
             return;
         }

@@ -23,59 +23,76 @@ pub(super) fn command(key: &str, cmd: &str) -> El {
     crate::chrome::controls::command(format!("{key}-command"), cmd, copy)
 }
 
-/// The engines to install, under the state's head: the recommended one with the only primary
-/// button (run its command in a new pane, on Return) beside "Check again", then the others with
-/// Copy alone.
-fn installers(block: El) -> El {
-    let r = Runtime::RECOMMENDED;
-    let run = {
-        let cmd = r.install();
-        button(
-            "docker-install-run".into(),
-            crate::t!("docker.notice.run"),
-            Some("⏎"),
-            true,
-        )
-        .on_press(move |s: &mut State| crate::docker::run_in_pane(s, cmd))
-    };
-    let mut block = block
-        .child(runtime_name(r).pt(4.0))
-        .child(command(&format!("docker-install-{}", r.name()), r.install()).mt(2.0))
-        .child(row().pt(10.0).gap(8.0).center_y().child(run).child(check_again()))
-        .child(label(crate::t!("docker.missing.others"), font::LABEL, p().dim).pt(14.0));
-    for r in Runtime::INSTALL.into_iter().filter(|&r| r != Runtime::RECOMMENDED) {
+/// The engines to install, under the state's head: one row each to pick from, the picked one's
+/// Homebrew command to copy, and the button that gets it, on Return, which takes no press until
+/// one is picked. Without Homebrew the button opens the engine's website instead.
+fn installers(d: &Docker, mut block: El) -> El {
+    if d.brew.is_none() {
+        block = block.child(
+            text(crate::t!("docker.missing.no-brew"))
+                .key("docker-no-brew")
+                .font(ui(font::LABEL, 400.0))
+                .color(color(p().dim))
+                .wrap()
+                .w_full()
+                .pb(6.0),
+        );
+    }
+    let rows = Runtime::INSTALL.into_iter().map(|r| engine_row(r, d.choice == Some(r)));
+    block = block.child(rune::col().w_full().gap(2.0).children(rows));
+    if let Some(r) = d.choice.filter(|_| d.brew.is_some()) {
         block = block.child(
             rune::col()
-                .key(format!("docker-runtime-{}", r.name()))
                 .w_full()
                 .pt(8.0)
-                .gap(6.0)
-                .child(runtime_name(r))
                 .child(command(&format!("docker-install-{}", r.name()), r.install())),
         );
     }
-    block
+    let label = match d.choice {
+        None => crate::t!("docker.missing.choose").to_string(),
+        Some(r) if d.brew.is_some() => crate::t!("docker.missing.install", name = r.name()),
+        Some(r) => crate::t!("docker.missing.website", name = r.name()),
+    };
+    let mut get = controls::button("docker-get-engine", label)
+        .primary()
+        .disabled(d.choice.is_none());
+    if d.choice.is_some() {
+        get = get.keycap("⏎");
+    }
+    let get = get.build().on_press(crate::docker::get_engine);
+    block.child(row().pt(10.0).gap(8.0).center_y().child(get).child(check_again()))
 }
 
-/// An engine's name and what it is, over its command.
-fn runtime_name(r: Runtime) -> El {
-    row()
+/// An engine to pick: its name and what it is.
+fn engine_row(r: Runtime, picked: bool) -> El {
+    use crate::chrome::list;
+    let el = row()
+        .key(format!("docker-runtime-{}", r.name()))
+        .w_full()
+        .h(ROW_H)
+        .px(10.0)
         .gap(8.0)
         .center_y()
+        .radius(radius::MD)
+        .role("radio")
+        .a11y_selected(picked)
+        .label(r.name())
+        .on_press(move |s: &mut State| crate::docker::choose(s, r))
         .child(text(r.name()).font(ui(font::LABEL, 600.0)).color(color(p().fg)))
-        .child(label(r.note(), font::CAPTION, p().faint).shrink())
+        .child(label(r.note(), font::CAPTION, list::ink(picked, p().faint)).shrink());
+    list::row_state(el, picked, ROW_H)
 }
 
-pub(super) fn missing(size: (f32, f32)) -> El {
+pub(super) fn missing(d: &Docker, size: (f32, f32)) -> El {
     let block = notice(
         &icons::CONTAINER,
         crate::t!("docker.missing.title"),
         crate::t!("docker.missing.body"),
     );
-    centered(installers(block), size)
+    centered(installers(d, block), size)
 }
 
-pub(super) fn stopped(runtime: Option<Runtime>, host: &str, size: (f32, f32)) -> El {
+pub(super) fn stopped(d: &Docker, runtime: Option<Runtime>, host: &str, size: (f32, f32)) -> El {
     let at = if host.is_empty() {
         crate::t!("docker.stopped.socket").to_string()
     } else {
@@ -105,7 +122,10 @@ pub(super) fn stopped(runtime: Option<Runtime>, host: &str, size: (f32, f32)) ->
                 );
         }
         None => {
-            block = installers(block.child(label(crate::t!("docker.stopped.no-engine"), font::LABEL, p().dim).pt(6.0)));
+            block = installers(
+                d,
+                block.child(label(crate::t!("docker.stopped.no-engine"), font::LABEL, p().dim).pt(6.0)),
+            );
         }
     }
     centered(block, size)

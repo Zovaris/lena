@@ -98,6 +98,11 @@ pub const LOG_LINES: usize = 5000;
 #[derive(Default)]
 pub struct Docker {
     pub engine: Option<Engine>,
+    /// The engine picked to install while there is none. Nothing is picked at first, and Return
+    /// does nothing until the user picks one.
+    pub choice: Option<Runtime>,
+    /// The `brew` program, when Homebrew is installed.
+    pub brew: Option<PathBuf>,
     pub containers: Vec<Container>,
     pub stats: HashMap<String, Stats>,
     pub detail: Option<Detail>,
@@ -243,6 +248,27 @@ impl Docker {
         if let Some(w) = &self.worker {
             w.run(op);
         }
+    }
+
+    /// Whether the panel offers engines to install: none is there, or none is known to start.
+    pub fn offers_engines(&self) -> bool {
+        matches!(
+            self.engine,
+            Some(Engine::Missing | Engine::Stopped { runtime: None, .. })
+        )
+    }
+
+    /// Picks the engine `by` places from the picked one; the first, or the last going up, when
+    /// none is.
+    pub fn step_choice(&mut self, by: isize) {
+        let all = Runtime::INSTALL;
+        let last = all.len() as isize - 1;
+        let next = match self.choice.and_then(|r| all.iter().position(|&a| a == r)) {
+            Some(i) => (i as isize + by).clamp(0, last),
+            None if by < 0 => last,
+            None => 0,
+        };
+        self.choice = Some(all[next as usize]);
     }
 
     fn check_again(&mut self) {

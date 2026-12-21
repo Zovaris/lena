@@ -57,6 +57,10 @@ All notable changes to Lena are listed here. The format follows
 - With `persist-sessions = on`, a tab opened after the session server has left (it exits when it
   has no shells to keep) gets a working shell: Lena starts the server again. If it cannot, the
   shell runs in the window and a notice says that it ends with it.
+- With no Docker engine installed, Return in the Docker panel no longer starts installing Docker
+  Desktop. Pick an engine first, with ↑↓ or a click; Return then installs that one. Without
+  Homebrew, it opens the engine's website instead of running a `brew` command that cannot work.
+- The Docker panel's command for Kiri names its Homebrew tap, without which it found nothing.
 
 ### Changed
 
