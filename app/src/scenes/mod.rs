@@ -161,6 +161,11 @@ pub const SCENES: &[Scene] = &[
         s.settings.appearance = theme::Appearance::Light;
     }),
     ("scrollback", |s| scene(s, SCROLLBACK)),
+    ("search", |s| scene(s, SCROLLBACK)),
+    ("search-light", |s| {
+        scene(s, SCROLLBACK);
+        s.settings.appearance = theme::Appearance::Light;
+    }),
     ("flood", |s| scene(s, "seq -f '%.0f' 1 1000000; exec cat")),
     ("flood-cat", |s| scene(s, FLOOD_CAT)),
     ("split", split_scene),
@@ -168,12 +173,12 @@ pub const SCENES: &[Scene] = &[
     ("system-b", rail_scene),
     ("ports", ports_scene),
     ("quick-select", |s| scene(s, QUICK)),
+    ("quick-select-log", |s| scene(s, QUICK_LOG)),
     ("blocks", |s| {
         scene(s, BLOCKS);
         s.tabs[0].block = Some(0);
     }),
     ("help", |s| hub_scene(s, crate::chrome::hub::Page::Help)),
-    ("quick-select-log", |s| scene(s, QUICK_LOG)),
     ("hub-projects", |s| hub_scene(s, crate::chrome::hub::Page::Projects)),
     ("hub-projects-light", |s| {
         hub_scene(s, crate::chrome::hub::Page::Projects);

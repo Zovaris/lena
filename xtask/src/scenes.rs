@@ -139,6 +139,14 @@ pub(crate) const SCENES: &[Scene] = &[
         at: 2.5,
     },
     Scene {
+        name: "search",
+        at: 2.5,
+    },
+    Scene {
+        name: "search-light",
+        at: 2.5,
+    },
+    Scene {
         name: "scrollback",
         at: 3.5,
     },
@@ -236,6 +244,10 @@ pub(crate) const SCENES: &[Scene] = &[
         at: 2.5,
     },
     Scene {
+        name: "quick-select-log",
+        at: 2.5,
+    },
+    Scene {
         name: "blocks",
         at: 4.0,
     },
@@ -243,10 +255,6 @@ pub(crate) const SCENES: &[Scene] = &[
     Scene {
         name: "hosts-light",
         at: 2.5,
-    Scene {
-        name: "quick-select-log",
-        at: 2.5,
-    },
     },
     Scene {
         name: "hosts-settings",
