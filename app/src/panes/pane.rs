@@ -1,7 +1,8 @@
 //! One pane: its terminal, starting it and pumping what the terminal thread publishes.
 
 use std::cell::Cell;
-use std::path::PathBuf;
+use std::io;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use rune::{GridRow, Waker};
@@ -38,6 +39,9 @@ pub struct Pane {
     /// The server session to attach to when the pane starts, for a pane restored from a saved
     /// layout or the sessions picker.
     pub session: Option<u64>,
+    /// The shell runs in this process because the session server could not be had, and the user
+    /// has not been told yet.
+    pub fell_back: bool,
     pub cols: u16,
     pub rows: Vec<Rc<GridRow>>,
     /// The rows built for what is on screen, by content, so a row that scrolls keeps its shape.
@@ -101,6 +105,7 @@ impl Pane {
             start_in,
             term: None,
             session: None,
+            fell_back: false,
             cols,
             rows: (0..rows).map(|_| Rc::new(empty_row())).collect(),
             shaped: Shaped::default(),
@@ -139,14 +144,33 @@ impl Pane {
         if matches!(self.kind, PaneKind::Tool(tool) if tool.native()) {
             return;
         }
-        let (cols, rows) = self.requested.get();
-        let started = match crate::mux::active() {
-            Some(socket) => self.start_in_server(socket, wake),
-            None => vt::spawn(&self.argv, self.start_in.as_deref(), cols, rows, self.scrollback, wake),
-        };
+        self.start_shell(crate::mux::active(), crate::mux::client::ensure_server, wake);
+    }
+
+    /// Starts the shell in the server at `socket`, which `restart` brings back when it has left,
+    /// or in this process with no socket or when the server cannot be had.
+    pub(super) fn start_shell(
+        &mut self,
+        socket: Option<&Path>,
+        restart: impl FnOnce(&Path) -> io::Result<()>,
+        wake: Waker,
+    ) {
+        let in_server = socket.and_then(|socket| {
+            self.start_in_server(socket, restart, wake.clone())
+                .inspect_err(|e| eprintln!("lena: the session server cannot run this shell: {e}"))
+                .ok()
+        });
+        let started = in_server.map_or_else(
+            || {
+                let (cols, rows) = self.requested.get();
+                vt::spawn(&self.argv, self.start_in.as_deref(), cols, rows, self.scrollback, wake)
+            },
+            Ok,
+        );
         match started {
             Ok(term) => {
                 self.session = term.session;
+                self.fell_back = socket.is_some() && term.session.is_none();
                 self.term = Some(term);
             }
             Err(e) => eprintln!("lena: cannot start the shell: {e}"),
@@ -154,8 +178,15 @@ impl Pane {
     }
 
     /// Attaches to the pane's session in the server, or starts one there when it has none or
-    /// the session is gone.
-    pub(super) fn start_in_server(&self, socket: &std::path::Path, wake: Waker) -> std::io::Result<Handle> {
+    /// the session is gone. The server exits when it has had nothing to keep for a while, so when
+    /// that fails (it is gone, or it was just leaving) it is started again, once.
+    fn start_in_server(
+        &self,
+        socket: &Path,
+        restart: impl FnOnce(&Path) -> io::Result<()>,
+        wake: Waker,
+    ) -> io::Result<Handle> {
+        use crate::mux::client;
         let (cols, rows) = self.requested.get();
         let size = crate::mux::proto::Size {
             cols,
@@ -163,19 +194,19 @@ impl Pane {
             scale: self.scale.get(),
         };
         if let Some(id) = self.session {
-            match crate::mux::client::attach(socket, id, size, wake.clone()) {
+            match client::attach(socket, id, size, wake.clone()) {
                 Ok(term) => return Ok(term),
                 Err(e) => eprintln!("lena: session {id} is gone ({e}); starting a new shell"),
             }
         }
-        crate::mux::client::spawn(
-            socket,
-            &self.argv,
-            self.start_in.as_deref(),
-            size,
-            self.scrollback,
-            wake,
-        )
+        let dir = self.start_in.as_deref();
+        let spawn = |wake| client::spawn(socket, &self.argv, dir, size, self.scrollback, wake);
+        spawn(wake.clone()).or_else(|_| {
+            // Only a new shell from here: a new server numbers its sessions from the start, so
+            // this pane's old number may be another pane's shell.
+            restart(socket)?;
+            spawn(wake)
+        })
     }
 
     /// Takes the rows the terminal thread published; true when any changed.

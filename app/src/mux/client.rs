@@ -54,7 +54,7 @@ pub fn ensure_server(path: &Path) -> io::Result<()> {
         super::secure_dir(dir)?;
     }
     let exe = std::env::current_exe()?;
-    std::process::Command::new(exe)
+    let mut server = std::process::Command::new(exe)
         .arg(super::SUBCOMMAND)
         .arg(path)
         .stdin(std::process::Stdio::null())
@@ -63,13 +63,25 @@ pub fn ensure_server(path: &Path) -> io::Result<()> {
         .process_group(0)
         .spawn()?;
     let start = Instant::now();
-    loop {
+    let answer = loop {
         match connect(path) {
-            Ok(_) => return Ok(()),
-            Err(e) if start.elapsed() > START_WAIT => return Err(e),
-            Err(_) => std::thread::sleep(Duration::from_millis(10)),
+            Ok(_) => break Ok(()),
+            Err(e) if start.elapsed() > START_WAIT => break Err(e),
+            Err(_) => {}
         }
-    }
+        // A server that could not start is not waited for.
+        if let Ok(Some(status)) = server.try_wait()
+            && !status.success()
+        {
+            break Err(other(format!("the session server ended ({status})")));
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    // Sleeps until the server exits, so one that left idle does not stay behind as a zombie.
+    let _ = std::thread::Builder::new()
+        .name("mux-reaper".into())
+        .spawn(move || server.wait());
+    answer
 }
 
 /// Every session the server keeps.

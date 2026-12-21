@@ -6,7 +6,7 @@ use std::io;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, sync_channel};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
@@ -48,8 +48,9 @@ pub(super) struct Shared {
     sessions: Mutex<HashMap<u64, Arc<Session>>>,
     next_session: AtomicU64,
     next_conn: AtomicU64,
-    /// Open connections.
-    clients: AtomicUsize,
+    /// Open connections. Held locked while the server decides to leave, so a connection is either
+    /// counted before that and keeps it up, or never answered.
+    clients: Mutex<usize>,
     /// Held while a session starts: the theme and shell-integration switches are process-wide.
     spawning: Mutex<()>,
     /// Counts the sessions that ended and the connections that closed, so the idle watch sleeps
@@ -59,7 +60,19 @@ pub(super) struct Shared {
 
 impl Shared {
     fn empty(&self) -> bool {
-        self.sessions.lock_or_recover().is_empty() && self.clients.load(Ordering::Acquire) == 0
+        *self.clients.lock_or_recover() == 0 && self.sessions.lock_or_recover().is_empty()
+    }
+
+    /// Runs `leave` if there is still no session and no client, answering nobody meanwhile: a
+    /// client that connects now sees its connection close before the handshake and starts a new
+    /// server, rather than getting a shell that ends with this one. False when somebody came.
+    fn leave(&self, leave: impl FnOnce()) -> bool {
+        let clients = self.clients.lock_or_recover();
+        if *clients > 0 || !self.sessions.lock_or_recover().is_empty() {
+            return false;
+        }
+        leave();
+        true
     }
 
     /// Tells the idle watch that a session ended or a connection closed.
@@ -96,17 +109,21 @@ pub fn main(path: PathBuf) {
             std::process::exit(1);
         }
     };
-    serve(listener, Some((IDLE, path)));
+    let leave = move || {
+        let _ = std::fs::remove_file(&path);
+        std::process::exit(0);
+    };
+    serve_with(listener, Some((IDLE, leave)), Arc::new(Shared::default()));
 }
 
 /// Accepts connections on `listener` forever, or, with `idle`, until no session and no client
-/// has been there for that long, when it removes the socket and exits.
-pub fn serve(listener: UnixListener, idle: Option<(Duration, PathBuf)>) {
-    serve_with(listener, idle, Arc::new(Shared::default()));
-}
-
-fn serve_with(listener: UnixListener, idle: Option<(Duration, PathBuf)>, shared: Arc<Shared>) {
-    if let Some((idle, path)) = idle {
+/// has been there for that long, when it calls the function given, which removes the socket and
+/// exits.
+fn serve_with<F>(listener: UnixListener, idle: Option<(Duration, F)>, shared: Arc<Shared>)
+where
+    F: Fn() + Send + 'static,
+{
+    if let Some((idle, leave)) = idle {
         let shared = shared.clone();
         std::thread::spawn(move || {
             let mut left = shared.left.0.lock_or_recover();
@@ -127,9 +144,8 @@ fn serve_with(listener: UnixListener, idle: Option<(Duration, PathBuf)>, shared:
                     .wait_timeout_while(left, idle, |n| *n == seen)
                     .unwrap_or_else(|e| e.into_inner());
                 left = guard;
-                if wait.timed_out() && shared.empty() {
-                    let _ = std::fs::remove_file(&path);
-                    std::process::exit(0);
+                if wait.timed_out() && shared.leave(&leave) {
+                    return;
                 }
             }
         });
@@ -140,14 +156,14 @@ fn serve_with(listener: UnixListener, idle: Option<(Duration, PathBuf)>, shared:
             continue;
         }
         let shared = shared.clone();
-        shared.clients.fetch_add(1, Ordering::AcqRel);
+        *shared.clients.lock_or_recover() += 1;
         let _ = std::thread::Builder::new().name("mux-conn".into()).spawn(move || {
             if let Err(e) = connection(&shared, stream)
                 && e.kind() != io::ErrorKind::UnexpectedEof
             {
                 eprintln!("lena mux-server: {e}");
             }
-            shared.clients.fetch_sub(1, Ordering::AcqRel);
+            *shared.clients.lock_or_recover() -= 1;
             shared.left();
         });
     }
@@ -383,6 +399,18 @@ fn serve_stream(s: &Session, conn: u64, reader: &mut UnixStream) -> io::Result<(
     }
 }
 
+/// Serves `listener` on this thread for the rest of a test run.
+#[cfg(test)]
+pub fn serve(listener: UnixListener) {
+    serve_with(listener, None::<(Duration, fn())>, Arc::new(Shared::default()));
+}
+
+/// [`serve`], calling `leave` once idle for that long.
+#[cfg(test)]
+pub(super) fn serve_until_idle(listener: UnixListener, idle: Duration, leave: impl Fn() + Send + 'static) {
+    serve_with(listener, Some((idle, leave)), Arc::new(Shared::default()));
+}
+
 /// Serves `listener` after a thread panicked while holding the session list, as a panic in any
 /// connection would leave it.
 #[cfg(test)]
@@ -395,5 +423,5 @@ pub(super) fn serve_poisoned(listener: UnixListener) {
     })
     .join();
     assert!(shared.sessions.is_poisoned());
-    serve_with(listener, None, shared);
+    serve_with(listener, None::<(Duration, fn())>, shared);
 }

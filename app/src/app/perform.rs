@@ -77,6 +77,11 @@ impl State {
                 if mux::active().is_none() {
                     return Outcome::Unhandled;
                 }
+                // A shell that runs in this process cannot be left behind.
+                if tab.panes.iter().any(|p| p.term.is_some() && p.session.is_none()) {
+                    self.say(crate::t!("notice.shell-not-kept"));
+                    return Outcome::Done;
+                }
                 if n == 1 {
                     return Outcome::Quit;
                 }

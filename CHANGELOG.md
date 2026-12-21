@@ -54,6 +54,9 @@ All notable changes to Lena are listed here. The format follows
   is open; if that agent is gone, nothing is sent and a notice says so. A saved password goes only
   to the pane it was picked for, and the group picker, the top tabs' overflow list, a dragged
   tab, a paste, toasts and the system monitor's "go to tab" keep to their tab the same way.
+- With `persist-sessions = on`, a tab opened after the session server has left (it exits when it
+  has no shells to keep) gets a working shell: Lena starts the server again. If it cannot, the
+  shell runs in the window and a notice says that it ends with it.
 
 ### Changed
 

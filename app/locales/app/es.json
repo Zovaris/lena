@@ -540,6 +540,7 @@
   "menu.check-updates": "Buscar actualizaciones…",
   "notice.font-missing": "{{family}} no está instalada; se usa {{fallback}}",
   "notice.keybind-conflicts": "{{first}} (y {{more}} más; ver el registro)",
+  "notice.shell-not-kept": "El servidor de sesiones no está disponible: este shell se ejecuta en la ventana y termina con ella",
   "notice.tab-gone": "Esa pestaña ya se cerró",
   "notify.agent-done": "Listo",
   "notify.agent-done-in": "Listo en {{folder}}",

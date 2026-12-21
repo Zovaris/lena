@@ -540,6 +540,7 @@
   "menu.check-updates": "Check for Updates…",
   "notice.font-missing": "{{family}} is not installed; using {{fallback}}",
   "notice.keybind-conflicts": "{{first}} (and {{more}} more; see the log)",
+  "notice.shell-not-kept": "The session server is not available: this shell runs in the window and ends with it",
   "notice.tab-gone": "That tab has closed",
   "notify.agent-done": "Done",
   "notify.agent-done-in": "Done in {{folder}}",

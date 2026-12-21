@@ -47,8 +47,12 @@ pub(crate) fn setup(s: &mut State, wake: Waker) {
         s.fonts = crate::fonts::Fonts::default();
         s.fonts.check(&s.settings.font_family, &wake);
     }
-    if s.probing && s.settings.persist_sessions && mux::enable() {
-        restore(s);
+    if s.probing && s.settings.persist_sessions {
+        if mux::enable() {
+            restore(s);
+        } else {
+            s.say(crate::t!("notice.shell-not-kept"));
+        }
     }
     for tab in &mut s.tabs {
         tab.start(wake.clone());
@@ -137,6 +141,14 @@ pub(crate) fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
     let mut changed = false;
     for tab in &mut s.tabs {
         changed |= tab.pump();
+    }
+    let mut fell_back = false;
+    for pane in s.tabs.iter_mut().flat_map(|t| &mut t.panes) {
+        fell_back |= std::mem::take(&mut pane.fell_back);
+    }
+    if fell_back {
+        s.say(crate::t!("notice.shell-not-kept"));
+        changed = true;
     }
     if s.tabs.iter().any(|t| t.panes.iter().any(Pane::exited)) {
         if let Some(i) = s.tabs.iter_mut().position(|t| !t.reap()) {
