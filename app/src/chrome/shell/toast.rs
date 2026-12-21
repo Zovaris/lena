@@ -317,7 +317,7 @@ fn card(toast: &Toast) -> El {
                         .child(
                             text(toast.tab.clone())
                                 .font(mono(font::CAPTION, 400.0))
-                                .color(color(pal.faint))
+                                .color(color(pal.dim))
                                 .max_lines(1)
                                 .shrink(),
                         ),
