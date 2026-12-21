@@ -40,7 +40,7 @@ pub fn boxed(key: &'static str, input: El) -> El {
         .px(8.0)
         .radius(RADIUS)
         .center_y()
-        .border(1.0, color(p().line))
+        .border(1.0, color(p().edge))
         // Drawn over the border, inside the box, so no container's clip cuts it.
         .focus_within_ring(1.0, -1.0, color(crate::theme::chrome().brand))
         .child(input)
