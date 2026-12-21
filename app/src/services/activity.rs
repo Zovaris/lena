@@ -610,9 +610,34 @@ impl OscScanner {
     /// the signals they complete onto `out`; returns how many bytes it read and the mark, so
     /// the caller can see where the cursor stood when the shell sent it.
     pub fn feed_until_mark(&mut self, bytes: &[u8], out: &mut Vec<Signal>) -> (usize, Option<crate::blocks::Mark>) {
-        for (i, &b) in bytes.iter().enumerate() {
+        let mut i = 0;
+        while i < bytes.len() {
+            // Plain text and an OSC's payload are skipped or copied a run at a time: only an
+            // escape (or, in an OSC, its BEL terminator) changes the state.
+            match self.state {
+                Scan::Ground => {
+                    let Some(at) = memchr::memchr(0x1b, &bytes[i..]) else {
+                        return (bytes.len(), None);
+                    };
+                    i += at + 1;
+                    self.state = Scan::Esc;
+                    continue;
+                }
+                Scan::Osc => {
+                    let rest = &bytes[i..];
+                    let at = memchr::memchr2(0x07, 0x1b, rest).unwrap_or(rest.len());
+                    let room = MAX_OSC.saturating_sub(self.buf.len());
+                    self.buf.extend_from_slice(&rest[..at.min(room)]);
+                    i += at;
+                    if at == rest.len() {
+                        break;
+                    }
+                }
+                _ => {}
+            }
+            let b = bytes[i];
+            i += 1;
             self.state = match (self.state, b) {
-                (Scan::Ground, 0x1b) => Scan::Esc,
                 (Scan::Ground, _) => Scan::Ground,
                 (Scan::Esc, b']') => {
                     self.buf.clear();
@@ -624,13 +649,7 @@ impl OscScanner {
                     self.end(out);
                     Scan::Ground
                 }
-                (Scan::Osc, 0x1b) => Scan::OscEsc,
-                (Scan::Osc, _) => {
-                    if self.buf.len() < MAX_OSC {
-                        self.buf.push(b);
-                    }
-                    Scan::Osc
-                }
+                (Scan::Osc, _) => Scan::OscEsc,
                 (Scan::OscEsc, b'\\') => {
                     self.end(out);
                     Scan::Ground
@@ -642,7 +661,7 @@ impl OscScanner {
                 (Scan::OscEsc, _) => Scan::Ground,
             };
             if let Some(mark) = self.mark.take() {
-                return (i + 1, Some(mark));
+                return (i, Some(mark));
             }
         }
         (bytes.len(), None)
