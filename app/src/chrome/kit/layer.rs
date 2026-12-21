@@ -27,12 +27,13 @@ pub mod motion {
     pub const SWITCH: Spring = Spring::new(0.15, 0.0);
 }
 
-/// The scrim's color: a light dim, so the window behind stays legible, as in macOS.
+/// The scrim's color: dim enough that the window behind recedes and its text no longer reads
+/// as part of the overlay, as a macOS sheet dims its window.
 pub fn scrim_color() -> Color {
     if p().light {
-        Color::srgb_u8(20, 24, 28).alpha(0.10)
+        Color::srgb_u8(20, 24, 28).alpha(0.22)
     } else {
-        Color::srgb_u8(0, 0, 0).alpha(0.32)
+        Color::srgb_u8(0, 0, 0).alpha(0.48)
     }
 }
 

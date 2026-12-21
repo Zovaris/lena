@@ -30,7 +30,7 @@ pub fn view(s: &State) -> Option<El> {
     }
     let status = &s.updater.status;
     let pal = p();
-    let tag = status.release().map(|r| r.tag.clone()).unwrap_or_default();
+    let tag = status.release().map(|r| r.version().to_string()).unwrap_or_default();
     let (title, body) = match status {
         Status::Installing { step, .. } => (
             crate::t!("update.banner.installing", tag = tag),

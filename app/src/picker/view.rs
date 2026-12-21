@@ -23,7 +23,7 @@ pub fn view<S: Intents>(picker: &Picker, size: (f32, f32), left: f32) -> [El; 2]
     if picker.kind == Kind::Hosts {
         return super::connect::sheet::<S>(picker, size, left, scrim);
     }
-    let (placeholder, glyph): (&str, &'static Icon) = match picker.kind {
+    let (placeholder, glyph): (&'static str, &'static Icon) = match picker.kind {
         Kind::Projects => (crate::t!("picker.projects"), &icons::FOLDER),
         Kind::Palette => (crate::t!("picker.palette"), &icons::SEARCH),
         Kind::Hosts => (crate::t!("picker.hosts"), &icons::SERVER),
@@ -32,31 +32,16 @@ pub fn view<S: Intents>(picker: &Picker, size: (f32, f32), left: f32) -> [El; 2]
         Kind::Agents => (crate::t!("picker.agents"), &icons::SPARKLES),
         Kind::Sessions => (crate::t!("picker.sessions"), &icons::SQUARE_TERMINAL),
     };
-    let query = if picker.query.is_empty() {
-        text(placeholder).font(ui(font::BODY, 400.0)).color(color(p().faint))
-    } else {
-        text(picker.query.as_str())
-            .font(ui(font::BODY, 400.0))
-            .color(color(p().fg))
-    };
-    let field = row()
-        .key("picker-query")
-        .h(40.0)
-        .px(14.0)
-        .gap(10.0)
-        .center_y()
+    let field = el()
+        .key("picker-field")
+        .w_full()
+        .padding(8.0)
         .border_sides([0.0, 0.0, 1.0, 0.0], color(p().line))
-        .child(
-            icon(&icons::SEARCH, 15.0)
-                .color(color(p().faint))
-                .icon_stroke_scale(0.875),
-        )
-        .child(
-            row()
-                .center_y()
-                .child(query)
-                .child(el().size(1.0, 16.0).fill(color(p().fg))),
-        );
+        .child(crate::chrome::controls::search_box(
+            "picker-query",
+            &picker.query,
+            placeholder,
+        ));
     let matches = picker.matches();
     let first = picker.selected.saturating_sub(ROWS - 1);
     let mut list = col().key("picker-list").padding(4.0);
@@ -84,18 +69,15 @@ pub fn view<S: Intents>(picker: &Picker, size: (f32, f32), left: f32) -> [El; 2]
     let x = left + ((room - W) / 2.0).max(8.0);
     let panel = col()
         .key("picker")
-        .transition(rune::Transition::scale(0.98))
-        .transition_motion(crate::chrome::layer::motion::ENTER, crate::chrome::layer::motion::EXIT)
         .anchored_rect([x, crate::chrome::TOP + 48.0, 0.0, 0.0], Side::Right, Align::Start, 0.0)
         .w(W.min(room - 16.0))
         .radius(radius::LG)
         .fill(color(p().bar))
-        .border(1.0, color(p().line))
-        .shadow(24.0, 64.0, color([0, 0, 0]).alpha(if p().light { 0.18 } else { 0.45 }))
-        .clip_rounded(10.0)
+        .clip_rounded(radius::LG)
         .child(field)
         .child(list)
         .children(footer(picker.kind));
+    let panel = crate::chrome::layer::panel(panel);
     [scrim, panel]
 }
 
@@ -114,7 +96,7 @@ fn footer(kind: Kind) -> Option<El> {
             .px(14.0)
             .center_y()
             .border_sides([1.0, 0.0, 0.0, 0.0], color(p().line))
-            .child(text(hint).font(ui(font::CAPTION, 400.0)).color(color(p().faint))),
+            .child(crate::chrome::controls::hints(hint)),
     )
 }
 
@@ -146,9 +128,9 @@ fn line<S: Intents>(i: usize, item: &Item, selected: bool, kind: Kind, glyph: &'
                 .truncate_head()
                 .shrink()
         }
-        Kind::Palette => text(item.detail.as_str())
-            .font(ui(font::LABEL, 400.0))
-            .color(color(list::ink(selected, p().faint))),
+        // A command's shortcut, as a keycap like every other key the chrome shows.
+        Kind::Palette if item.detail.is_empty() => el(),
+        Kind::Palette => crate::chrome::controls::keycap(item.detail.as_str()),
     };
     let line = row()
         .key(format!("picker-item-{i}"))

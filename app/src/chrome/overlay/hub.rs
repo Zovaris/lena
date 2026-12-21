@@ -217,7 +217,7 @@ pub fn view(s: &State) -> Option<El> {
         .pb(18.0)
         .gap(14.0);
     if let Some(hint) = hub.page.search() {
-        content = content.child(search_field(&hub.query, hint));
+        content = content.child(crate::chrome::controls::search_box("hub-query", &hub.query, hint));
     } else {
         content = content.child(
             text(hub.page.label())
@@ -326,39 +326,6 @@ fn nav(s: &State, on: Page) -> El {
                 .font(mono(font::CAPTION, 400.0))
                 .color(color(p().faint))
                 .px(10.0),
-        )
-}
-
-/// The search field, focused while the hub is open: its ring shows where typing goes.
-fn search_field(query: &str, hint: &'static str) -> El {
-    let shown = if query.is_empty() {
-        text(hint).font(ui(font::BODY, 400.0)).color(color(p().faint))
-    } else {
-        text(query.to_string()).font(ui(font::BODY, 400.0)).color(color(p().fg))
-    };
-    row()
-        .key("hub-query")
-        .w_full()
-        .h(34.0)
-        .px(10.0)
-        .gap(8.0)
-        .radius(radius::MD)
-        .center_y()
-        .fill(color(p().raised))
-        .border(1.0, color(crate::theme::chrome().brand))
-        .role("searchbox")
-        .label(hint)
-        .child(
-            icon(&icons::SEARCH, 14.0)
-                .color(color(p().faint))
-                .icon_stroke_scale(0.875),
-        )
-        .child(
-            row()
-                .center_y()
-                .grow(1.0)
-                .child(shown)
-                .child(el().size(1.0, 15.0).fill(color(p().fg))),
         )
 }
 

@@ -106,10 +106,13 @@ pub struct Line {
 }
 
 /// Release notes in Markdown as plain lines: headings lose their `#`, list items get a bullet,
-/// links keep their text, emphasis and code marks go, a pull request's address becomes `#N`, and
-/// runs of blank lines fold into one.
+/// links keep their text, emphasis and code marks go, and runs of blank lines fold into one.
+/// What GitHub generates around the changes goes too: the "What's Changed" heading, the new
+/// contributors, the "Full Changelog" link, and each item's commit type (`feat:`), author and
+/// pull request.
 pub fn plain(notes: &str) -> Vec<Line> {
     let mut out: Vec<Line> = Vec::new();
+    let mut skipping = false;
     for raw in notes.lines() {
         let line = raw.trim();
         if line.is_empty() {
@@ -125,12 +128,21 @@ pub fn plain(notes: &str) -> Vec<Line> {
             rest if rest.len() < line.len() && rest.starts_with(' ') => (true, rest.trim()),
             _ => (false, line),
         };
+        if heading {
+            skipping = body.eq_ignore_ascii_case("New Contributors");
+            if skipping || body.eq_ignore_ascii_case("What's Changed") {
+                continue;
+            }
+        }
+        if skipping || inline(body).starts_with("Full Changelog") || is_url(body) {
+            continue;
+        }
         let body = match body
             .strip_prefix("* ")
             .or_else(|| body.strip_prefix("- "))
             .or_else(|| body.strip_prefix("+ "))
         {
-            Some(item) => format!("• {}", inline(item)),
+            Some(item) => format!("• {}", change(&inline(item))),
             None => inline(body),
         };
         out.push(Line { text: body, heading });
@@ -138,7 +150,48 @@ pub fn plain(notes: &str) -> Vec<Line> {
     while out.last().is_some_and(|l| l.text.is_empty()) {
         out.pop();
     }
+    while out.first().is_some_and(|l| l.text.is_empty()) {
+        out.remove(0);
+    }
     out
+}
+
+/// Whether `s` is a bare address and nothing else.
+fn is_url(s: &str) -> bool {
+    (s.starts_with("https://") || s.starts_with("http://")) && !s.contains(char::is_whitespace)
+}
+
+/// A generated change line as a person would write it: `feat(ui): add x by @a in <pull>` as
+/// `Add x`.
+fn change(item: &str) -> String {
+    let mut s = item.trim();
+    // The pull request it came in, then its author.
+    if let Some(at) = s.rfind(" in https://") {
+        s = s[..at].trim_end();
+    }
+    if let Some(at) = s.rfind(" by @")
+        && !s[at + 5..].contains(char::is_whitespace)
+    {
+        s = s[..at].trim_end();
+    }
+    // A Conventional Commits type, with its scope and breaking mark.
+    if let Some((kind, rest)) = s.split_once(": ") {
+        let kind = kind.trim_end_matches('!');
+        let kind = kind
+            .split_once('(')
+            .filter(|(_, r)| r.ends_with(')'))
+            .map_or(kind, |(k, _)| k);
+        const KINDS: [&str; 12] = [
+            "feat", "fix", "perf", "refactor", "docs", "chore", "style", "test", "build", "ci", "revert", "deps",
+        ];
+        if KINDS.contains(&kind) {
+            s = rest;
+        }
+    }
+    let mut chars = s.chars();
+    chars
+        .next()
+        .map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
 }
 
 /// One line's inline Markdown as plain text.
@@ -163,32 +216,7 @@ fn inline(s: &str) -> String {
         }
     }
     out.push_str(rest);
-    let out = out.replace("**", "").replace("__", "").replace('`', "");
-    pulls(&out)
-}
-
-/// `… in https://github.com/owner/name/pull/28` as `… (#28)`.
-fn pulls(s: &str) -> String {
-    let mut out = String::new();
-    let mut rest = s;
-    while let Some(at) = rest.find("https://github.com/") {
-        let url_end = rest[at..].find(char::is_whitespace).map_or(rest.len(), |e| at + e);
-        let url = &rest[at..url_end];
-        match url
-            .rsplit_once("/pull/")
-            .filter(|(_, n)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
-        {
-            Some((_, n)) => {
-                let before = rest[..at].strip_suffix(" in ").map_or(&rest[..at], |b| b);
-                out.push_str(before);
-                out.push_str(&format!(" (#{n})"));
-            }
-            None => out.push_str(&rest[..url_end]),
-        }
-        rest = &rest[url_end..];
-    }
-    out.push_str(rest);
-    out
+    out.replace("**", "").replace("__", "").replace('`', "")
 }
 
 #[cfg(test)]
@@ -265,17 +293,13 @@ mod tests {
         let notes = "## What's Changed\n* fix: **bold** `code` by @a in https://github.com/Zovaris/lena/pull/28\n- see [the docs](https://x.y/docs) [sic]\n\n\n\n**Full Changelog**: https://github.com/Zovaris/lena/compare/v0.2.0...v0.3.0\n\n";
         let lines = plain(notes);
         let texts: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();
-        assert_eq!(
-            texts,
-            [
-                "What's Changed",
-                "• fix: bold code by @a (#28)",
-                "• see the docs [sic]",
-                "",
-                "Full Changelog: https://github.com/Zovaris/lena/compare/v0.2.0...v0.3.0",
-            ]
+        assert_eq!(texts, ["• Bold code", "• See the docs [sic]"]);
+        let ours = plain(
+            "## Fixes\n- feat(ui)!: a scoped change by @b\n- note: keep me\n\n## New Contributors\n* @c made their first contribution in https://github.com/Zovaris/lena/pull/9\n\nhttps://example.com/x\n",
         );
-        assert!(lines[0].heading && !lines[1].heading);
+        let texts: Vec<&str> = ours.iter().map(|l| l.text.as_str()).collect();
+        assert_eq!(texts, ["Fixes", "• A scoped change", "• Note: keep me"]);
+        assert!(ours[0].heading && !ours[1].heading);
         assert!(plain("#hashtag").iter().all(|l| !l.heading));
         assert!(plain("").is_empty());
     }

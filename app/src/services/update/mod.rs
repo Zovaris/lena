@@ -103,7 +103,7 @@ impl Status {
             Status::Checking => crate::t!("update.checking").into(),
             Status::UpToDate => crate::t!("update.up-to-date").into(),
             Status::NoReleases => crate::t!("update.no-releases").into(),
-            Status::Available(r) => crate::t!("update.available", tag = r.tag),
+            Status::Available(r) => crate::t!("update.available", tag = r.version()),
             Status::Failed(f) => f.message().into(),
             Status::Installing { step, .. } => step.label().into(),
             Status::Restarting => crate::t!("update.restarting").into(),
