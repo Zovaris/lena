@@ -7,7 +7,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::mpsc::{RecvTimeoutError, channel, sync_channel};
+use std::sync::mpsc::{channel, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -249,7 +249,9 @@ fn start(
 /// Takes each batch the session's terminal publishes and sends it to the attached stream, or
 /// drops it while none is; ends the session when its shell exits.
 fn forward(shared: &Shared, s: &Session, wake: &std::sync::mpsc::Receiver<()>) {
-    while let Ok(()) | Err(RecvTimeoutError::Timeout) = wake.recv_timeout(Duration::from_millis(250)) {
+    // The terminal wakes this thread for every batch and once more when its shell exits, so it
+    // sleeps until then rather than looking every so often.
+    while wake.recv().is_ok() {
         let (batches, tracking, scrollable, exited) = {
             let handle = s.handle.lock_or_recover();
             let mut batches = Vec::new();
