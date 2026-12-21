@@ -355,6 +355,11 @@ impl View {
         }
     }
 
+    /// How long until the toast goes, for the poll to wake then.
+    pub fn toast_due(&self) -> Option<Duration> {
+        self.toast.as_ref().map(|t| TOAST.saturating_sub(t.at.elapsed()))
+    }
+
     /// Takes in what the worker sent; true when anything changed. Also drops an old toast.
     pub fn pump(&mut self) -> bool {
         let mut changed = false;

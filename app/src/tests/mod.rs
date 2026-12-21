@@ -2,6 +2,7 @@
 
 mod git_view;
 mod intents;
+mod motion;
 mod mouse;
 mod overlays;
 mod settings_dialog;

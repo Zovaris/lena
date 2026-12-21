@@ -16,12 +16,18 @@ use crate::update::{self, Status};
 /// The banner's width, the toasts' own.
 pub const W: f32 = 320.0;
 
+/// Whether the banner shows.
+pub fn shown(s: &State) -> bool {
+    let status = &s.updater.status;
+    s.updater.banner && (status.release().is_some() || *status == Status::Restarting)
+}
+
 /// The banner, while it shows.
 pub fn view(s: &State) -> Option<El> {
-    let status = &s.updater.status;
-    if !s.updater.banner || !(status.release().is_some() || *status == Status::Restarting) {
+    if !shown(s) {
         return None;
     }
+    let status = &s.updater.status;
     let pal = p();
     let tag = status.release().map(|r| r.tag.clone()).unwrap_or_default();
     let (title, body) = match status {
@@ -84,7 +90,7 @@ pub fn view(s: &State) -> Option<El> {
             .role("status")
             .label(format!("{title} — {body}"))
             .transition(rune::Transition::offset(0.0, 4.0))
-            .transition_motion(rune::tok::motion::CSS_ENTER, rune::tok::motion::CSS_EXIT)
+            .transition_motion(crate::chrome::layer::motion::ENTER, crate::chrome::layer::motion::EXIT)
             .child(
                 row()
                     .w_full()
