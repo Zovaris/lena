@@ -25,27 +25,15 @@ fn accent() -> rune::Color {
 
 /// The sheet over a window `size` points big, centred over the terminal right of `left`.
 pub fn sheet<S: Intents>(picker: &Picker, size: (f32, f32), left: f32, scrim: El) -> [El; 2] {
-    let query = if picker.query.is_empty() {
-        text(crate::t!("connect.search"))
-            .font(ui(font::BODY, 400.0))
-            .color(color(p().faint))
-    } else {
-        text(picker.query.as_str())
-            .font(ui(font::BODY, 400.0))
-            .color(color(p().fg))
-    };
-    let field = row()
-        .key("picker-query")
-        .h(42.0)
-        .px(14.0)
-        .gap(10.0)
-        .center_y()
-        .child(
-            icon(&icons::SEARCH, 15.0)
-                .color(color(p().faint))
-                .icon_stroke_scale(0.875),
-        )
-        .child(row().center_y().child(query).child(el().size(1.0, 16.0).fill(accent())));
+    let field = el()
+        .key("picker-field")
+        .w_full()
+        .padding(8.0)
+        .child(crate::chrome::controls::search_box(
+            "picker-query",
+            &picker.query,
+            crate::t!("connect.search"),
+        ));
     let chips = row()
         .key("connect-chips")
         .px(12.0)
@@ -84,22 +72,18 @@ pub fn sheet<S: Intents>(picker: &Picker, size: (f32, f32), left: f32, scrim: El
     let x = left + ((room - SHEET_W) / 2.0).max(8.0);
     let panel = col()
         .key("picker")
-        .transition(rune::Transition::scale(0.98))
-        .transition_motion(crate::chrome::layer::motion::ENTER, crate::chrome::layer::motion::EXIT)
         .anchored_rect([x, crate::chrome::TOP + 48.0, 0.0, 0.0], Side::Right, Align::Start, 0.0)
         .w(SHEET_W.min(room - 16.0))
         .radius(radius::LG)
         .fill(color(p().bar))
-        .border(1.0, color(p().line))
-        .shadow(24.0, 64.0, color([0, 0, 0]).alpha(if p().light { 0.18 } else { 0.45 }))
-        .clip_rounded(10.0)
+        .clip_rounded(radius::LG)
         .role("dialog")
         .label(crate::t!("connect.title"))
         .child(field)
         .child(chips)
         .child(body)
         .child(footer());
-    [scrim, panel]
+    [scrim, crate::chrome::layer::panel(panel)]
 }
 
 /// Chip `i`: a source and how many hosts it holds; the chosen one is outlined in the accent.
@@ -262,9 +246,5 @@ fn footer() -> El {
         .px(14.0)
         .center_y()
         .border_sides([1.0, 0.0, 0.0, 0.0], color(p().line))
-        .child(
-            text(crate::t!("connect.footer"))
-                .font(ui(font::CAPTION, 400.0))
-                .color(color(p().faint)),
-        )
+        .child(crate::chrome::controls::hints(crate::t!("connect.footer")))
 }

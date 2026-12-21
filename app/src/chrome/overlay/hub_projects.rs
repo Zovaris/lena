@@ -129,14 +129,20 @@ pub fn view(s: &State, hub: &Hub) -> El {
         )
         .children(empty)
         .child(
-            text(format!("{} · {source}", crate::t!("hub.projects.keys")))
+            rune::col()
                 .key("hub-projects-hint")
-                .wrap()
                 .w_full()
-                .font(ui(font::CAPTION, 400.0))
-                .color(color(p().faint))
+                .gap(6.0)
                 .pt(12.0)
-                .px(10.0),
+                .px(10.0)
+                .child(crate::chrome::controls::hints(crate::t!("hub.projects.keys")))
+                .child(
+                    text(source)
+                        .wrap()
+                        .w_full()
+                        .font(ui(font::CAPTION, 400.0))
+                        .color(color(p().faint)),
+                ),
         )
 }
 

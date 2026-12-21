@@ -146,7 +146,8 @@ fn keycap_on(k: String, on_primary: bool) -> El {
         .center()
         .radius(radius::SM)
         .border(1.0, color(line).alpha(if on_primary { 0.5 } else { 1.0 }))
-        .child(text(k).font(mono(font::CAPTION, 400.0)).color(color(ink)).max_lines(1));
+        // The UI face, so a letter never reads as a digit (⌘O, not ⌘0).
+        .child(text(k).font(ui(font::CAPTION, 500.0)).color(color(ink)).max_lines(1));
     if on_primary { cap } else { cap.fill(color(pal.hover)) }
 }
 
@@ -158,6 +159,83 @@ pub fn hint(k: impl Into<String>, what: impl Into<String>) -> El {
             .color(color(p().dim))
             .max_lines(1),
     )
+}
+
+/// A line of key hints written as one sentence, such as `↩ opens a tab   ⌘↩ opens a split` or
+/// `↩ open · ⌘↩ split`, drawn as [`hint`]s: each run (split at three spaces or ` · `) that
+/// starts with a key gets that key as a keycap, so every footer shows its keys one way.
+pub fn hints(line: &str) -> El {
+    let runs = line
+        .split("   ")
+        .flat_map(|r| r.split(" · "))
+        .map(str::trim)
+        .filter(|r| !r.is_empty());
+    row().gap(14.0).center_y().children(runs.map(|run| {
+        match run.split_once(' ') {
+            Some((k, what)) if is_key(k) => hint(k, what),
+            _ => text(run.to_string())
+                .font(ui(font::CAPTION, 400.0))
+                .color(color(p().dim))
+                .max_lines(1),
+        }
+    }))
+}
+
+/// Whether `word` names a key: a chord in the Mac's key symbols, or a key spelled out.
+fn is_key(word: &str) -> bool {
+    word.chars().any(|c| "↩⌘⇧⌥⌃⇥⎋⌫⌦↑↓←→".contains(c)) || matches!(word, "esc" | "tab" | "space")
+}
+
+/// What a search field shows: the caret, then the placeholder while `query` is empty, or the
+/// query, then the caret, once something is typed, so the caret always sits where typing goes.
+pub fn query_line(query: &str, placeholder: &str, size: f32, caret: rune::Color) -> El {
+    let caret = el().size(1.0, size + 3.0).fill(caret);
+    if query.is_empty() {
+        row().center_y().gap(1.0).child(caret).child(
+            text(placeholder.to_string())
+                .font(ui(size, 400.0))
+                .color(color(p().faint))
+                .max_lines(1),
+        )
+    } else {
+        row()
+            .center_y()
+            .child(
+                text(query.to_string())
+                    .font(ui(size, 400.0))
+                    .color(color(p().fg))
+                    .max_lines(1),
+            )
+            .child(caret)
+    }
+}
+
+/// The search field of an overlay (the palette, the hub, the connect sheet), keyed `key`:
+/// focused while the overlay is open, so its blue ring shows where typing goes.
+pub fn search_box(key: &'static str, query: &str, placeholder: &'static str) -> El {
+    let pal = p();
+    row()
+        .key(key)
+        .w_full()
+        .h(34.0)
+        .px(10.0)
+        .gap(8.0)
+        .radius(RADIUS)
+        .center_y()
+        .fill(color(pal.bg))
+        .border(1.0, color(crate::theme::chrome().brand))
+        .role("searchbox")
+        .label(placeholder)
+        .child(
+            icon(&crate::chrome::icons::SEARCH, 14.0)
+                .color(color(pal.faint))
+                .icon_stroke_scale(0.875),
+        )
+        .child(
+            query_line(query, placeholder, font::BODY, color(pal.fg))
+                .grow(1.0)
+                .shrink(),
+        )
 }
 
 /// One segment of a [`segmented`] control.
