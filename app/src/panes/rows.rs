@@ -8,7 +8,7 @@ use rune::text::Span;
 use rune::{GridRow, TextStyle};
 
 use crate::selection;
-use crate::theme::{Rgb, cell_h, color, glyph_size};
+use crate::theme::{Rgb, cell_h, color, glyph_size, readable, tint_in};
 use crate::vt::PlainRow;
 
 /// Whether the grid joins character sequences such as `->` and `!=` into ligatures; the
@@ -72,9 +72,27 @@ pub fn chars(p: &PlainRow) -> Vec<char> {
     line
 }
 
-/// The row to draw for `p`, with the column ranges in `lit` drawn over its own fills and the
-/// columns in `underline` underlined.
-pub fn grid_row(p: &PlainRow, lit: &[(u16, u16, Rgb)], underline: Option<(u16, u16)>) -> GridRow {
+/// A highlight over columns `from..to` of a row: the selection, a search match, a quick select
+/// match or the copy-mode cursor.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Lit {
+    pub from: u16,
+    pub to: u16,
+    pub fill: Rgb,
+    /// The contrast the text keeps on the fill: text that falls short takes the palette's
+    /// text or background color, whichever reads better.
+    pub min: f64,
+    /// Laid over the cells' own backgrounds, so they still show through, rather than
+    /// hiding them.
+    pub tint: bool,
+}
+
+/// The row to draw for `p`, with the highlights in `lit` drawn over its own fills, their text
+/// kept readable, and the columns in `underline` underlined.
+pub fn grid_row(p: &PlainRow, lit: &[Lit], underline: Option<(u16, u16)>) -> GridRow {
+    if !lit.is_empty() || underline.is_some() {
+        return lit_row(p, lit, underline);
+    }
     // Text in the default color gets a span of its own too: a row draws unstyled text in
     // Rune's text color, not the theme's.
     let fg = crate::theme::p().fg;
@@ -99,26 +117,100 @@ pub fn grid_row(p: &PlainRow, lit: &[(u16, u16, Rgb)], underline: Option<(u16, u
     if p.text.len() > at {
         spans.push(plain(at, p.text.len()));
     }
-    if let Some((a, b)) = underline {
-        let byte = |col: u16| {
-            p.text
-                .char_indices()
-                .nth(usize::from(col))
-                .map_or(p.text.len(), |(i, _)| i)
-        };
-        let mut s = Span::new(byte(a), byte(b));
-        s.underline = Some(color(fg));
-        spans.push(s);
-    }
     let mut row = GridRow::new(p.text.clone(), spans, style()).byte_order(true);
     for &(a, b, c) in &p.fills {
         row = row.fill(a, b, color(c));
     }
-    for &(a, b, c) in lit {
-        row = row.fill(a, b, color(c));
-    }
     for (x, width, text, c) in &p.pinned {
         row = row.cell(*x, *width, text.clone(), style(), color(*c));
+    }
+    row
+}
+
+/// [`grid_row`] for a row with highlights: column by column, the fill on top decides the
+/// color the text is drawn in.
+fn lit_row(p: &PlainRow, lit: &[Lit], underline: Option<(u16, u16)>) -> GridRow {
+    let fg = crate::theme::p().fg;
+    let starts: Vec<usize> = p.text.char_indices().map(|(i, _)| i).collect();
+    let n = starts.len();
+    let byte = |x: usize| starts.get(x).copied().unwrap_or(p.text.len());
+    let cols = |a: u16, b: u16| usize::from(a).min(n)..usize::from(b).min(n);
+    let mut own: Vec<Option<Rgb>> = vec![None; n];
+    for &(a, b, c) in &p.fills {
+        own[cols(a, b)].fill(Some(c));
+    }
+    // Each column's own text color, for the highlights to keep readable.
+    let mut own_ink: Vec<Rgb> = vec![fg; n];
+    let col = |b: usize| starts.partition_point(|&s| s < b);
+    for t in &p.spans {
+        own_ink[col(t.start)..col(t.end)].fill(t.fg);
+    }
+    for &(x, _, _, c) in &p.pinned {
+        if let Some(slot) = own_ink.get_mut(usize::from(x)) {
+            *slot = c;
+        }
+    }
+    // The fill on top of each column and the color its text takes there.
+    let mut top: Vec<Option<(Rgb, Rgb)>> = vec![None; n];
+    for l in lit {
+        for x in cols(l.from, l.to) {
+            top[x] = Some(match own[x] {
+                Some(c) if l.tint => tint_in(crate::theme::p(), c, l.fill, own_ink[x], l.min),
+                _ => (l.fill, readable(own_ink[x], l.fill, l.min)),
+            });
+        }
+    }
+    let ink = |x: usize, c: Rgb| top.get(x).copied().flatten().map_or(c, |(_, i)| i);
+    let linked = |x: usize| underline.is_some_and(|(a, b)| (usize::from(a)..usize::from(b)).contains(&x));
+    let mut spans: Vec<Span> = Vec::new();
+    let mut runs = p.spans.iter().peekable();
+    let mut run: Option<(usize, Rgb, bool, bool, Option<Rgb>)> = None;
+    let close = |run: Option<(usize, Rgb, bool, bool, Option<Rgb>)>, end: usize, spans: &mut Vec<Span>| {
+        if let Some((a, c, bold, italic, under)) = run {
+            let mut s = Span::new(byte(a), byte(end));
+            s.color = Some(color(c));
+            s.italic = italic;
+            s.underline = under.map(color);
+            spans.push(if bold { s.bold() } else { s });
+        }
+    };
+    for x in 0..n {
+        let at = byte(x);
+        while runs.peek().is_some_and(|t| t.end <= at) {
+            runs.next();
+        }
+        let (c, bold, italic, under) = match runs.peek() {
+            Some(t) if t.start <= at => (t.fg, t.bold, t.italic, t.underline),
+            _ => (fg, false, false, None),
+        };
+        let c = ink(x, c);
+        let under = if linked(x) { Some(c) } else { under };
+        let style = (c, bold, italic, under);
+        if run.is_none_or(|(_, rc, rb, ri, ru)| (rc, rb, ri, ru) != style) {
+            close(run, x, &mut spans);
+            run = Some((x, c, bold, italic, under));
+        }
+    }
+    close(run, n, &mut spans);
+
+    let mut row = GridRow::new(p.text.clone(), spans, style()).byte_order(true);
+    for &(a, b, c) in &p.fills {
+        row = row.fill(a, b, color(c));
+    }
+    let mut x = 0;
+    while x < n {
+        let Some((f, _)) = top[x] else {
+            x += 1;
+            continue;
+        };
+        let a = x;
+        while x < n && top[x].is_some_and(|(g, _)| g == f) {
+            x += 1;
+        }
+        row = row.fill(a as u16, x as u16, color(f));
+    }
+    for (x, width, text, c) in &p.pinned {
+        row = row.cell(*x, *width, text.clone(), style(), color(ink(usize::from(*x), *c)));
     }
     row
 }

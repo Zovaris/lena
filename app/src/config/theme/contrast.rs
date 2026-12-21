@@ -2,26 +2,12 @@
 
 use super::*;
 
-fn luminance(c: Rgb) -> f64 {
-    let lin = |v: u8| {
-        let v = f64::from(v) / 255.0;
-        if v <= 0.04045 {
-            v / 12.92
-        } else {
-            ((v + 0.055) / 1.055).powf(2.4)
-        }
-    };
-    0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2])
-}
-
 fn ratio(a: Rgb, b: Rgb) -> f64 {
-    let (x, y) = (luminance(a), luminance(b));
-    (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    contrast(a, b)
 }
 
-/// `a` with `t` of `b` over it, as a fill at alpha `t` draws.
 fn over(a: Rgb, b: Rgb, t: f64) -> Rgb {
-    std::array::from_fn(|i| (f64::from(a[i]) + (f64::from(b[i]) - f64::from(a[i])) * t).round() as u8)
+    blend(a, b, t)
 }
 
 fn variants() -> impl Iterator<Item = (String, &'static Palette)> {
@@ -140,6 +126,55 @@ fn every_variant_meets_the_contrast_floors() {
         let skip: &[usize] = if p.light { &[0, 7, 15] } else { &[0] };
         for (i, &c) in p.ansi.iter().enumerate().filter(|(i, _)| !skip.contains(i)) {
             check(&mut failures, &name, &format!("ansi {i}"), c, p.bg, 4.5);
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// Text over the current search match reads at 4.5:1 in the palette's text or background
+/// color, whichever the grid picks, and stands apart from the other matches.
+#[test]
+fn the_current_match_reads() {
+    let mut failures = Vec::new();
+    for (name, p) in variants() {
+        for (what, fill) in [("found", p.found), ("found current", p.found_current)] {
+            let ink = readable_in(p, p.fg, fill, 4.5);
+            check(&mut failures, &name, &format!("text on {what}"), ink, fill, 4.5);
+        }
+        check(
+            &mut failures,
+            &name,
+            "found current on found",
+            p.found_current,
+            p.found,
+            1.25,
+        );
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// A selected cell with a background of its own, an inverse one included, keeps that
+/// background under the selection and its text reads at 3:1 on the mix.
+#[test]
+fn selected_cells_keep_their_background_and_read() {
+    let mut failures = Vec::new();
+    for (name, p) in variants() {
+        let cells = p.ansi.iter().copied().chain([p.fg, p.bg]);
+        for (i, cell) in cells.enumerate() {
+            for (what, text) in [("default", p.fg), ("inverse", p.bg)] {
+                let (fill, ink) = tint_in(p, cell, p.selection, text, 3.0);
+                if fill == cell && cell != p.bg {
+                    failures.push(format!("{name}: selection lost on cell {i}"));
+                }
+                check(
+                    &mut failures,
+                    &name,
+                    &format!("{what} text on cell {i} selected"),
+                    ink,
+                    fill,
+                    3.0,
+                );
+            }
         }
     }
     assert!(failures.is_empty(), "{failures:#?}");

@@ -37,6 +37,11 @@ All notable changes to Lena are listed here. The format follows
 
 ### Fixed
 
+- Selected text stays readable: inverse-video text under the selection no longer turns dark on
+  dark, and cells with a background color of their own keep it, tinted, under the selection.
+- The current search match reads in every theme, its text in whichever color contrasts with the
+  fill, and the find bar shows its keys: Return and Shift+Return to move, esc to close.
+- Quick select's letters sit beside their matches instead of covering the first character.
 - The SSH tint switch in Settings now saves: it was lost at the next launch. `scrollback`,
   `issue-url` and `keybind` stay config-file settings the app never rewrites.
 - A thread that crashes in the session server no longer takes the server down, and with it

@@ -392,7 +392,7 @@ pub const ROSE_PINE_DAWN: Palette = Palette {
     ssh_tint: hex(0xf7e7e6),
     selection: hex(0xdfd8e6),
     found: hex(0xf3dfb5),
-    found_current: hex(0xe3a453),
+    found_current: hex(0xe9b675),
     accent: hex(0x725790),
     light: true,
 };
@@ -436,7 +436,7 @@ pub const AYU_LIGHT: Palette = Palette {
     ssh_tint: hex(0xfbeced),
     selection: hex(0xd3e1f5),
     found: hex(0xfbe3b0),
-    found_current: hex(0xffaa33),
+    found_current: hex(0xffba5a),
     accent: hex(0xa05500),
     light: true,
 };
@@ -488,6 +488,64 @@ fn set(i: usize, value: u32) {
     VALUES[i].store(value, Ordering::Relaxed);
     #[cfg(test)]
     VALUES.with(|v| v[i].store(value, Ordering::Relaxed));
+}
+
+/// `fill` laid over a cell's own background `cell` so that the background shows through, and
+/// the color for the cell's text `ink` on the mix. The mix is as strong as it can be, up to
+/// 60%, while the text still reaches `min`:1 in its own color or one of the palette's.
+pub fn tint_in(pal: &Palette, cell: Rgb, fill: Rgb, ink: Rgb, min: f64) -> (Rgb, Rgb) {
+    let mut out = (cell, readable_in(pal, ink, cell, min));
+    for t in [0.6, 0.45, 0.3, 0.15] {
+        let mix = blend(cell, fill, t);
+        let ink = readable_in(pal, ink, mix, min);
+        if contrast(ink, mix) >= min {
+            out = (mix, ink);
+            break;
+        }
+    }
+    out
+}
+
+/// The WCAG relative luminance of `c`.
+fn luminance(c: Rgb) -> f64 {
+    let lin = |v: u8| {
+        let v = f64::from(v) / 255.0;
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2])
+}
+
+/// The WCAG contrast ratio between `a` and `b`, from 1 to 21.
+pub fn contrast(a: Rgb, b: Rgb) -> f64 {
+    let (x, y) = (luminance(a), luminance(b));
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
+}
+
+/// `a` with `t` of `b` over it, as a fill at alpha `t` draws.
+pub fn blend(a: Rgb, b: Rgb, t: f64) -> Rgb {
+    std::array::from_fn(|i| (f64::from(a[i]) + (f64::from(b[i]) - f64::from(a[i])) * t).round() as u8)
+}
+
+/// `ink` when it reaches `min`:1 on `on`; otherwise whichever of the palette's text and
+/// background colors reads better there.
+pub fn readable(ink: Rgb, on: Rgb, min: f64) -> Rgb {
+    readable_in(p(), ink, on, min)
+}
+
+/// [`readable`] with the text colors of `pal`.
+pub fn readable_in(pal: &Palette, ink: Rgb, on: Rgb, min: f64) -> Rgb {
+    if contrast(ink, on) >= min {
+        return ink;
+    }
+    if contrast(pal.fg, on) >= contrast(pal.bg, on) {
+        pal.fg
+    } else {
+        pal.bg
+    }
 }
 
 /// The palette in use.

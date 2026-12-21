@@ -5,16 +5,16 @@ use std::rc::Rc;
 
 use rune::GridRow;
 
-use super::rows::{Shaped, grid_row};
+use super::rows::{Lit, Shaped, grid_row};
 use super::*;
 use crate::activity::{Activity, Notice};
 use crate::copymode::CopyMode;
-use crate::find;
 use crate::links::{self, Link};
 use crate::paths::home;
 use crate::selection;
-use crate::theme::{Rgb, cell_h, p};
+use crate::theme::{cell_h, p};
 use crate::vt::{Scroll, WheelInput};
+use crate::{find, quick};
 
 impl Pane {
     /// Builds the rows again in the current font, and asks the terminal for every row in the
@@ -55,23 +55,31 @@ impl Pane {
         if self.selection.is_none() && hovered.is_none() && marks.is_empty() && hits.is_empty() && self.copy.is_none() {
             return self.rows.clone();
         }
-        let mut lit: Vec<(u16, u16, Rgb)> = Vec::new();
+        let mut lit: Vec<Lit> = Vec::new();
         (0..self.rows.len())
             .map(|y| {
                 lit.clear();
                 lit.extend(marks.iter().filter(|m| usize::from(m.y) == y).map(find::fill));
-                lit.extend(
-                    hits.iter()
-                        .filter(|h| usize::from(h.y) == y)
-                        .map(|h| (h.start, h.end, p().found)),
-                );
+                lit.extend(hits.iter().filter(|h| usize::from(h.y) == y).map(quick::fill));
                 if let Some(cols) = self.selection.and_then(|s| s.columns(&self.lines, y as u16, self.cols)) {
-                    lit.push((cols.0, cols.1, p().selection));
+                    lit.push(Lit {
+                        from: cols.0,
+                        to: cols.1,
+                        fill: p().selection,
+                        min: 3.0,
+                        tint: true,
+                    });
                 }
                 if let Some(CopyMode { cursor: (x, cy) }) = self.copy
                     && usize::from(cy) == y
                 {
-                    lit.push((x, x + 1, p().accent));
+                    lit.push(Lit {
+                        from: x,
+                        to: x + 1,
+                        fill: p().accent,
+                        min: 4.5,
+                        tint: false,
+                    });
                 }
                 let link = hovered
                     .as_ref()
