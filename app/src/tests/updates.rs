@@ -45,7 +45,9 @@ fn the_banner_sits_under_the_toasts() {
     let toast = rect(&rt, "toast-1");
     let banner = rect(&rt, "update-banner");
     assert!(toast[1] + toast[3] <= banner[1], "{toast:?} above {banner:?}");
-    assert_eq!(toast[0], banner[0], "one column");
+    // The banner grows to fit its labels, so the column lines up on its right edge.
+    assert_eq!(toast[0] + toast[2], banner[0] + banner[2], "one column");
+    assert!(banner[2] >= toast[2], "{toast:?} no wider than {banner:?}");
 }
 
 #[test]
