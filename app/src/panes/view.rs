@@ -188,6 +188,27 @@ impl Pane {
         out
     }
 
+    /// What the pane runs besides an idle shell, by a short name: an agent, an `ssh` login, the
+    /// program in the foreground, or the command or tool the pane was opened with.
+    pub fn runs(&self) -> Option<String> {
+        let (place, activity) = (&self.place, self.activity());
+        if let Some(agent) = &activity.agent {
+            return Some(agent.name.clone());
+        }
+        if place.program.is_some() || place.ssh.is_some() {
+            return (place.command.as_deref().and_then(crate::probe::label))
+                .or_else(|| place.program.clone())
+                .or_else(|| place.ssh.as_ref().map(|host| format!("ssh {host}"))); // i18n: verbatim
+        }
+        if self.term.is_some() && !self.argv.is_empty() && !self.exited() {
+            return match self.kind {
+                PaneKind::Tool(tool) => Some(tool.name().into()),
+                PaneKind::Shell => crate::probe::label(&self.argv.join(" ")).or_else(|| self.argv.first().cloned()),
+            };
+        }
+        activity.running.then(|| crate::t!("notify.title.command").into())
+    }
+
     pub fn exited(&self) -> bool {
         self.term
             .as_ref()

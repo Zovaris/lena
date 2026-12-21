@@ -20,7 +20,7 @@ mod system;
 #[cfg(test)]
 mod tests;
 
-pub use command::short_command;
+pub use command::{label, short_command};
 pub(crate) use date::short_date;
 pub use git::Git;
 pub use network::Network;

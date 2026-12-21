@@ -201,3 +201,10 @@ fn the_probe_and_the_git_view_read_status_alike() {
     assert_eq!((probe.branch.as_str(), view.oid.as_str()), ("0123456", "0123456"));
     assert_eq!(view.branch, None);
 }
+
+#[test]
+fn running_things_are_named_shortly() {
+    assert_eq!(label("ssh -p 22 me@db-prod").as_deref(), Some("ssh db-prod"));
+    assert_eq!(label("/usr/bin/cargo build --release").as_deref(), Some("cargo build"));
+    assert_eq!(label(""), None);
+}
