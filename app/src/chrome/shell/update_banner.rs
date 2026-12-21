@@ -14,8 +14,11 @@ use crate::intent::Intent;
 use crate::theme::{color, p};
 use crate::update::{self, Status};
 
-/// The banner's width, the toasts' own.
+/// The banner's narrowest width, the toasts' own; it grows to fit longer labels.
 pub const W: f32 = 320.0;
+
+/// The banner's widest width, so a long message wraps instead of stretching it.
+const MAX_W: f32 = 440.0;
 
 /// Whether the banner shows.
 pub fn shown(s: &State) -> bool {
@@ -81,7 +84,8 @@ pub fn view(s: &State) -> Option<El> {
     Some(
         rune::col()
             .key("update-banner")
-            .w(W)
+            .min_w(W)
+            .max_w(MAX_W)
             .px(12.0)
             .py(10.0)
             .gap(10.0)

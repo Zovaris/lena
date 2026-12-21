@@ -242,7 +242,7 @@ pub fn view(s: &State) -> Option<El> {
         rune::col()
             .key("toasts-and-banner")
             .pin(None, None, Some(MARGIN), Some(s.insets().bottom + MARGIN))
-            .w(W)
+            .items_end()
             .gap(GAP)
             .transition(rune::Transition::offset(0.0, 4.0))
             .transition_motion(motion::ENTER, motion::EXIT)
