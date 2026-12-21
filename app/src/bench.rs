@@ -3,7 +3,8 @@
 //! each frame as it does while output scrolls, and prints p50 / p99 / max frame cost against the
 //! 120 Hz budget. Frame cost is building the rows plus Rune's update and paint (the instances it
 //! hands the GPU) on the UI thread; the terminal's parsing runs on its own thread and is left
-//! out.
+//! out. With the `tooling` feature, as xtask runs it, it also scrolls a git diff of several
+//! thousand lines, of short lines and of long ones, in a wide pane and in a narrow one.
 
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -146,14 +147,73 @@ pub fn run() {
             measure(mix, scroll);
         }
     }
+    #[cfg(feature = "tooling")]
+    for (name, long) in [("short lines", false), ("long lines", true)] {
+        for (at, size, split) in [
+            ("unified", (1600.0, 900.0), false),
+            ("side by side", (1600.0, 900.0), true),
+            ("narrow", (360.0, 900.0), false),
+        ] {
+            measure_diff(&format!("{name}, {at}"), long, size, split);
+        }
+    }
 }
 
-fn measure(mix: Mix, scroll: usize) {
+/// Lines of the diff the git view scrolls through.
+#[cfg(feature = "tooling")]
+const DIFF_LINES: usize = 6_000;
+
+/// Scrolls the git view's diff three rows a frame, in the whole window.
+#[cfg(feature = "tooling")]
+fn measure_diff(name: &str, long: bool, size: (f32, f32), split: bool) {
+    use crate::gitview::{self, Focus, git::parse_diff};
+    let mut state = crate::app::init();
+    state.sidebar = false;
+    state.open_tool(crate::panes::Tool::GitView, crate::panes::Split::Right);
+    let tab = &mut state.tabs[state.active];
+    tab.layout.zoomed = true;
+    let mut git = gitview::sample();
+    let file = git.status.files[git.sel].clone();
+    git.set_diff(file, parse_diff(&gitview::long_diff(DIFF_LINES, long)));
+    git.split = split;
+    git.focus = Focus::Diff;
+    tab.focused_mut().git = Some(Box::new(git));
+    let env = Env {
+        system_dark: true,
+        scale: 2.0,
+    };
+    let mut rt = Runtime::with_text(state, crate::app::view, size, env, fonts());
+    rt.frame(0.0);
+    let mut times = Vec::with_capacity(FRAMES);
+    for f in 1..=WARMUP + FRAMES {
+        let start = Instant::now();
+        rt.update(|s, _| {
+            let active = s.active;
+            if let Some(git) = s.tabs[active].focused_mut().git.as_mut() {
+                git.scroll(3);
+            }
+        });
+        rt.invalidate();
+        rt.frame(f as f64 / 120.0);
+        std::hint::black_box(rt.instances().len());
+        if f > WARMUP {
+            times.push(start.elapsed());
+        }
+    }
+    report(&format!("diff of {DIFF_LINES} {name}"), times);
+}
+
+/// A text system with the bundled fonts.
+fn fonts() -> TextSystem {
     let mut text = TextSystem::default();
     for font in crate::FONTS {
         text.add_font_bytes(font.to_vec());
     }
     text.set_families(crate::theme::FAMILY, crate::theme::FAMILY);
+    text
+}
+
+fn measure(mix: Mix, scroll: usize) {
     let size = (f32::from(COLS) * cell_w(), f32::from(ROWS) * cell_h());
     let env = Env {
         system_dark: true,
@@ -167,7 +227,7 @@ fn measure(mix: Mix, scroll: usize) {
         view,
         size,
         env,
-        text,
+        fonts(),
     );
     rt.frame(0.0);
     let mut times = Vec::with_capacity(FRAMES);
@@ -182,6 +242,14 @@ fn measure(mix: Mix, scroll: usize) {
             times.push(start.elapsed());
         }
     }
+    report(
+        &format!("{:<8} {scroll:>2} lines/frame, {COLS}x{ROWS}", mix.name()),
+        times,
+    );
+}
+
+/// Prints the percentiles of `times` against the budget.
+fn report(name: &str, mut times: Vec<Duration>) {
     times.sort_unstable();
     let ms = |d: Duration| d.as_secs_f64() * 1000.0;
     let (p50, p99, max) = (
@@ -190,8 +258,7 @@ fn measure(mix: Mix, scroll: usize) {
         times[times.len() - 1],
     );
     println!(
-        "{:<8} {scroll:>2} lines/frame, {COLS}x{ROWS}, {FRAMES} frames: p50 {:.2} ms, p99 {:.2} ms, max {:.2} ms (budget {:.2} ms): {}",
-        mix.name(),
+        "{name}, {FRAMES} frames: p50 {:.2} ms, p99 {:.2} ms, max {:.2} ms (budget {:.2} ms): {}",
         ms(p50),
         ms(p99),
         ms(max),

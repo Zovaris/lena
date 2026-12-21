@@ -218,6 +218,28 @@ pub fn scene(name: &str) -> View {
     v
 }
 
+/// A diff of `lines` lines for the benchmark: changed pairs between context lines, `long` ones
+/// a few hundred characters each.
+#[cfg(feature = "tooling")]
+pub fn long_diff(lines: usize, long: bool) -> String {
+    let tail = if long {
+        ", with a reason that goes on for a while and a path/to/some/deeply/nested/module.rs".repeat(3)
+    } else {
+        String::new()
+    };
+    let pairs = lines / 4;
+    let mut out = format!(
+        "diff --git a/app/src/main.rs b/app/src/main.rs\n@@ -1,{0} +1,{0} @@\n",
+        pairs * 3
+    );
+    for n in 0..pairs {
+        out += &format!(
+            " let value_{n} = {n}{tail};\n-let old_{n} = {n}{tail};\n+let new_{n} = {n}{tail};\n     call(value_{n});\n"
+        );
+    }
+    out
+}
+
 const DESIGN_DIFF: &str = "diff --git a/DESIGN.md b/DESIGN.md
 index 1111111..2222222 100644
 --- a/DESIGN.md

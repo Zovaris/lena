@@ -33,6 +33,8 @@ use rune::{TextEdit, Waker};
 
 pub use ops::{gh, git, worker};
 pub use rows::{pairs, rows};
+#[cfg(feature = "tooling")]
+pub use samples::long_diff;
 #[cfg(any(test, feature = "tooling"))]
 pub use samples::{sample, scene};
 #[cfg(test)]
