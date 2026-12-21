@@ -232,6 +232,16 @@ pub const SCENES: &[Scene] = &[
         spanish(s);
         split_git_scene(s, "git-long", true);
     }),
+    // A pane too narrow for the caption's whole pull request part, with each state of its checks.
+    ("narrow-git", |s| narrow_git_scene(s, crate::pr::Checks::Pending)),
+    ("narrow-git-light", |s| {
+        narrow_git_scene(s, crate::pr::Checks::Failing);
+        s.settings.appearance = theme::Appearance::Light;
+    }),
+    ("es-narrow-git", |s| {
+        spanish(s);
+        narrow_git_scene(s, crate::pr::Checks::Passing);
+    }),
     ("git-keys", |s| {
         // The keys card over the view, the view dimmed behind it.
         git_scene(s, "git-a");

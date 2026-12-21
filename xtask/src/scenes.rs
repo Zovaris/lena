@@ -473,6 +473,18 @@ pub(crate) const SCENES: &[Scene] = &[
         at: 2.5,
     },
     Scene {
+        name: "narrow-git",
+        at: 2.5,
+    },
+    Scene {
+        name: "narrow-git-light",
+        at: 2.5,
+    },
+    Scene {
+        name: "es-narrow-git",
+        at: 2.5,
+    },
+    Scene {
         name: "git-es",
         at: 2.5,
     },

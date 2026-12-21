@@ -69,7 +69,8 @@ optional context panel, all in greys from the D2 tokens below.
   discards after asking, `c` commits (Tab toggles amend; the box edits as a macOS field does and
   counts the first line against 50, then 72), `P`/`p` push and pull in the background with a
   toast, `?` lists the keys. In a pane under 480 points wide the list and what it opens take turns,
-  and in a short one the commit box shrinks to its buttons. Long
+  and in a short one the commit box shrinks to its buttons. Below 300 the caption leaves
+  out what is ahead and behind and keeps the pull request's number and the mark of its checks. Long
   diff lines wrap, each row after the first with an arrow in place of its sign or number: a pane
   this narrow would hide most of a line behind sideways scrolling, and side by side both halves
   would have to scroll. Clicks and the wheel work too. It reads git on its own thread and refreshes
