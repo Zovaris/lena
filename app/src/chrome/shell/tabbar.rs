@@ -3,9 +3,10 @@
 //! tabs in the sidebar's order, and at the end buttons for a new tab, the palette and the
 //! settings. The whole row moves the window; the tabs and buttons in it keep their presses.
 //!
-//! Tabs never shrink below [`TAB_MIN`]. When their titles no longer fit, the active tab keeps
-//! its whole title (up to [`TAB_MAX`]) and the other tabs share what is left; when they no
-//! longer all fit at [`TAB_MIN`], the row shows the run of tabs that fits around the active one
+//! Tabs never shrink below [`TAB_MIN`], and an agent's tab keeps a few characters of its title
+//! beside its dot and time. When their titles no longer fit, the active tab keeps its whole
+//! title (up to [`TAB_MAX`]) and the other tabs share what is left; the active tab shrinks
+//! before another tab would lose its title; when they no longer all fit at their least, the row shows the run of tabs that fits around the active one
 //! and a compact `+N` button, which lists every tab. Tabs with the same title add their folder,
 //! as `claude · api`. A tab's close button shows over the end of its title while the pointer is
 //! on it, and closes the tab only once it shows.
@@ -47,52 +48,69 @@ const AFTER_TABS: f32 = 28.0 * 4.0 + GAP * 6.0 + 6.0 + 8.0;
 const CHAR_W: f32 = 7.4;
 
 /// Which tabs the bar shows when tabs as wide as `natural` (each at its title's width, in the
-/// bar's order), the active one at `active`, share `room` points: the first shown, how many,
-/// and each shown tab's width when they do not all fit at their own (`None` lets every tab take
-/// its title's width). The active tab keeps its own width, up to [`TAB_MAX`]; the others share
-/// the rest, a short title taking no more than it needs, and none below [`TAB_MIN`].
-pub fn fit(natural: &[f32], active: usize, room: f32) -> (usize, usize, Option<Vec<f32>>) {
+/// bar's order), each no narrower than its `mins`, the active one at `active`, share `room`
+/// points: the first shown, how many, and each shown tab's width when they do not all fit at
+/// their own (`None` lets every tab take its title's width). The active tab keeps its own
+/// width, up to [`TAB_MAX`], while the others fit at their least; past that it gives up its
+/// width before any other tab drops below its least. The others share the rest, a short title
+/// taking no more than it needs. No tab is narrower than [`TAB_MIN`].
+pub fn fit(natural: &[f32], mins: &[f32], active: usize, room: f32) -> (usize, usize, Option<Vec<f32>>) {
     let n = natural.len();
-    let own = |i: usize| natural[i].clamp(TAB_MIN, TAB_MAX);
+    let least = |i: usize| mins.get(i).copied().unwrap_or(0.0).clamp(TAB_MIN, TAB_MAX);
+    let own = |i: usize| natural[i].clamp(least(i), TAB_MAX);
     let gaps = |k: usize| k.saturating_sub(1) as f32 * GAP;
     if n == 0 || (0..n).map(own).sum::<f32>() + gaps(n) <= room {
         return (0, n, None);
     }
     let active = active.min(n - 1);
-    let mut lead = own(active).min(room).max(TAB_MIN.min(room));
-    let fits_all = lead + (n - 1) as f32 * TAB_MIN + gaps(n) <= room;
-    let (first, shown, room) = if fits_all {
-        (0, n, room)
+    let others: f32 = (0..n).filter(|&i| i != active).map(least).sum();
+    let (first, shown, room, lead) = if least(active) + others + gaps(n) <= room {
+        // Every tab fits at its least: the active one takes what the others leave, up to its own.
+        let lead = own(active).min(room - others - gaps(n));
+        (0, n, room, lead)
     } else {
         // The overflow button and its margins.
         let room = room - OVERFLOW_W - 8.0 - GAP;
-        lead = lead.min(room).max(TAB_MIN.min(room.max(0.0)));
-        let others = ((room - lead) / (TAB_MIN + GAP)).floor().max(0.0) as usize;
-        let shown = (others + 1).clamp(1, n);
-        let first = active.saturating_sub(shown - 1).min(n - shown);
-        (first, shown, room)
+        let lead = own(active).min(room).max(least(active).min(room.max(0.0)));
+        // The run around the active tab, reaching back first so the active one ends it.
+        let (mut first, mut last, mut used) = (active, active, lead);
+        loop {
+            if first > 0 && used + GAP + least(first - 1) <= room {
+                first -= 1;
+                used += GAP + least(first);
+            } else if last + 1 < n && used + GAP + least(last + 1) <= room {
+                last += 1;
+                used += GAP + least(last);
+            } else {
+                break;
+            }
+        }
+        (first, last + 1 - first, room, lead)
     };
     let rest: Vec<usize> = (first..first + shown).filter(|&i| i != active).collect();
-    let mut left = (room - lead - gaps(shown)).max(0.0);
     let mut widths = vec![0.0; n];
     widths[active] = lead;
-    // The shortest titles take what they need; the longer ones share what remains evenly.
-    let mut by_size = rest.clone();
-    by_size.sort_by(|&a, &b| own(a).total_cmp(&own(b)));
+    // Each takes its least, then the room left over goes to them evenly, a tab whose title is
+    // short taking no more than it needs.
+    let mut left = (room - lead - gaps(shown) - rest.iter().map(|&i| least(i)).sum::<f32>()).max(0.0);
+    let mut by_size = rest;
+    by_size.sort_by(|&a, &b| (own(a) - least(a)).total_cmp(&(own(b) - least(b))));
     let mut count = by_size.len();
     for i in by_size {
-        let share = left / count as f32;
-        let w = own(i).min(share).max(TAB_MIN);
-        widths[i] = w;
-        left = (left - w).max(0.0);
+        let more = (own(i) - least(i)).min(left / count as f32);
+        widths[i] = least(i) + more;
+        left -= more;
         count -= 1;
     }
     (first, shown, Some(widths[first..first + shown].to_vec()))
 }
 
-/// About how wide tab `i` is at its own width, titled `title`: its padding, icon and title, and
-/// room for an activity mark and an agent's time.
-fn natural_width(s: &State, i: usize, title: &str) -> f32 {
+/// Characters of a title a crowded tab still shows beside an agent's marks.
+const TITLE_MIN_CHARS: f32 = 6.0;
+
+/// The room tab `i` needs around its title: its padding, icon and gap, and its activity mark
+/// or an agent's dot and time.
+fn chrome_width(s: &State, i: usize) -> f32 {
     let tab = &s.tabs[i];
     let marks = if crate::chrome::agents::run_of(tab).is_some() {
         7.0 + 16.0 + 7.0 + 4.0 * 7.0
@@ -101,7 +119,18 @@ fn natural_width(s: &State, i: usize, title: &str) -> f32 {
     } else {
         0.0
     };
-    20.0 + 14.0 + 7.0 + title.chars().count() as f32 * CHAR_W + marks
+    20.0 + 14.0 + 7.0 + marks
+}
+
+/// About how wide tab `i` is at its own width, titled `title`.
+fn natural_width(s: &State, i: usize, title: &str) -> f32 {
+    chrome_width(s, i) + title.chars().count() as f32 * CHAR_W
+}
+
+/// The narrowest tab `i` gets: its marks and a few characters of its title, so an agent's
+/// tab never shows its time with no name.
+fn least_width(s: &State, i: usize) -> f32 {
+    chrome_width(s, i) + TITLE_MIN_CHARS * CHAR_W
 }
 
 /// Each tab's title, by index: its label, and when another tab has the same label, its
@@ -160,10 +189,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let base = cx.window_size().0 - BEFORE_TABS - AFTER_TABS;
     let titles = titles(s);
     let natural: Vec<f32> = order.iter().map(|&i| natural_width(s, i, &titles[i])).collect();
+    let mins: Vec<f32> = order.iter().map(|&i| least_width(s, i)).collect();
     // The groups' names while every tab fits beside them.
-    let named = labelled && fit(&natural, active, base - groups as f32 * (LABEL_W + GAP)).1 == order.len();
+    let named = labelled && fit(&natural, &mins, active, base - groups as f32 * (LABEL_W + GAP)).1 == order.len();
     let labels = if named { groups as f32 * (LABEL_W + GAP) } else { 0.0 };
-    let (first, shown, widths) = fit(&natural, active, base - labels);
+    let (first, shown, widths) = fit(&natural, &mins, active, base - labels);
     let hidden = order.len() - shown;
     let mut last_group = None;
     let mut items: Vec<El> = Vec::with_capacity(shown + groups);
@@ -296,7 +326,7 @@ fn top_tab(s: &State, i: usize, title: String, width: Option<f32>) -> El {
     let mut tab_el = row()
         .key(format!("tab-{i}"))
         .h(TAB_H)
-        .min_w(TAB_MIN)
+        .min_w(least_width(s, i).clamp(TAB_MIN, TAB_MAX))
         .max_w(TAB_MAX)
         .shrink()
         .px(10.0)
