@@ -121,9 +121,16 @@ fn every_variant_meets_the_contrast_floors() {
         check(&mut failures, &name, "selection on bg", p.selection, p.bg, 1.25);
         check(&mut failures, &name, "raised on bar", p.raised, p.bar, 1.15);
         // A selected row stands apart from the bar it sits on and holds body text; its blue
-        // mark reads on it as a cue of its own.
-        check(&mut failures, &name, "picked on bar", p.picked, p.bar, 1.5);
+        // mark reads on it as a cue of its own. On paper the same ratio is a far heavier grey
+        // than on a dark window, so there the mark carries the cue and the fill only groups the
+        // row.
+        let apart = if p.light { 1.3 } else { 1.5 };
+        check(&mut failures, &name, "picked on bar", p.picked, p.bar, apart);
         check(&mut failures, &name, "fg on picked", p.fg, p.picked, 4.5);
+        for (what, ink) in [("green", p.green), ("red", p.ansi[1]), ("attn", p.warn)] {
+            let ink = readable_in(p, ink, p.picked, 4.5);
+            check(&mut failures, &name, &format!("{what} on picked"), ink, p.picked, 4.5);
+        }
         // A control's boundary is a cue on every surface it is drawn on (WCAG 1.4.11).
         for (on, bg) in [("bg", p.bg), ("bar", p.bar), ("hover", p.hover)] {
             check(&mut failures, &name, &format!("edge on {on}"), p.edge, bg, 3.0);

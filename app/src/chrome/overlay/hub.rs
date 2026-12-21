@@ -311,6 +311,10 @@ fn nav(s: &State, on: Page) -> El {
                     .fill(color(crate::theme::chrome().brand)),
             );
         }
+        if here && page == Page::Projects {
+            // The arrows move in the projects, so only their row carries the mark.
+            return crate::chrome::list::held(item);
+        }
         crate::chrome::list::row_state(item, here, 32.0)
     });
     rune::col()
