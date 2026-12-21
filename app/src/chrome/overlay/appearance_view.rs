@@ -273,13 +273,12 @@ fn fonts(s: &State) -> El {
         if on { r } else { r.hover(color(p().hover)) }
     };
     let offered = s.fonts.offered(&set.font_family);
-    let first = offered.first().cloned().unwrap_or_else(|| set.font_family.clone());
     let search = field(
         "font-search",
         crate::t!("settings.font.search"),
         &s.fonts.query,
         |s| &mut s.fonts.query,
-        Intent::SetFont(first),
+        Intent::PickFoundFont,
     );
     let count = offered.len();
     let mut list = inset("font-list", offered.into_iter().enumerate().map(font_row));

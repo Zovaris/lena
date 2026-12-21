@@ -94,6 +94,32 @@ fn a_font_from_the_list_becomes_the_terminal_font() {
     );
 }
 
+/// Presses Return in the font search holding `query`, with Menlo set: the font after it.
+fn font_after_return(query: &str) -> String {
+    let mut state = init();
+    state.open_settings();
+    state.section = chrome::settings_view::Section::Appearance;
+    state.settings.font_family = "Menlo".into();
+    state.fonts.query = rune::TextEdit::new(query);
+    let mut rt = frame_sized(state, (1200.0, 1200.0));
+    rt.click("font-search-input");
+    rt.frame(0.1);
+    rt.key(KeyEvent {
+        key: Key::Enter,
+        mods: rune::Mods::default(),
+    });
+    rt.frame(0.2);
+    rt.state.settings.font_family.clone()
+}
+
+#[test]
+fn return_in_the_font_search_picks_the_first_match_or_nothing() {
+    assert_eq!(font_after_return("sf"), "SF Mono");
+    assert_eq!(font_after_return(""), "Menlo", "nothing typed picks nothing");
+    assert_eq!(font_after_return("  "), "Menlo");
+    assert_eq!(font_after_return("no such font"), "Menlo", "no match picks nothing");
+}
+
 #[test]
 fn the_font_search_narrows_the_list() {
     let mut state = init();

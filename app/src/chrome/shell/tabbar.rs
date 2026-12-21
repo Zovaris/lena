@@ -23,6 +23,7 @@ use crate::chrome::ask;
 use crate::chrome::controls::icon_button;
 use crate::chrome::{LIGHTS_W, TOP, activity_mark, hover_preview, icons, kind_icon, label, mono, ui};
 use crate::intent::{Intent, Intents};
+use crate::tab::TabId;
 use crate::theme::{color, p};
 
 const TAB_H: f32 = 26.0;
@@ -164,14 +165,15 @@ pub fn titles(s: &State) -> Vec<String> {
 
 /// The list of every tab, the active one checked; picking one makes it active.
 fn open_list(s: &mut State, tx: &mut Tx) {
+    let key = |id: TabId| format!("{id:?}");
     let titles = titles(s);
     let items = s
         .order()
         .into_iter()
-        .map(|i| PopupItem::new(i.to_string(), titles[i].clone()).checked(i == s.active));
+        .map(|i| PopupItem::new(key(s.tabs[i].id), titles[i].clone()).checked(i == s.active));
     let menu = PopupMenu::new().items(items);
-    tx.popup_menu(menu, "tab-overflow", |s: &mut State, picked, tx| {
-        if let Some(i) = picked.and_then(|id| id.parse::<usize>().ok()) {
+    tx.popup_menu(menu, "tab-overflow", move |s: &mut State, picked, tx| {
+        if let Some(i) = picked.and_then(|id| s.tabs.iter().position(|t| key(t.id) == id)) {
             s.ask(Intent::SelectTab(i), tx);
         }
     });

@@ -199,6 +199,17 @@ pub const SCENES: &[Scene] = &[
     ("docker-missing", |s| {
         docker_scene(s, crate::docker::state(crate::docker::Engine::Missing))
     }),
+    ("docker-missing-chosen", |s| {
+        let mut d = crate::docker::state(crate::docker::Engine::Missing);
+        d.choice = Some(crate::docker::Runtime::OrbStack);
+        docker_scene(s, d);
+    }),
+    ("docker-missing-nobrew", |s| {
+        let mut d = crate::docker::state(crate::docker::Engine::Missing);
+        d.choice = Some(crate::docker::Runtime::OrbStack);
+        d.brew = None;
+        docker_scene(s, d);
+    }),
     ("docker-stopped", |s| {
         let engine = crate::docker::Engine::Stopped {
             runtime: Some(crate::docker::Runtime::OrbStack),

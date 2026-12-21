@@ -264,3 +264,113 @@ fn a_pane_fits_the_grid_inside_its_padding() {
     );
     assert_eq!(cells([0.0, 0.0, 0.0, 0.0]), (2, 1));
 }
+
+/// A pane running `/bin/cat`, not started, and a waker that does nothing.
+fn cat() -> (Pane, rune::Waker) {
+    let pane = Pane::new(0, PaneKind::Shell, vec!["/bin/cat".into()], None, (20, 3));
+    (pane, std::sync::Arc::new(|| {}))
+}
+
+/// Serves at `socket` from this process, as starting the server's own would.
+fn serve(socket: &std::path::Path) -> std::io::Result<()> {
+    let listener = crate::mux::server::bind(socket)?;
+    std::thread::spawn(move || crate::mux::server::serve(listener));
+    Ok(())
+}
+
+/// Whether what is typed into `pane` comes back on its screen.
+fn echoes(pane: &mut Pane) -> bool {
+    pane.term.as_ref().expect("the pane has a shell").text("alive\r".into());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while std::time::Instant::now() < deadline {
+        pane.pump();
+        if pane
+            .lines
+            .iter()
+            .any(|l| l.iter().collect::<String>().starts_with("alive"))
+        {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    false
+}
+
+#[test]
+fn a_pane_opened_after_the_server_left_starts_it_again() {
+    let socket = crate::mux::client::test_socket("restarted");
+    let (mut pane, wake) = cat();
+    pane.start_shell(Some(&socket), serve, wake);
+    assert!(echoes(&mut pane));
+    assert!(pane.session.is_some(), "the new server keeps it");
+    assert!(!pane.fell_back);
+}
+
+#[test]
+fn a_server_that_hangs_up_as_it_leaves_is_started_again() {
+    let socket = crate::mux::client::test_socket("hangs-up");
+    let leaving = crate::mux::server::bind(&socket).unwrap();
+    let at = socket.clone();
+    let gone = std::thread::spawn(move || {
+        // It takes the connection, then exits before answering.
+        let _stream = leaving.accept().unwrap();
+        std::fs::remove_file(at).unwrap();
+    });
+    let (mut pane, wake) = cat();
+    pane.start_shell(
+        Some(&socket),
+        |socket| {
+            gone.join().unwrap();
+            serve(socket)
+        },
+        wake,
+    );
+    assert!(echoes(&mut pane));
+    assert!(pane.session.is_some());
+}
+
+#[test]
+fn a_restarted_server_does_not_hand_over_another_panes_shell() {
+    let socket = crate::mux::client::test_socket("renumbered");
+    let (mut first, wake) = cat();
+    first.start_shell(Some(&socket), serve, wake);
+    let taken = first.session.unwrap();
+    // A pane whose session, of the same number, was in the server before.
+    let (mut second, wake) = cat();
+    let old = crate::mux::client::test_socket("renumbered-old");
+    second.session = Some(taken);
+    let now = socket.clone();
+    second.start_shell(
+        Some(&old),
+        move |old| {
+            std::os::unix::fs::symlink(&now, old).or_else(|_| {
+                std::fs::create_dir_all(old.parent().unwrap())?;
+                std::os::unix::fs::symlink(&now, old)
+            })
+        },
+        wake,
+    );
+    assert_ne!(second.session, Some(taken));
+    assert!(echoes(&mut first), "the first pane keeps its shell");
+    assert!(echoes(&mut second));
+}
+
+#[test]
+fn a_pane_runs_its_own_shell_when_the_server_cannot_be_had() {
+    let socket = crate::mux::client::test_socket("unavailable");
+    let (mut pane, wake) = cat();
+    pane.start_shell(Some(&socket), |_| Err(std::io::Error::other("no server")), wake);
+    assert!(echoes(&mut pane));
+    assert_eq!(pane.session, None);
+    assert!(pane.fell_back);
+
+    let mut s = crate::init();
+    s.probing = false;
+    s.tabs[0].panes[0] = pane;
+    let mut rt = rune::Runtime::new(s, crate::app::view, crate::app::SIZE, rune::Env::default());
+    rt.update(|s, tx| {
+        crate::app::poll(s, 0.0, tx);
+    });
+    assert!(rt.state.notice.is_some(), "the user is told");
+    assert!(!rt.state.tabs[0].panes[0].fell_back, "once");
+}

@@ -325,9 +325,6 @@ pub enum Runtime {
 
 impl Runtime {
     /// The ones offered to install, in alphabetical order.
-    /// The engine offered first when none is installed: Return installs it.
-    pub const RECOMMENDED: Runtime = Runtime::INSTALL[0];
-
     pub const INSTALL: [Runtime; 4] = [
         Runtime::DockerDesktop,
         Runtime::Kiri,
@@ -356,13 +353,25 @@ impl Runtime {
         }
     }
 
+    /// The Homebrew command that installs it.
     pub fn install(self) -> &'static str {
         match self {
             Runtime::DockerDesktop => "brew install --cask docker",
-            Runtime::Kiri => "brew install kiri",
+            Runtime::Kiri => "brew install --cask libracoder/kiri/kiri",
             Runtime::OrbStack => "brew install --cask orbstack",
             Runtime::Rancher => "brew install --cask rancher",
             Runtime::Colima => "brew install colima docker",
+        }
+    }
+
+    /// Its website, without the scheme, where it can be downloaded.
+    pub fn site(self) -> &'static str {
+        match self {
+            Runtime::DockerDesktop => "docker.com/products/docker-desktop",
+            Runtime::Kiri => "runkiri.com",
+            Runtime::OrbStack => "orbstack.dev",
+            Runtime::Rancher => "rancherdesktop.io",
+            Runtime::Colima => "colima.run",
         }
     }
 

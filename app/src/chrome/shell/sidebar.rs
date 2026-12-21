@@ -32,7 +32,7 @@ const PAD: f32 = 8.0;
 
 /// What a tab row carries while it is dragged: the tab's index.
 #[derive(Clone, Copy, Debug)]
-pub struct TabDrag(pub usize);
+pub struct TabDrag(pub crate::tab::TabId);
 
 pub fn view(s: &State) -> El {
     // The window buttons, then the sidebar's toggle where the tab bar has it; the rest moves the
@@ -322,9 +322,10 @@ fn group_view(s: &State, at: usize, id: GroupId, tabs: &[usize]) -> El {
         .hover_group()
         .label(name)
         .on_payload_drop_as(move |s: &mut State, d: &TabDrag, _, tx: &mut rune::Tx| {
+            let Some(tab) = s.tab_at(d.0) else { return };
             s.ask(
                 Intent::MoveTab {
-                    tab: d.0,
+                    tab,
                     to: id,
                     before: None,
                 },
@@ -491,7 +492,7 @@ fn tab_row(s: &State, i: usize, group: Option<Option<&Origin>>) -> El {
         .hover_group()
         .label(title.clone())
         .on_press(ask(Intent::SelectTab(i)))
-        .drag_payload(TabDrag(i))
+        .drag_payload(TabDrag(tab.id))
         .drag_preview_label(title.clone())
         .on_payload_drop_as(move |s: &mut State, d: &TabDrag, _, tx: &mut rune::Tx| {
             // Dropped on a tab, it takes that tab's place: before it from below, after it
@@ -499,10 +500,11 @@ fn tab_row(s: &State, i: usize, group: Option<Option<&Origin>>) -> El {
             let Some(to) = s.tabs.get(i).map(|t| t.group.id) else {
                 return;
             };
-            let before = if d.0 < i { i + 1 } else { i };
+            let Some(tab) = s.tab_at(d.0) else { return };
+            let before = if tab < i { i + 1 } else { i };
             s.ask(
                 Intent::MoveTab {
-                    tab: d.0,
+                    tab,
                     to,
                     before: Some(before),
                 },

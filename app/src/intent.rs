@@ -69,6 +69,8 @@ pub enum Intent {
     SetLanguage(crate::i18n::Language),
     /// The terminal's font family.
     SetFont(String),
+    /// Return in the font search: the first font found, if something was typed and matches.
+    PickFoundFont,
     /// Where notifications go.
     SetNotify(Notify),
     /// How many seconds a command must run for its end to notify.

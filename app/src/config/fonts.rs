@@ -116,6 +116,14 @@ impl Fonts {
         }
         matching(&all, &self.query.text)
     }
+
+    /// The first family the search finds; none while nothing is typed or when nothing matches.
+    pub fn found(&self, current: &str) -> Option<String> {
+        if self.query.text.trim().is_empty() {
+            return None;
+        }
+        self.offered(current).into_iter().next()
+    }
 }
 
 /// The monospaced families among `installed` (name, monospaced), the bundled font first.

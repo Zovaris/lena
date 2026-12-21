@@ -88,7 +88,7 @@ fn the_panes_processes_are_the_shells_and_what_they_started() {
     let mut ours: Vec<(u32, usize)> = owners(&t, &[(3, 12)]).into_iter().collect();
     ours.sort_unstable();
     assert_eq!(ours, [(12, 3), (44, 3), (45, 3)]);
-    assert!(owners(&t, &[]).is_empty());
+    assert!(owners::<usize>(&t, &[]).is_empty());
     let first: HashMap<u32, usize> = owners(&t, &[(1, 44), (0, 12)]);
     assert_eq!((first[&45], first[&12]), (1, 0), "the first root claims its processes");
 }
@@ -100,12 +100,13 @@ fn key(key: Key, mods: Mods) -> KeyEvent {
 #[test]
 fn keys_filter_select_and_confirm_before_ending_a_process() {
     let mut s = crate::init();
+    let tab = s.tabs[0].id;
     s.monitor.push(
         Sample {
             procs: table(),
             ..Sample::default()
         },
-        &[(0, 12)],
+        &[(tab, 12)],
     );
     let none = Mods::default();
     let cmd = Mods {
@@ -134,7 +135,7 @@ fn keys_filter_select_and_confirm_before_ending_a_process() {
     assert!(s.monitor.filter.is_empty());
     assert!(on_key(&mut s, &key(Key::Tab, none)));
     assert_eq!(s.monitor.sort, Sort::Mem);
-    assert_eq!(s.monitor.owners.get(&45), Some(&0));
+    assert_eq!(s.monitor.owners.get(&45), Some(&s.tabs[0].id));
 }
 
 #[test]
@@ -173,7 +174,7 @@ fn a_process_that_outlives_the_grace_is_offered_a_force_quit() {
 #[test]
 fn ports_select_and_ask_to_end_their_owner() {
     let mut s = crate::init();
-    s.monitor = fixture();
+    s.monitor = fixture(&[]);
     let none = Mods::default();
     let ctrl = Mods {
         ctrl: true,
@@ -213,11 +214,12 @@ fn the_layout_switches_and_is_remembered() {
 
 #[test]
 fn the_fixture_has_a_minute_of_history() {
-    let m = fixture();
+    let tabs: Vec<TabId> = FIXTURE_SHELLS.iter().map(|_| TabId::next()).collect();
+    let m = fixture(&tabs);
     assert_eq!(m.cpu.as_ref().unwrap().len(), HISTORY);
     assert_eq!(m.cores.len(), 10);
     assert!(m.rates.0 > 0.0);
-    assert_eq!(m.owners.get(&4190), Some(&3), "rustc runs under cargo test's tab");
+    assert_eq!(m.owners.get(&4190), Some(&tabs[3]), "rustc runs under cargo test's tab");
     assert_eq!(m.owners.get(&512), None);
 }
 

@@ -30,6 +30,7 @@ pub(super) fn sample_container(
 pub fn state(engine: Engine) -> Docker {
     Docker {
         engine: Some(engine),
+        brew: Some(PathBuf::from("/opt/homebrew/bin/brew")),
         ..Docker::default()
     }
 }

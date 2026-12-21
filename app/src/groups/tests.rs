@@ -191,15 +191,15 @@ fn tabs_move_between_groups_and_empty_groups_go() {
     assert_eq!(group_of(&s, s.active), "terminal", "the active tab moved along");
     assert_eq!(s.order()[0], s.active, "before the tab it was dropped on");
     assert!(s.groups.get(docs).is_none(), "its old group was left empty");
-    s.move_to_new_group();
+    s.move_to_new_group(s.active);
     assert_ne!(s.current_group(), app);
-    let picker = crate::picker::Picker::groups(&s.groups, s.current_group());
+    let picker = crate::picker::Picker::groups(&s.groups, &s.tabs[s.active]);
     assert!(picker.matches().iter().any(|i| i.title == "New group"));
     assert!(
         !picker
             .matches()
             .iter()
-            .any(|i| i.pick == crate::picker::Pick::Group(Some(s.current_group())))
+            .any(|i| i.pick == crate::picker::Pick::Group(s.tabs[s.active].id, Some(s.current_group())))
     );
 }
 

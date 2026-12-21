@@ -15,6 +15,16 @@ pub struct Keybind {
     pub action: Option<Action>,
 }
 
+/// Ids an action had in an earlier release, each with the one it has now, so a config written
+/// for that release keeps its shortcuts.
+const RENAMED: &[(&str, &str)] = &[("open_project", "recent_projects")];
+
+/// The action `id` names, by its id or one it had before.
+fn action_named(id: &str) -> Option<Action> {
+    let id = RENAMED.iter().find(|(old, _)| *old == id).map_or(id, |(_, now)| now);
+    ACTIONS.iter().find(|e| e.id == id).map(|e| e.action)
+}
+
 /// The value of a `keybind` line, `<chord> = <action id | none>`.
 pub fn parse_line(value: &str) -> Result<Keybind, String> {
     let (chord, action) = value
@@ -23,13 +33,7 @@ pub fn parse_line(value: &str) -> Result<Keybind, String> {
     let chord = parse_chord(chord.trim(), Platform::CURRENT)?;
     let action = match action.trim() {
         "none" | "unbind" => None,
-        id => Some(
-            ACTIONS
-                .iter()
-                .find(|e| e.id == id)
-                .map(|e| e.action)
-                .ok_or_else(|| format!("unknown action `{id}`; see docs/keybindings.md"))?,
-        ),
+        id => Some(action_named(id).ok_or_else(|| format!("unknown action `{id}`; see docs/keybindings.md"))?),
     };
     Ok(Keybind { chord, action })
 }
@@ -241,6 +245,30 @@ mod tests {
         assert_eq!(bind("cmd+k = none").action, None);
         assert!(parse_line("cmd+e = make_coffee").is_err());
         assert!(parse_line("cmd+e").is_err());
+    }
+
+    #[test]
+    fn an_old_id_binds_the_action_under_its_new_one() {
+        assert_eq!(bind("cmd+e = open_project"), bind("cmd+e = recent_projects"));
+        for (old, now) in RENAMED {
+            assert!(ACTIONS.iter().any(|e| e.id == *now), "{old} leads to no action");
+            assert!(ACTIONS.iter().all(|e| e.id != *old), "{old} is an action's id again");
+        }
+    }
+
+    #[test]
+    fn an_old_and_a_new_id_together_bind_both_chords() {
+        let projects = Some(Action::RecentProjects);
+        let (map, conflicts) = Keymap::new(&[bind("cmd+e = open_project"), bind("cmd+shift+e = recent_projects")]);
+        assert!(conflicts.is_empty());
+        assert_eq!(map.action(chord("cmd+e")), projects);
+        assert_eq!(map.action(chord("cmd+shift+e")), projects);
+        assert_eq!(map.action(chord("cmd+o")), None, "the defaults are replaced once");
+        assert_eq!(map.action(chord("cmd+p")), None);
+
+        let (map, conflicts) = Keymap::new(&[bind("cmd+e = open_project"), bind("cmd+e = recent_projects")]);
+        assert!(conflicts.is_empty(), "one action under two names is no conflict");
+        assert_eq!(map.action(chord("cmd+e")), projects);
     }
 
     #[test]

@@ -21,7 +21,7 @@ const SIZE: Size = Size {
 fn start_server(name: &str) -> PathBuf {
     let path = client::test_socket(name);
     let listener = server::bind(&path).unwrap();
-    std::thread::spawn(move || server::serve(listener, None));
+    std::thread::spawn(move || server::serve(listener));
     path
 }
 
@@ -315,4 +315,45 @@ fn a_panicking_thread_does_not_take_the_server_down() {
     drop(handle);
     client::kill(&path, id).unwrap();
     wait_until("the session to end", || client::list(&path).unwrap().is_empty());
+}
+
+#[test]
+fn a_leaving_server_answers_nobody() {
+    let path = client::test_socket("leaving");
+    let listener = server::bind(&path).unwrap();
+    let (told, answer) = channel();
+    let socket = path.clone();
+    std::thread::spawn(move || {
+        server::serve_until_idle(listener, Duration::from_millis(50), move || {
+            // A tab opens just as the server leaves.
+            let mut stream = UnixStream::connect(&socket).unwrap();
+            stream.set_read_timeout(Some(Duration::from_millis(300))).unwrap();
+            let hello = ClientMsg::Hello {
+                protocol: proto::PROTOCOL,
+                build: "test".into(),
+            };
+            proto::send_client(&mut stream, &hello).unwrap();
+            told.send(proto::recv_server(&mut stream).is_ok()).unwrap();
+        });
+    });
+    let answered = answer
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the idle server leaves");
+    assert!(!answered, "a session given now would end with the server");
+}
+
+#[test]
+fn a_server_with_a_client_does_not_leave() {
+    let path = client::test_socket("staying");
+    let listener = server::bind(&path).unwrap();
+    let (left, leaves) = channel();
+    std::thread::spawn(move || {
+        server::serve_until_idle(listener, Duration::from_millis(200), move || left.send(()).unwrap());
+    });
+    let stream = client::connect(&path).unwrap();
+    assert!(leaves.recv_timeout(Duration::from_millis(600)).is_err());
+    drop(stream);
+    leaves
+        .recv_timeout(Duration::from_secs(10))
+        .expect("it leaves once alone");
 }

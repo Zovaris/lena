@@ -40,6 +40,7 @@ pub fn poll(s: &mut State) -> bool {
     for news in w.news() {
         changed = true;
         match news {
+            worker::News::Brew(brew) => d.brew = brew,
             worker::News::Engine(e) => {
                 if !matches!(e, Engine::Ready { .. }) {
                     d.containers.clear();
@@ -120,6 +121,38 @@ pub fn start_engine(s: &mut State, r: Runtime) {
     }
 }
 
+/// Picks `r` among the engines to install, and gives the panel the keys.
+pub fn choose(s: &mut State, r: Runtime) {
+    s.docker.choice = Some(r);
+    let tab = &mut s.tabs[s.active];
+    if let Some(id) = tab
+        .panes
+        .iter()
+        .find(|p| p.kind == PaneKind::Tool(Tool::Docker))
+        .map(|p| p.id)
+    {
+        tab.layout.focus = id;
+    }
+}
+
+/// Gets the picked engine: installs it with Homebrew in a new pane, or opens its website when
+/// there is no Homebrew. Nothing while none is picked; installing takes the pick back, so a
+/// second Return does not install it again.
+pub fn get_engine(s: &mut State, tx: &mut Tx) {
+    let Some(r) = s.docker.choice else { return };
+    match s.docker.brew.clone() {
+        Some(brew) => {
+            s.docker.choice = None;
+            // The login shell may not have Homebrew in its `PATH`.
+            let brew = brew.display().to_string().replace('\'', r"'\''");
+            run_in_pane(s, &r.install().replacen("brew", &format!("'{brew}'"), 1));
+        }
+        None => {
+            let _ = tx.open_url(&format!("https://{}", r.site()));
+        }
+    }
+}
+
 /// Opens the selected container's first published port in the browser.
 pub(super) fn open_port(d: &Docker, tx: &mut Tx) {
     if let Some(port) = d.current().and_then(|c| c.ports.iter().find_map(|p| p.open)) {
@@ -137,7 +170,7 @@ pub fn act(s: &mut State, op: Option<Op>) {
 /// restarts, Return opens a shell, `l` and `i` switch between logs and details, `/` searches
 /// the logs, `o` opens the first port, `U` and `D` bring the compose project up and down,
 /// `x` removes (`D` and `x` ask first). Without an engine, `r` checks again and Return starts
-/// it. Other ⌘ shortcuts pass on.
+/// the one installed; with none installed, ↑/↓ pick one and Return gets it. Other ⌘ shortcuts pass on.
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let d = &mut s.docker;
     if d.confirm.is_some() {
@@ -182,9 +215,11 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 let r = *r;
                 start_engine(s, r);
             }
-            (Key::Enter, Some(Engine::Missing | Engine::Stopped { runtime: None, .. })) => {
-                run_in_pane(s, Runtime::RECOMMENDED.install());
-            }
+            (Key::Up, _) if d.offers_engines() => d.step_choice(-1),
+            (Key::Down, _) if d.offers_engines() => d.step_choice(1),
+            (Key::Text(t), _) if t == "k" && d.offers_engines() => d.step_choice(-1),
+            (Key::Text(t), _) if t == "j" && d.offers_engines() => d.step_choice(1),
+            (Key::Enter, _) if d.offers_engines() => get_engine(s, tx),
             _ => return false,
         }
         return true;

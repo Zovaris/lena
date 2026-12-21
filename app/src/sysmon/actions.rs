@@ -61,12 +61,7 @@ pub fn poll(s: &mut State) -> bool {
     let Some(sample) = m.sampler.as_ref().and_then(Sampler::latest) else {
         return changed;
     };
-    let shells: Vec<(usize, u32)> = s
-        .tabs
-        .iter()
-        .enumerate()
-        .flat_map(|(i, t)| t.pids().map(move |pid| (i, pid)))
-        .collect();
+    let shells: Vec<(TabId, u32)> = s.tabs.iter().flat_map(|t| t.pids().map(|pid| (t.id, pid))).collect();
     let running: std::collections::BTreeSet<u32> = sample.procs.iter().map(|p| p.pid).collect();
     let m = &mut s.monitor;
     m.push(sample, &shells);
@@ -102,10 +97,10 @@ pub fn toggle_layout(s: &mut State) {
 
 /// Goes to the tab that started the selected process.
 pub fn go_to_owner(s: &mut State) {
-    if let Some(tab) = s.monitor.selected.and_then(|pid| s.monitor.owners.get(&pid).copied())
-        && tab < s.tabs.len()
+    if let Some(owner) = s.monitor.selected.and_then(|pid| s.monitor.owners.get(&pid).copied())
+        && let Some(i) = s.tab_at(owner)
     {
-        s.active = tab;
+        s.active = i;
     }
 }
 

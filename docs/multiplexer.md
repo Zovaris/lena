@@ -94,7 +94,10 @@ name (which should not happen) makes the client fall back to in-process shells.
   in **Sessions** in the palette.
 - **GUI crash**: nothing is written. The sessions stay, detached, and show in Sessions.
 - **Server idle**: with no session and no client for 5 seconds the server removes its socket
-  and exits.
+  and exits. It decides that with the door shut: a connection made meanwhile is closed before
+  its handshake, never given a shell that would end with the server.
+- **New pane after that**: when `Spawn` fails, the app starts the server again and asks once more.
+  If that fails too, the shell runs in the app's process and a notice says it ends with the window.
 
 ## Sessions picker
 

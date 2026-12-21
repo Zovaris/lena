@@ -50,9 +50,22 @@ All notable changes to Lena are listed here. The format follows
   leaves an empty band at the window's foot: the terminal takes its height.
 - The git view's confirmation and keys cards dim the view behind them with the same scrim as
   Settings and Help, and a click outside a card closes it.
+- Send to agent delivers to the agent you picked even when tabs close or move while the picker
+  is open; if that agent is gone, nothing is sent and a notice says so. A saved password goes only
+  to the pane it was picked for, and the group picker, the top tabs' overflow list, a dragged
+  tab, a paste, toasts and the system monitor's "go to tab" keep to their tab the same way.
+- With `persist-sessions = on`, a tab opened after the session server has left (it exits when it
+  has no shells to keep) gets a working shell: Lena starts the server again. If it cannot, the
+  shell runs in the window and a notice says that it ends with it.
+- With no Docker engine installed, Return in the Docker panel no longer starts installing Docker
+  Desktop. Pick an engine first, with ↑↓ or a click; Return then installs that one. Without
+  Homebrew, it opens the engine's website instead of running a `brew` command that cannot work.
+- The Docker panel's command for Kiri names its Homebrew tap, without which it found nothing.
 
 ### Changed
 
+- The `open_project` action is now `recent_projects`. `keybind` lines with the old id keep
+  working.
 - While the context panel is open, the status bar leaves out what the panel already shows (the
   branch, changes, pull request, containers, CPU, memory, battery and addresses) and keeps the
   folder, the running command, a waiting agent, the network rate, free disk and the clock.

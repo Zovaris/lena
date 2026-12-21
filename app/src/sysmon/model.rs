@@ -174,9 +174,9 @@ pub fn rows<'a>(procs: &'a [Proc], filter: &str, sort: Sort) -> Vec<&'a Proc> {
     out
 }
 
-/// Which tab started each process: the processes under each of `roots` (a tab's index and one
+/// Which tab started each process: the processes under each of `roots` (a tab and one
 /// of its panes' shells), roots included. A process under two roots goes to the first.
-pub fn owners(procs: &[Proc], roots: &[(usize, u32)]) -> HashMap<u32, usize> {
+pub fn owners<T: Copy>(procs: &[Proc], roots: &[(T, u32)]) -> HashMap<u32, T> {
     let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
     for p in procs {
         children.entry(p.ppid).or_default().push(p.pid);

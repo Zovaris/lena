@@ -8,7 +8,7 @@ use super::Overlay;
 use crate::panes::{self, Rect, Split, Tool};
 use crate::probe::{Probe, System};
 use crate::settings::{self, Key, Settings};
-use crate::tab::Tab;
+use crate::tab::{PaneAt, Tab, TabId};
 use crate::theme::{self, Rgb, p};
 use crate::{chrome, docker, groups, hosts, links, notify, passwords, shell, sysmon, tab, update};
 
@@ -213,6 +213,28 @@ impl State {
     /// The tabs' indices in the order the sidebar and the top tabs show them.
     pub(crate) fn order(&self) -> Vec<usize> {
         self.groups.order(&self.tabs, self.settings.group_tabs)
+    }
+
+    /// Where tab `id` is now, if it is still open.
+    pub(crate) fn tab_at(&self, id: TabId) -> Option<usize> {
+        self.tabs.iter().position(|t| t.id == id)
+    }
+
+    /// The focused pane, for what acts on it later.
+    pub(crate) fn focused_at(&self) -> PaneAt {
+        let tab = &self.tabs[self.active];
+        (tab.id, tab.focused().id)
+    }
+
+    /// The pane at `at`, if it is still open.
+    pub(crate) fn pane_at(&mut self, (tab, pane): PaneAt) -> Option<&mut panes::Pane> {
+        let i = self.tab_at(tab)?;
+        self.tabs[i].pane_mut(pane)
+    }
+
+    /// Shows `message` at the foot of the window for a while.
+    pub(crate) fn say(&mut self, message: impl Into<String>) {
+        self.notice = Some((message.into(), std::time::Instant::now() + super::poll::NOTICE_FOR));
     }
 
     /// Goes to the tab `by` places from the active one in the shown order, wrapping around.

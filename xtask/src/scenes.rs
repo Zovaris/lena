@@ -208,6 +208,14 @@ pub(crate) const SCENES: &[Scene] = &[
         at: 2.5,
     },
     Scene {
+        name: "docker-missing-chosen",
+        at: 2.5,
+    },
+    Scene {
+        name: "docker-missing-nobrew",
+        at: 2.5,
+    },
+    Scene {
         name: "docker-stopped",
         at: 2.5,
     },

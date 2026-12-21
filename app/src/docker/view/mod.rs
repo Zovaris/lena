@@ -62,8 +62,8 @@ pub fn view(d: &Docker, id: PaneId, rect: Rect, dim: Option<Rgb>) -> El {
     let body = match &d.engine {
         Some(Engine::Ready { .. }) if d.containers.is_empty() => empty(size),
         Some(Engine::Ready { .. }) => ready(d, id, rect[2]),
-        Some(Engine::Missing) => missing(size),
-        Some(Engine::Stopped { runtime, host }) => stopped(*runtime, host, size),
+        Some(Engine::Missing) => missing(d, size),
+        Some(Engine::Stopped { runtime, host }) => stopped(d, *runtime, host, size),
         None => checking(size),
     };
     let panel = rune::col()
@@ -165,6 +165,7 @@ fn footer(d: &Docker) -> El {
             ("D", crate::t!("docker.hint.compose-down")),
             ("x", crate::t!("docker.hint.remove")),
         ],
+        _ if d.offers_engines() => vec![("↑ ↓", crate::t!("docker.hint.choose"))],
         _ => Vec::new(),
     };
     let status = match (&d.note, &d.engine) {

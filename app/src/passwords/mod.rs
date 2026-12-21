@@ -14,6 +14,7 @@ use rune::{SecretInput, SecretString, TextEdit};
 
 use crate::State;
 use crate::panes::Pane;
+use crate::tab::PaneAt;
 
 /// A saved password, without its secret.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -204,8 +205,16 @@ pub fn offer(s: &State) -> bool {
         && at_prompt(&cursor_line(pane))
 }
 
-/// Pastes the secret labelled `label` into the focused pane.
-pub fn paste(s: &mut State, label: &str) {
+/// Focuses the pane at `to` and pastes the secret labelled `label` into it. When that pane is
+/// gone, pastes nothing and says so.
+pub fn paste(s: &mut State, label: &str, to: PaneAt) {
+    if s.pane_at(to).is_none() {
+        s.say(crate::t!("passwords.pane-gone"));
+        return;
+    }
+    if let Some(i) = s.tab_at(to.0) {
+        s.focus_pane(i, to.1);
+    }
     let pane = s.tabs[s.active].focused_mut();
     let Some(term) = &pane.term else { return };
     pane.selection = None;
@@ -240,6 +249,46 @@ mod tests {
     fn vault() -> (Rc<Mock>, Vault) {
         let mock = Rc::new(Mock::default());
         (mock.clone(), Vault::with_backend(mock))
+    }
+
+    /// A window of two tabs whose second one opened the password picker, and what each pane is
+    /// sent.
+    fn asking() -> (State, PaneAt, Vec<std::sync::mpsc::Receiver<crate::vt::ToVt>>) {
+        let mut s = crate::init();
+        let (_, mut v) = vault();
+        v.add("db", None, &SecretString::from("hunter2")).unwrap();
+        s.vault = v;
+        s.open_tab();
+        let sent = s
+            .tabs
+            .iter_mut()
+            .map(|t| {
+                let (term, sent) = crate::vt::Handle::recorded();
+                t.focused_mut().term = Some(term);
+                sent
+            })
+            .collect();
+        let at = s.focused_at();
+        (s, at, sent)
+    }
+
+    fn pasted(sent: &std::sync::mpsc::Receiver<crate::vt::ToVt>) -> bool {
+        sent.try_iter().any(|m| matches!(m, crate::vt::ToVt::Paste(_)))
+    }
+
+    #[test]
+    fn a_password_goes_only_to_the_pane_it_was_picked_for() {
+        let (mut s, at, sent) = asking();
+        s.active = 0;
+        paste(&mut s, "db", at);
+        assert!(!pasted(&sent[0]) && pasted(&sent[1]));
+        assert_eq!(s.active, 1, "the pane that got it shows");
+
+        let (mut s, at, sent) = asking();
+        s.close(1);
+        paste(&mut s, "db", at);
+        assert!(!pasted(&sent[0]), "the pane is gone, so no other gets it");
+        assert!(s.notice.is_some());
     }
 
     #[test]
