@@ -12,6 +12,11 @@
 //!
 //! While the context panel is open the bar leaves out what the panel already says: the branch,
 //! the changes, the pull request, the containers, CPU, memory, battery and the addresses.
+//!
+//! A waiting agent shows here only while neither the sidebar nor the context panel is open, as
+//! those already say it. In an SSH tab the bar names the host and leaves out this Mac's
+//! readings (containers, network, addresses, CPU, memory, disk and battery), which would read as
+//! the remote machine's.
 
 use std::time::{Duration, Instant};
 
@@ -151,14 +156,29 @@ pub fn in_panel(item: Item) -> bool {
     )
 }
 
+/// Whether `item` is a reading of this Mac, which an SSH tab leaves out.
+pub fn of_this_mac(item: Item) -> bool {
+    matches!(
+        item,
+        Item::Docker
+            | Item::Network
+            | Item::LocalIp
+            | Item::TailscaleIp
+            | Item::Cpu
+            | Item::Memory
+            | Item::Disk
+            | Item::Battery
+    )
+}
+
 /// Every part with something to say, in the bar's order; with `panel`, none the context panel
 /// already says.
 fn parts(s: &State, items: Items, panel: bool, now: Instant) -> Vec<Part> {
     let tab = &s.tabs[s.active];
     let place = &*crate::chrome::place::of(tab);
     let system = &s.system;
-    let on = |item| items.shows(item) && !(panel && in_panel(item));
     let local = place.ssh.is_none();
+    let on = |item| items.shows(item) && !(panel && in_panel(item)) && (local || !of_this_mac(item));
     let (faint, dim) = (p().faint, p().dim);
     let mut out: Vec<Part> = Vec::new();
 
@@ -630,6 +650,31 @@ mod tests {
         assert!(rt.presented("ssh").is_none(), "only in a remote pane");
         let narrow = render(all_scene, 900.0);
         assert!(narrow.presented("network").is_none() && narrow.presented("clock").is_some());
+    }
+
+    #[test]
+    fn the_sidebar_says_the_waiting_agent_in_place_of_the_bar() {
+        let rt = render(all_scene, 2000.0);
+        assert!(rt.presented("agent").is_none());
+    }
+
+    #[test]
+    fn an_ssh_tab_names_the_host_and_leaves_out_this_macs_readings() {
+        let rt = render(crate::scenes::ssh_scene, 2400.0);
+        assert!(rt.presented("ssh").is_some());
+        for key in [
+            "docker",
+            "network",
+            "local-ip",
+            "tailscale-ip",
+            "cpu",
+            "ram",
+            "disk",
+            "battery",
+        ] {
+            assert!(rt.presented(key).is_none(), "{key}");
+        }
+        assert!(rt.presented("clock").is_some());
     }
 
     #[test]
