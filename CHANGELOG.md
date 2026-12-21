@@ -44,7 +44,15 @@ All notable changes to Lena are listed here. The format follows
   dark, and cells with a background color of their own keep it, tinted, under the selection.
 - The current search match reads in every theme, its text in whichever color contrasts with the
   fill, and the find bar shows its keys: Return and Shift+Return to move, esc to close.
-- Quick select's letters sit beside their matches instead of covering the first character.
+- Quick select's letters sit beside their matches instead of covering the first character, also
+  at the start of a line, as with the hashes of `git log --oneline`.
+- The git view works in a narrow pane: below 480 points the list and what it opens take turns
+  (Return or a click opens, Escape or the back button returns), and in a short one the commit box
+  shrinks so the files stay in sight.
+- The selected row looks the same in the git view, Docker and the system monitor as in the rest
+  of the app, and is calmer in the light themes.
+- Settings pages fade under their title when scrolled, and the sidebar no longer shows cut-off
+  letters beside Settings and the hub.
 - The SSH tint switch in Settings now saves: it was lost at the next launch. `scrollback`,
   `issue-url` and `keybind` stay config-file settings the app never rewrites.
 - A thread that crashes in the session server no longer takes the server down, and with it
