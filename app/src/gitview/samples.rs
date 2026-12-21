@@ -200,6 +200,10 @@ pub fn scene(name: &str) -> View {
                     .join("Downloads"),
             );
         }
+        "git-loading" => {
+            v.health = Health::Loading;
+            v.loaded = false;
+        }
         "git-nogh" => {
             v.mode = Mode::Prs;
             v.gh = Gh::Missing;

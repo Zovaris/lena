@@ -131,6 +131,10 @@ pub(crate) const SCENES: &[Scene] = &[
         at: 2.5,
     },
     Scene {
+        name: "tailscale-missing",
+        at: 2.5,
+    },
+    Scene {
         name: "translucent",
         at: 2.5,
     },
@@ -188,6 +192,10 @@ pub(crate) const SCENES: &[Scene] = &[
         at: 2.5,
     },
     Scene {
+        name: "git-loading",
+        at: 2.5,
+    },
+    Scene {
         name: "git-keys",
         at: 2.5,
     },
@@ -205,6 +213,10 @@ pub(crate) const SCENES: &[Scene] = &[
     },
     Scene {
         name: "docker-empty",
+        at: 2.5,
+    },
+    Scene {
+        name: "docker-checking",
         at: 2.5,
     },
     Scene {

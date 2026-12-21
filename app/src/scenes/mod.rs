@@ -135,6 +135,13 @@ pub const SCENES: &[Scene] = &[
     }),
     ("context", context_scene),
     ("pull-request", pull_request_scene),
+    ("tailscale-missing", |s| {
+        // Without Tailscale the Network section keeps the local address and counts no peers,
+        // and the status bar has no Tailscale address.
+        context_scene(s);
+        s.system.network.tailscale = None;
+        s.hosts.tailnet = None;
+    }),
     ("translucent", |s| {
         chrome_scene(s);
         s.settings.opacity = 0.93;
@@ -180,6 +187,7 @@ pub const SCENES: &[Scene] = &[
     ("git-norepo", |s| git_scene(s, "git-norepo")),
     ("git-nogit", |s| git_scene(s, "git-nogit")),
     ("git-nogh", |s| git_scene(s, "git-nogh")),
+    ("git-loading", |s| git_scene(s, "git-loading")),
     ("git-keys", |s| {
         // The keys card over the view, the view dimmed behind it.
         git_scene(s, "git-a");
@@ -198,6 +206,7 @@ pub const SCENES: &[Scene] = &[
         };
         docker_scene(s, crate::docker::state(engine));
     }),
+    ("docker-checking", |s| docker_scene(s, crate::docker::Docker::default())),
     ("docker-empty", |s| {
         let engine = crate::docker::Engine::Ready {
             context: "orbstack".into(),
