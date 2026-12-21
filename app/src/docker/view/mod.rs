@@ -8,7 +8,7 @@ use rune::{Color, El, Icon, ScrollSpec, el, icon, row, text};
 
 use super::{Confirm, Container, Docker, Engine, Pane, Runtime, Status};
 use crate::State;
-use crate::chrome::controls::{self, keycap};
+use crate::chrome::controls;
 use crate::chrome::{icons, mono, ui};
 use crate::panes::{PaneId, Rect};
 use crate::theme::{Rgb, color, p};
@@ -50,7 +50,7 @@ static EXTERNAL: Icon = lucide!(
 /// Every button and field in the panel is this tall, its label centered.
 const CONTROL_H: f32 = 26.0;
 const ROW_H: f32 = 28.0;
-const FOOTER_H: f32 = 28.0;
+const FOOTER_H: f32 = crate::chrome::panel::FOOTER_H;
 const LOG_H: f32 = 19.0;
 
 /// The panel in pane `id` at `rect` of the body, dimmed with `dim` over it while another pane
@@ -166,53 +166,47 @@ fn footer(d: &Docker) -> El {
         ],
         _ => Vec::new(),
     };
-    let mut keys = row().gap(12.0).center_y().shrink().clip_rounded(0.0);
-    for (k, what) in &hints {
-        keys = keys.child(
-            row()
-                .gap(5.0)
-                .center_y()
-                .child(keycap(*k))
-                .child(label(*what, 11.0, p().faint)),
-        );
-    }
-    let right = match (&d.note, &d.engine) {
-        (Some(note), _) => code(note.clone(), 11.0, p().dim),
-        (None, Some(Engine::Ready { context })) => {
-            let up = d.containers.iter().filter(|c| c.status.up()).count();
-            let down = d.containers.len() - up;
-            row()
-                .gap(6.0)
-                .center_y()
-                .child(code(
-                    crate::t!("docker.footer.context", context = context),
-                    11.0,
-                    p().faint,
-                ))
-                .child(code("·", 11.0, p().faint))
-                .child(code(
-                    crate::t!("docker.footer.running", count = up),
-                    11.0,
-                    if up > 0 { p().green } else { p().faint },
-                ))
-                .children(
-                    (down > 0).then(|| code(crate::t!("docker.footer.not-running", count = down), 11.0, p().faint)),
-                )
-        }
-        (None, Some(Engine::Stopped { .. })) => code(crate::t!("docker.footer.engine-stopped"), 11.0, p().warn),
-        _ => el(),
+    let status = match (&d.note, &d.engine) {
+        (Some(note), _) => Some(code(note.clone(), 11.0, p().dim)),
+        (None, Some(Engine::Stopped { .. })) => Some(code(crate::t!("docker.footer.engine-stopped"), 11.0, p().warn)),
+        _ => None,
     };
-    row()
-        .key("docker-footer")
-        .w_full()
-        .h(FOOTER_H)
-        .px(14.0)
-        .gap(12.0)
-        .center_y()
-        .border_sides([1.0, 0.0, 0.0, 0.0], color(p().line))
-        .child(keys)
-        .child(el().grow(1.0))
-        .child(right)
+    crate::chrome::panel::footer(
+        "docker-footer",
+        hints.into_iter().map(|(k, what)| controls::hint(k, what)),
+        status,
+    )
+}
+
+/// What the pane's caption says about the engine once it answers: the context it talks to on
+/// the left, and how many containers run and do not on the right.
+pub fn caption(d: &Docker) -> Option<(Vec<El>, Vec<El>)> {
+    let Some(Engine::Ready { context }) = &d.engine else {
+        return None;
+    };
+    let up = d.containers.iter().filter(|c| c.status.up()).count();
+    let down = d.containers.len() - up;
+    let left = vec![
+        text(crate::t!("docker.footer.context", context = context).to_string())
+            .key("docker-context")
+            .font(mono(12.0, 400.0))
+            .color(color(p().faint))
+            .truncate()
+            .shrink(),
+    ];
+    let mut counts = row().key("docker-counts").gap(6.0).center_y().child(code(
+        crate::t!("docker.footer.running", count = up),
+        12.0,
+        if up > 0 { p().green } else { p().faint },
+    ));
+    if down > 0 {
+        counts = counts.child(code(
+            crate::t!("docker.footer.not-running", count = down),
+            12.0,
+            p().faint,
+        ));
+    }
+    Some((left, vec![counts]))
 }
 
 /// Bytes as `184M` or `1.2G`.

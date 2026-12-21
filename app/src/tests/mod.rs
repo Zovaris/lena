@@ -5,6 +5,7 @@ mod intents;
 mod motion;
 mod mouse;
 mod overlays;
+mod panels;
 mod settings_dialog;
 mod source_lints;
 mod splits;

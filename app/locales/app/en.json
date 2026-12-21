@@ -202,6 +202,7 @@
   "docker.logs.no-match": "No line matches",
   "docker.logs.paused": "paused",
   "docker.missing.body": "This panel lists containers through the docker program, and none is installed. Any of these brings an engine and the docker command; install one and the list appears.",
+  "docker.missing.others": "Or another engine:",
   "docker.missing.title": "Docker is not installed",
   "docker.mount.volume": "{{name}} → {{to}} (volume)",
   "docker.notice.check-again": "Check again",

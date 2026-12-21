@@ -32,7 +32,7 @@ use crate::panes::{PaneId, Rect};
 use crate::theme::{Rgb, color, p};
 
 /// The key row's height.
-pub const KEYS: f32 = 28.0;
+pub const KEYS: f32 = crate::chrome::panel::FOOTER_H;
 /// The row holding the view switch at the top of the column.
 const SWITCH_ROW: f32 = 42.0;
 const TITLE_ROW: f32 = 28.0;
@@ -249,23 +249,12 @@ fn stream_layout(v: &View, id: PaneId, w: f32, h: f32) -> El {
 /// The key row: the keys of what has focus, the view switch first in the stream layout, and
 /// "all keys" at the end.
 fn key_row(v: &View, id: PaneId, w: f32) -> El {
-    let keys = states::keys(v);
-    let mut r = row()
-        .key("git-keys")
-        .w(w)
-        .h(KEYS)
-        .px(12.0)
-        .gap(14.0)
-        .center_y()
-        .border_sides([1.0, 0.0, 0.0, 0.0], color(p().line))
-        .fill(color(p().bar));
-    if v.layout == Layout::Stream && states::page(v, id, w, 0.0).is_none() {
-        r = r.child(switch(v, id, false).h(CONTROL_H - 4.0));
-    }
-    for (k, what) in keys {
-        r = r.child(hint(k, what));
-    }
-    r.child(el().grow(1.0)).child(hint("?", crate::t!("git.key.all-keys")))
+    let switch = (v.layout == Layout::Stream && states::page(v, id, w, 0.0).is_none())
+        .then(|| switch(v, id, false).h(CONTROL_H - 4.0));
+    let keys = switch
+        .into_iter()
+        .chain(states::keys(v).into_iter().map(|(k, what)| hint(k, what)));
+    crate::chrome::panel::footer("git-keys", keys, Some(hint("?", crate::t!("git.key.all-keys")))).w(w)
 }
 
 #[cfg(test)]

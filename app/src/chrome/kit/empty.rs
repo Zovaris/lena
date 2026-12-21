@@ -1,11 +1,12 @@
 //! The one template for a panel's empty and error states (Docker, git, pull requests): an icon,
 //! a title and what it means in a column at most [`MAX_W`] wide (about 60 characters), centred
 //! across the panel a little down from its top, then whatever the state adds below (commands,
-//! its action). The panel's key row does not repeat the state's buttons.
+//! its action). The panel's key row does not repeat the state's buttons. While the panel still
+//! reads what it shows, [`loading`] takes the head's place.
 
-use rune::{El, Icon, ScrollSpec, icon, text};
+use rune::{El, Icon, ScrollSpec, icon, row, text};
 
-use crate::chrome::ui;
+use crate::chrome::{icons, ui};
 use crate::theme::{color, p};
 
 /// The widest a state's column gets: about 60 characters of its 12.5-point text.
@@ -45,4 +46,24 @@ pub fn centered(block: El, w: f32, h: f32) -> El {
         .items_center()
         .scroll(ScrollSpec::default())
         .child(block.w(MAX_W.min(w - 32.0).max(0.0)))
+}
+
+/// A panel still reading what it shows: the loader glyph and what it asks, in the faint text.
+/// The glyph stands still, so a slow answer draws no frames while it waits.
+pub fn loading(key: &'static str, what: &str) -> El {
+    row()
+        .key(key)
+        .gap(8.0)
+        .center_y()
+        .child(
+            icon(&icons::LOADER_CIRCLE, 14.0)
+                .color(color(p().faint))
+                .icon_stroke_scale(0.875),
+        )
+        .child(
+            text(what.to_string())
+                .font(ui(12.5, 400.0))
+                .color(color(p().faint))
+                .max_lines(1),
+        )
 }

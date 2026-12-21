@@ -325,6 +325,9 @@ pub enum Runtime {
 
 impl Runtime {
     /// The ones offered to install, in alphabetical order.
+    /// The engine offered first when none is installed: Return installs it.
+    pub const RECOMMENDED: Runtime = Runtime::INSTALL[0];
+
     pub const INSTALL: [Runtime; 4] = [
         Runtime::DockerDesktop,
         Runtime::Kiri,

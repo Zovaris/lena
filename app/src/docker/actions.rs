@@ -182,6 +182,9 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 let r = *r;
                 start_engine(s, r);
             }
+            (Key::Enter, Some(Engine::Missing | Engine::Stopped { runtime: None, .. })) => {
+                run_in_pane(s, Runtime::RECOMMENDED.install());
+            }
             _ => return false,
         }
         return true;

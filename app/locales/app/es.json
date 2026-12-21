@@ -202,6 +202,7 @@
   "docker.logs.no-match": "Ninguna línea coincide",
   "docker.logs.paused": "en pausa",
   "docker.missing.body": "Este panel lista los contenedores con el programa docker, que no está instalado. Cualquiera de estos trae un motor y el comando docker; instala uno y la lista aparecerá.",
+  "docker.missing.others": "O bien otro motor:",
   "docker.missing.title": "Docker no está instalado",
   "docker.mount.volume": "{{name}} → {{to}} (volumen)",
   "docker.notice.check-again": "Volver a comprobar",
